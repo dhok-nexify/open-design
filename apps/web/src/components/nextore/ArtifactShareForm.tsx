@@ -34,11 +34,18 @@ export function ArtifactShareForm({
   artifactId,
   initialRepresentation = 'snapshot',
   autoFocus = false,
+  representationLocked = false,
 }: {
   projectId: string;
   artifactId: string;
   initialRepresentation?: NextoreArtifactRepresentation;
   autoFocus?: boolean;
+  /**
+   * A Release ZIP is a single file, so its only shareable representation is the
+   * file itself. Locking the control keeps the dialog identical to a single-file
+   * share without offering a snapshot the ZIP cannot have.
+   */
+  representationLocked?: boolean;
 }) {
   const t = useT();
   const [representation, setRepresentation] = useState<NextoreArtifactRepresentation>(
@@ -144,29 +151,36 @@ export function ArtifactShareForm({
       <div className={styles.grid}>
         <label className={styles.field}>
           <span>{t('nextore.artifact.share.representation')}</span>
-          <select
-            ref={(node) => {
-              firstFieldRef.current = node;
-              if (autoFocus) node?.focus();
-            }}
-            value={normalized}
-            onChange={(event) => {
-              const next = event.target.value as NextoreArtifactRepresentation;
-              setRepresentation(next);
-              // A source link cannot be previewed by NexTore, so it is always a
-              // download link; keep the checkbox out of a state that lies.
-              if (next === 'source') setPreviewOnly(false);
-            }}
-            disabled={busy}
-          >
-            <option value="snapshot">{t('nextore.artifact.share.snapshot')}</option>
-            <option value="source">{t('nextore.artifact.share.source')}</option>
-          </select>
+          {representationLocked ? (
+            <span className={styles.lockedValue}>{t('nextore.artifact.share.source')}</span>
+          ) : (
+            <select
+              ref={(node) => {
+                firstFieldRef.current = node;
+                if (autoFocus) node?.focus();
+              }}
+              value={normalized}
+              onChange={(event) => {
+                const next = event.target.value as NextoreArtifactRepresentation;
+                setRepresentation(next);
+                // A source link cannot be previewed by NexTore, so it is always a
+                // download link; keep the checkbox out of a state that lies.
+                if (next === 'source') setPreviewOnly(false);
+              }}
+              disabled={busy}
+            >
+              <option value="snapshot">{t('nextore.artifact.share.snapshot')}</option>
+              <option value="source">{t('nextore.artifact.share.source')}</option>
+            </select>
+          )}
         </label>
 
         <label className={styles.field}>
           <span>{t('nextore.artifact.share.expiry')}</span>
           <select
+            ref={(node) => {
+              if (representationLocked && autoFocus) node?.focus();
+            }}
             value={String(expiryDays)}
             onChange={(event) => setExpiryDays(Number(event.target.value))}
             disabled={busy}

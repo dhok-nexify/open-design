@@ -33,7 +33,7 @@ import {
   writeStoredNextoreModelKeyForProject,
 } from '../nextore/model';
 import { ProjectPermissionsDialog } from '../nextore/ProjectPermissionsDialog';
-import { ProjectShareDialog } from './nextore/ProjectShareDialog';
+import { ProjectReleaseShareDialog } from './nextore/ProjectReleaseShareDialog';
 import { NextoreArtifactDialog } from './nextore/NextoreArtifactDialog';
 import {
   readStoredNextoreTierForProject,
@@ -15653,8 +15653,12 @@ export function ProjectView({
           onClose={() => setPermissionsOpen(false)}
         />
       ) : null}
+      {/* "Share whole project" opens the single-file share dialog for the
+          project's stable Release ZIP. The folder link it used to create
+          followed the live folder, so the URL changed under its recipients on
+          every generation; that surface is hidden. */}
       {projectShareOpen && project && NEXTORE_WEB_EDITION === 'nextore' ? (
-        <ProjectShareDialog
+        <ProjectReleaseShareDialog
           projectId={project.id}
           onClose={() => setProjectShareOpen(false)}
         />

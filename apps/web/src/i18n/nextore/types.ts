@@ -23,8 +23,20 @@ export interface NextoreDict {
   /** NexTore edition: creates the folder ShareObject (distinct from a file link). */
   'nextore.project.share.create': string;
 
-  /** NexTore edition: header entry that opens the folder share dialog. */
+  /** NexTore edition: header entry that opens the stable-release share dialog. */
   'nextore.project.share.action': string;
+
+  /** NexTore edition: the release ZIP is being prepared for sharing. */
+  'nextore.project.share.preparing': string;
+
+  /** NexTore edition: the project has no packed release to share yet. */
+  'nextore.project.share.noRelease': string;
+
+  /** NexTore edition: preparing the release ZIP for sharing failed. */
+  'nextore.project.share.failed': string;
+
+  /** NexTore edition: names the frozen release a link resolves to. */
+  'nextore.project.share.releaseSummary': string;
 
   /** NexTore edition: file row menu entry that shares that exact file. */
   'nextore.artifact.share.rowAction': string;

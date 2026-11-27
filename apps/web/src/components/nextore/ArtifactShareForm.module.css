@@ -23,6 +23,18 @@
   color: var(--text-strong, inherit);
 }
 
+/* A locked representation is a value, not a control: it must not look tappable. */
+.lockedValue {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px dashed var(--border-subtle, rgba(0, 0, 0, 0.18));
+  background: var(--surface-muted, rgba(0, 0, 0, 0.03));
+  font-weight: 400;
+}
+
 .field select,
 .field input {
   box-sizing: border-box;

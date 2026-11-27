@@ -115,6 +115,10 @@ describe('NexTore project entries', () => {
     expect(projectViewSource).toContain('<NextoreProjectActions');
     expect(projectViewSource).toContain('access={nextoreProjectAccess}');
     expect(projectViewSource).toContain('onOpenProjectShare={() => setProjectShareOpen(true)}');
+    // The header entry shares the project's stable Release ZIP through the
+    // single-file share dialog; the live folder link is gone.
+    expect(projectViewSource).toContain('ProjectReleaseShareDialog');
+    expect(projectViewSource).not.toContain('<ProjectShareDialog');
     expect(projectViewSource).toContain('onOpenPermissions={() => { void openNextorePermissions(); }}');
     expect(projectViewSource).toContain(
       "quarantineNotice={projectQuarantined ? t('workspace.projectQuarantined') : undefined}",
