@@ -437,6 +437,8 @@ import { migrateNextoreDatabase } from './nextore/db.js';
 import { createNextoreSessionStore } from './nextore/auth/session-store.js';
 import { NextoreArtifactRuntime } from './nextore/artifacts/runtime.js';
 import { resolveNextoreArtifactAuthorityMode } from './nextore/artifacts/features.js';
+import { configureNextoreAgentPolicy } from './nextore/agents/policy-runtime.js';
+import type { NextoreAgentsResponse } from './nextore/agents/policy.js';
 import { registerNextoreArtifactRoutes } from './nextore/artifacts/routes.js';
 import { registerNextoreArtifactDownloadRoutes } from './nextore/artifacts/download-routes.js';
 import { registerNextoreArtifactShareRoutes } from './nextore/artifacts/share-routes.js';
@@ -3386,6 +3388,16 @@ export async function startServer({
     nextoreConfig?.designerBaseUrl,
   );
   const nextoreClient = nextoreConfig ? createNextoreClient({ config: nextoreConfig }) : null;
+  // The administrator declares which agent runtimes the edition may expose and
+  // which protocol each one speaks. Resolve it once per process, fail closed.
+  if (nextoreClient && edition === 'nextore') {
+    configureNextoreAgentPolicy({
+      load: async (accessToken: string) => {
+        const response = await nextoreClient.agentAllowlist<NextoreAgentsResponse>(accessToken);
+        return response.agents ?? [];
+      },
+    });
+  }
   const app = express();
   if (nextoreConfig?.trustProxy) {
     const trustProxy = /^\d+$/.test(nextoreConfig.trustProxy)

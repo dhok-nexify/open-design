@@ -187,6 +187,7 @@ import { createProjectRunLock, isRunRecordLocking } from '../project-run-lock.js
 import { resolveNextoreRunProvider } from '../nextore/models/resolve-run-provider.js';
 import { readNextoreConfig } from '../nextore/config.js';
 import type { NextoreSession } from '../nextore/auth/session-store.js';
+import { enabledNextoreAgentIds } from '../nextore/agents/policy-runtime.js';
 import {
   runtimeAcceptsMidTurnInput,
   type RunSteeringRefusal,
@@ -1670,11 +1671,19 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
       typeof requestBody.agentId === 'string' && requestBody.agentId
         ? requestBody.agentId
         : null;
-    // NEXTORE: this edition ships exactly one execution path. A request that
-    // names another agent is rejected instead of silently downgraded, so the
-    // caller learns the capability is absent rather than believing it ran a
-    // different runtime. Upstream keeps the full detection fallback below.
-    const agentGate = editionAgentGate(resolveEdition(process.env.OD_EDITION), effectiveAgentId);
+    // NEXTORE: this edition ships exactly one execution path unless an
+    // administrator widened it through the module's agent allowlist. A request
+    // that names an agent outside that list is rejected instead of silently
+    // downgraded, so the caller learns the capability is absent rather than
+    // believing it ran a different runtime. Upstream keeps the full detection
+    // fallback below.
+    const runEdition = resolveEdition(process.env.OD_EDITION);
+    const runAgentScope = runEdition === 'nextore'
+      ? await enabledNextoreAgentIds(
+          (res.locals as { nextoreSession?: { accessToken?: string } }).nextoreSession?.accessToken,
+        )
+      : null;
+    const agentGate = editionAgentGate(runEdition, effectiveAgentId, runAgentScope);
     if (agentGate && 'reject' in agentGate) {
       return sendApiError(
         res,

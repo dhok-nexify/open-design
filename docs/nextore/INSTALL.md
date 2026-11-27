@@ -15,6 +15,23 @@ Artifact-level details live in [`deploy/nextore/README.md`](../../deploy/nextore
 Nothing in the Designer talks to a model vendor directly: model calls go through
 NexTore's Prompt API on behalf of the session's member.
 
+### 1.1 Which agent runtimes can run
+
+The edition executes the daemon-owned BYOK OpenCode runtime. An administrator may
+declare further runtimes on the Designer settings page (**Agent** tab) as
+`agentId:protocol` entries. The daemon enables a declared entry only when its
+protocol is one that build can broker — `openai-chat` today — so declaring
+`anthropic-messages` or `acp` is accepted and reported as *unavailable* rather
+than becoming a button that fails. The Anthropic gateway and the ACP bridge are a
+separate project; until they ship, those runtimes are declarations only.
+
+Two rules make the setting safe to edit:
+
+- the built-in `byok-opencode` runtime is always enabled, so an empty or wrong
+  declaration can never leave Designer unable to run;
+- a run that names a runtime outside the enabled set is refused with
+  `AGENT_NOT_AVAILABLE` instead of being silently substituted.
+
 ## 2. Prerequisites
 
 Common to every shape:

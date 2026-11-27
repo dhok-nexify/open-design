@@ -15,6 +15,7 @@ import {
 } from '../collab/team-resource-state.js';
 import { detectAgents, detectAgentsStream } from '../agents.js';
 import { agentDefsForEdition } from '../runtimes/registry.js';
+import { enabledNextoreAgentIds } from '../nextore/agents/policy-runtime.js';
 import {
   SkillImportError,
   deleteUserSkill,
@@ -455,13 +456,23 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
       return;
     }
     const agentCliEnv = config.agentCliEnv ?? {};
-    // NEXTORE: the edition exposes one execution path. The route stays mounted
-    // (the UI needs its availability probe) but the listing filters to the
-    // edition runtimes so it can never advertise a runtime the daemon refuses
-    // to start.
-    const allowedAgentIds = new Set(
-      agentDefsForEdition(resolveEdition(process.env.OD_EDITION)).map((def) => def.id),
+    // NEXTORE: the edition exposes its own execution path, plus whichever
+    // runtimes an administrator declared in the module's agent allowlist. The
+    // route stays mounted (the UI needs its availability probe) but the listing
+    // filters to that set so it can never advertise a runtime the daemon
+    // refuses to start.
+    const listingEdition = resolveEdition(process.env.OD_EDITION);
+    const editionAgentIds = new Set(
+      agentDefsForEdition(listingEdition).map((def) => def.id),
     );
+    const allowedAgentIds = listingEdition === 'nextore'
+      ? new Set([
+          ...editionAgentIds,
+          ...await enabledNextoreAgentIds(
+            (res.locals as { nextoreSession?: { accessToken?: string } }).nextoreSession?.accessToken,
+          ),
+        ])
+      : editionAgentIds;
 
     if (!wantsStream) {
       try {
