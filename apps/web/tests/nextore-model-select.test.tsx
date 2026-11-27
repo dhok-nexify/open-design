@@ -23,7 +23,7 @@ describe('ModelSelect', () => {
         models: [
           { modelKey: 'fast', name: 'Fast', source: 'preset', capabilities: [] },
           { modelKey: 'expert', name: 'Expert', source: 'preset', capabilities: [] },
-          { modelKey: 'model:42', name: '42', source: 'custom', capabilities: ['tools'] },
+          { modelKey: 'model:42', name: 'qwen3:8b', source: 'custom', capabilities: ['tools'] },
         ],
       }),
     });
@@ -38,7 +38,9 @@ describe('ModelSelect', () => {
       '/api/designer/models',
       expect.objectContaining({ headers: { accept: 'application/json' } }),
     ));
-    expect(screen.getByRole('option', { name: '42' })).toBeTruthy();
+    // The platform id stays the value; the label is the model's own name, never the id.
+    expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: '42' })).toBeNull();
 
     fireEvent.change(select, { target: { value: 'model:42' } });
     expect(onChange).toHaveBeenCalledWith('model:42');

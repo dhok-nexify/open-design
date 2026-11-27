@@ -80,6 +80,8 @@ export interface NextoreClient {
   tierModels<T>(accessToken: string, tier: NextoreTier, signal?: AbortSignal): Promise<T>;
   /** Readable platform model catalog, without endpoint or credential fields. */
   readableModels?<T>(accessToken: string, signal?: AbortSignal): Promise<T>;
+  /** Agent runtimes the administrator declared, with the protocol each one speaks. */
+  agentAllowlist?<T>(accessToken: string, signal?: AbortSignal): Promise<T>;
   /** Effective rights for one DesignProject, as the module computes them. */
   projectAccess<T>(accessToken: string, projectId: string, signal?: AbortSignal): Promise<T>;
   /** Deep link into the site's permission editor for one DesignProject. */
@@ -743,8 +745,19 @@ export function createNextoreClient(
 
     /** Readable platform model catalog; no endpoint URL or credential is returned. */
     readableModels<T>(accessToken: string, signal?: AbortSignal) {
+      // The Designer module's own catalog. The platform's OpenAI listing only advertises
+      // TreeObject ids, so a picker built on it shows numbers; LLMModule belongs to another
+      // product and is not ours to change.
       return request<T>(
-        'api/llm/prompt/models',
+        'api/designer/model-catalog',
+        signal ? { accessToken, signal } : { accessToken },
+      );
+    },
+
+    /** Administrator-declared agent runtimes and their protocols; no credential material. */
+    agentAllowlist<T>(accessToken: string, signal?: AbortSignal) {
+      return request<T>(
+        'api/designer/agents',
         signal ? { accessToken, signal } : { accessToken },
       );
     },

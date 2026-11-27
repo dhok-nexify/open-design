@@ -15,6 +15,7 @@ import {
 import { createBrandingCache, type BrandingCache } from './branding-cache.js';
 import { resolveChromiumExecutable } from './artifacts/snapshot-renderer.js';
 import { registerBrandingSource } from './branding-state.js';
+import { readableModelOptions } from './models/model-options.js';
 
 export interface RegisterNextoreRoutesDeps {
   client: NextoreClient;
@@ -257,25 +258,10 @@ export function registerNextoreRoutes(
     }
     try {
       const upstream = await deps.client.readableModels<{
-        data?: Array<{ id?: string | number; owned_by?: string }>;
+        data?: Array<{ id?: string | number; name?: string; owned_by?: string }>;
       }>(accessToken);
-      const models = (upstream.data ?? [])
-        .map((entry) => {
-          const id = entry.id === undefined || entry.id === null ? '' : String(entry.id).trim();
-          if (!/^\d+$/.test(id)) return null;
-          return {
-            modelKey: 'model:' + id,
-            name: id,
-            source: entry.owned_by === 'custom' ? 'custom' : 'standard',
-            capabilities: [] as string[],
-          };
-        })
-        .filter((entry): entry is {
-          modelKey: string;
-          name: string;
-          source: string;
-          capabilities: string[];
-        } => entry !== null);
+      // The id is a TreeObject id, so the label comes from the catalog's own name.
+      const models = readableModelOptions(upstream.data);
       res.json({ models: [...presets, ...models] });
     } catch (error) {
       const code = error instanceof NextoreClientError ? error.upstreamCode ?? error.code : undefined;
