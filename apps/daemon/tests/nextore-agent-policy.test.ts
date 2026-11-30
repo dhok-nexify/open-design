@@ -6,7 +6,14 @@ import {
   DEFAULT_NEXTORE_AGENT_ID,
   listRefusedAgentDeclarations,
   resolveEnabledAgentIds,
+  resolveNextoreAgentPolicy,
 } from '../src/nextore/agents/policy.js';
+
+const ANTHROPIC_SURFACE = { anthropicBaseUrl: 'https://site.example.com/anthropic/{tier}' };
+const PUBLISHED_SURFACE = [{
+  protocol: 'anthropic-messages',
+  baseUrl: 'https://site.example.com/api/designer/anthropic/{tier}',
+}];
 
 describe('resolveEnabledAgentIds', () => {
   it('keeps the built-in runtime even when nothing is declared', () => {
@@ -22,9 +29,60 @@ describe('resolveEnabledAgentIds', () => {
     ]);
 
     expect(enabled.has('opencode')).toBe(true);
+    // No Messages surface configured: the declaration is kept, not enabled.
     expect(enabled.has('claude')).toBe(false);
     expect(enabled.has('devin')).toBe(false);
     expect(enabled.has(DEFAULT_NEXTORE_AGENT_ID)).toBe(true);
+  });
+
+  it('enables an Anthropic runtime from the surface published on the page', () => {
+    // No env fallback here: the module's published endpoint is what decides.
+    const policy = resolveNextoreAgentPolicy({
+      agents: [{ agentId: 'claude', protocol: 'anthropic-messages' }],
+      protocolEndpoints: PUBLISHED_SURFACE,
+    });
+
+    expect(policy.enabled.has('claude')).toBe(true);
+    expect(policy.protocols.get('claude')).toBe('anthropic-messages');
+    expect(policy.endpoints.get('anthropic-messages'))
+      .toBe('https://site.example.com/api/designer/anthropic/{tier}');
+    expect(policy.refused).toEqual([]);
+  });
+
+  it('prefers the published surface over the deployment fallback', () => {
+    const policy = resolveNextoreAgentPolicy(
+      { agents: [], protocolEndpoints: PUBLISHED_SURFACE },
+      ANTHROPIC_SURFACE,
+    );
+
+    expect(policy.endpoints.get('anthropic-messages'))
+      .toBe('https://site.example.com/api/designer/anthropic/{tier}');
+  });
+
+  it('uses the deployment fallback only when the module publishes nothing', () => {
+    const policy = resolveNextoreAgentPolicy(
+      { agents: [{ agentId: 'claude', protocol: 'anthropic-messages' }] },
+      ANTHROPIC_SURFACE,
+    );
+
+    expect(policy.enabled.has('claude')).toBe(true);
+    expect(policy.endpoints.get('anthropic-messages')).toBe('https://site.example.com/anthropic/{tier}');
+  });
+
+  it('drops a malformed published surface instead of failing the read', () => {
+    const policy = resolveNextoreAgentPolicy({
+      agents: [{ agentId: 'claude', protocol: 'anthropic-messages' }],
+      protocolEndpoints: [
+        { protocol: 'anthropic-messages', baseUrl: 'not a url' },
+        { protocol: 'openai-chat', baseUrl: 'https://ignored.example.com' },
+        { protocol: 'acp', baseUrl: 'https://ignored.example.com' },
+      ],
+    });
+
+    expect(policy.endpoints.size).toBe(0);
+    expect(policy.refused).toEqual([
+      { agentId: 'claude', protocol: 'anthropic-messages', reason: 'endpoint_not_configured' },
+    ]);
   });
 
   it('honours the module verdict even when the protocol looks brokerable', () => {
@@ -35,25 +93,55 @@ describe('resolveEnabledAgentIds', () => {
     expect(enabled.has('opencode')).toBe(false);
   });
 
-  it('reports what it refused, so the reason is answerable', () => {
+  it('reports what it refused, with the reason', () => {
     const refused = listRefusedAgentDeclarations([
       { agentId: 'opencode', protocol: 'openai-chat' },
       { agentId: 'claude', protocol: 'anthropic-messages' },
+      { agentId: 'devin', protocol: 'acp' },
+      { agentId: 'odd', protocol: 'carrier-pigeon' },
+      { agentId: 'blocked', protocol: 'openai-chat', supported: false },
     ]);
 
-    expect(refused.map((entry) => entry.agentId)).toEqual(['claude']);
+    expect(refused).toEqual([
+      { agentId: 'claude', protocol: 'anthropic-messages', reason: 'endpoint_not_configured' },
+      { agentId: 'devin', protocol: 'acp', reason: 'bridge_unavailable' },
+      { agentId: 'odd', protocol: 'carrier-pigeon', reason: 'protocol_unsupported' },
+      { agentId: 'blocked', protocol: 'openai-chat', reason: 'module_verdict' },
+    ]);
+  });
+
+  it('records the built-in runtime protocol so callers never special-case it', () => {
+    const policy = resolveNextoreAgentPolicy([]);
+    expect(policy.protocols.get(DEFAULT_NEXTORE_AGENT_ID)).toBe('openai-chat');
   });
 });
 
 describe('createNextoreAgentPolicyCache', () => {
   it('caches one read and reuses it inside the TTL', async () => {
-    const load = vi.fn(async () => [{ agentId: 'opencode', protocol: 'openai-chat' }]);
+    const load = vi.fn(async () => ({ agents: [{ agentId: 'opencode', protocol: 'openai-chat' }] }));
     const cache = createNextoreAgentPolicyCache({ load, ttlMs: 1_000, now: () => 100 });
 
     await cache.enabled('token');
     await cache.enabled('token');
 
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries the protocol and its surface in the same snapshot as the allowlist', async () => {
+    const load = vi.fn(async () => ({
+      agents: [{ agentId: 'claude', protocol: 'anthropic-messages' }],
+      protocolEndpoints: PUBLISHED_SURFACE,
+    }));
+    const cache = createNextoreAgentPolicyCache({ load });
+
+    const policy = await cache.snapshot('token');
+
+    expect(policy.enabled.has('claude')).toBe(true);
+    expect(policy.protocols.get('claude')).toBe('anthropic-messages');
+    // The run path reads the surface from this snapshot, so a page edit lands
+    // on the next refresh without restarting the daemon.
+    expect(policy.endpoints.get('anthropic-messages'))
+      .toBe('https://site.example.com/api/designer/anthropic/{tier}');
   });
 
   it('fails closed to the built-in runtime when the module cannot answer', async () => {
@@ -65,10 +153,12 @@ describe('createNextoreAgentPolicyCache', () => {
   });
 
   it('does not read the module without a session token', async () => {
-    const load = vi.fn(async () => [{ agentId: 'opencode', protocol: 'openai-chat' }]);
+    const load = vi.fn(async () => ({ agents: [{ agentId: 'opencode', protocol: 'openai-chat' }] }));
     const cache = createNextoreAgentPolicyCache({ load });
 
-    expect([...(await cache.enabled(null))]).toEqual([DEFAULT_NEXTORE_AGENT_ID]);
+    const policy = await cache.snapshot(null);
+    expect([...policy.enabled]).toEqual([DEFAULT_NEXTORE_AGENT_ID]);
+    expect(policy.protocols.get(DEFAULT_NEXTORE_AGENT_ID)).toBe('openai-chat');
     expect(load).not.toHaveBeenCalled();
   });
 });

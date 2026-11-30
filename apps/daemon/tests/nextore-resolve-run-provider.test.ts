@@ -4,6 +4,11 @@ import {
   nextoreTierBaseUrl,
   resolveNextoreRunProvider,
 } from '../src/nextore/models/resolve-run-provider.js';
+import {
+  nextoreRuntimeEndpoint,
+  nextoreRuntimeEnv,
+} from '../src/nextore/models/platform-runtime-env.js';
+import { modelIdFromKey } from '../src/nextore/models/endpoint-template.js';
 
 const config = {
   baseUrl: 'https://nextore.example.test',
@@ -11,6 +16,7 @@ const config = {
   designerBaseUrl: 'https://designer.example.test',
   secretFile: '/run/secrets/designer_secret',
   trustProxy: null,
+  anthropicBaseUrl: null,
 };
 
 const session = { accessToken: 'nex-token' };
@@ -116,6 +122,94 @@ describe('D40 small_model alias', () => {
       tier: 'turbo',
     } as never);
     expect(bogus.ok).toBe(false);
+  });
+});
+
+describe('platform endpoint for administrator-added runtimes', () => {
+  const provider = {
+    protocol: 'openai' as const,
+    apiKey: 'nex-token',
+    baseUrl: 'https://nextore.example.test/api/designer/llm/models/42/v1',
+  };
+  const endpointTemplate = 'https://nextore.example.test/api/designer/anthropic/{tier}/{modelId}';
+
+  it('points an OpenAI-compatible runtime at the platform endpoint', () => {
+    // Without this the runtime would call its own vendor with the platform key
+    // as a literal `--model` value, so the member's choice could never apply.
+    const endpoint = nextoreRuntimeEndpoint({ protocol: 'openai-chat', provider });
+    expect(endpoint).toEqual({
+      protocol: 'openai-chat',
+      baseUrl: 'https://nextore.example.test/api/designer/llm/models/42/v1',
+      apiKey: 'nex-token',
+    });
+    expect(nextoreRuntimeEnv(endpoint)).toEqual({
+      OPENAI_BASE_URL: 'https://nextore.example.test/api/designer/llm/models/42/v1',
+      OPENAI_API_BASE: 'https://nextore.example.test/api/designer/llm/models/42/v1',
+      OPENAI_API_KEY: 'nex-token',
+    });
+  });
+
+  it('addresses the Messages surface through the published template', () => {
+    const endpoint = nextoreRuntimeEndpoint({
+      protocol: 'anthropic-messages',
+      provider,
+      endpointTemplate,
+      modelKey: 'model:42',
+      tier: 'expert',
+    });
+
+    expect(endpoint?.baseUrl).toBe('https://nextore.example.test/api/designer/anthropic/expert/42');
+    expect(nextoreRuntimeEnv(endpoint)).toEqual({
+      ANTHROPIC_BASE_URL: 'https://nextore.example.test/api/designer/anthropic/expert/42',
+      ANTHROPIC_AUTH_TOKEN: 'nex-token',
+      ANTHROPIC_API_KEY: 'nex-token',
+    });
+  });
+
+  it('routes through the daemon proxy when sandboxed egress owns the call', () => {
+    const seen: string[] = [];
+    const proxyUrlFor = (baseUrl: string) => {
+      seen.push(baseUrl);
+      return 'http://127.0.0.1:7456/api/byok/proxy/cap-1';
+    };
+
+    const openai = nextoreRuntimeEnv(
+      nextoreRuntimeEndpoint({ protocol: 'openai-chat', provider }),
+      proxyUrlFor,
+    );
+    expect(openai.OPENAI_BASE_URL).toBe('http://127.0.0.1:7456/api/byok/proxy/cap-1');
+    expect(openai.OPENAI_API_BASE).toBe('http://127.0.0.1:7456/api/byok/proxy/cap-1');
+
+    const anthropic = nextoreRuntimeEnv(
+      nextoreRuntimeEndpoint({ protocol: 'anthropic-messages', provider, endpointTemplate }),
+      proxyUrlFor,
+    );
+    expect(anthropic.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:7456/api/byok/proxy/cap-1');
+    expect(seen).toHaveLength(2);
+  });
+
+  it('injects nothing without an endpoint it can trust', () => {
+    expect(nextoreRuntimeEndpoint({ protocol: 'openai-chat', provider: null })).toBeNull();
+    expect(nextoreRuntimeEndpoint({
+      protocol: 'openai-chat',
+      provider: { ...provider, apiKey: '  ' },
+    })).toBeNull();
+    expect(nextoreRuntimeEndpoint({
+      protocol: 'openai-chat',
+      provider: { ...provider, baseUrl: '' },
+    })).toBeNull();
+    // A Messages runtime without a published surface is never guessed from the
+    // OpenAI path; the policy refuses it before a run starts.
+    expect(nextoreRuntimeEndpoint({ protocol: 'anthropic-messages', provider })).toBeNull();
+    expect(nextoreRuntimeEndpoint({ protocol: 'acp', provider })).toBeNull();
+    expect(nextoreRuntimeEndpoint({ protocol: null, provider })).toBeNull();
+    expect(nextoreRuntimeEnv(null)).toEqual({});
+  });
+
+  it('extracts the bare model id a template addresses', () => {
+    expect(modelIdFromKey('model:42')).toBe('42');
+    expect(modelIdFromKey('fast')).toBe('fast');
+    expect(modelIdFromKey('')).toBe('');
   });
 });
 });

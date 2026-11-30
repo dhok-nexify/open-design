@@ -437,7 +437,10 @@ import { migrateNextoreDatabase } from './nextore/db.js';
 import { createNextoreSessionStore } from './nextore/auth/session-store.js';
 import { NextoreArtifactRuntime } from './nextore/artifacts/runtime.js';
 import { resolveNextoreArtifactAuthorityMode } from './nextore/artifacts/features.js';
-import { configureNextoreAgentPolicy } from './nextore/agents/policy-runtime.js';
+import {
+  configureNextoreAgentPolicy,
+  nextoreAgentBroker,
+} from './nextore/agents/policy-runtime.js';
 import type { NextoreAgentsResponse } from './nextore/agents/policy.js';
 import { registerNextoreArtifactRoutes } from './nextore/artifacts/routes.js';
 import { registerNextoreArtifactDownloadRoutes } from './nextore/artifacts/download-routes.js';
@@ -453,6 +456,10 @@ import { createRecipientCache, resolveProjectManageRecipients } from './nextore/
 import { notifyCommentSafely, type CommentNotifyDeps } from './nextore/comment-notify.js';
 import { createNotificationOutboxDelivery } from './nextore/notification-outbox.js';
 import { registerNextoreEventRoutes } from './nextore/events/routes.js';
+import {
+  nextoreRuntimeEndpoint,
+  nextoreRuntimeEnv,
+} from './nextore/models/platform-runtime-env.js';
 import { invalidateAllProjectAccess } from './nextore/acl/invalidation.js';
 import { nextoreHealthMetadata } from './nextore/routes.js';
 import {
@@ -3392,10 +3399,18 @@ export async function startServer({
   // which protocol each one speaks. Resolve it once per process, fail closed.
   if (nextoreClient && edition === 'nextore') {
     configureNextoreAgentPolicy({
+      // One read answers both questions: which runtimes may run, and where the
+      // surfaces they need live. The administrator edits that on the module's
+      // Agent page, so a change takes effect on the next refresh — no restart.
       load: async (accessToken: string) => {
         const response = await nextoreClient.agentAllowlist<NextoreAgentsResponse>(accessToken);
-        return response.agents ?? [];
+        return {
+          agents: response.agents ?? [],
+          protocolEndpoints: response.protocolEndpoints ?? [],
+        };
       },
+      // Fallback only, for a module version that does not publish surfaces yet.
+      options: { anthropicBaseUrl: nextoreConfig?.anthropicBaseUrl ?? null },
     });
   }
   const app = express();
@@ -15791,11 +15806,39 @@ export async function startServer({
         def.streamFormat === CODEX_APP_SERVER_STREAM_FORMAT
           ? 'pipe'
           : 'ignore';
+      // NEXTORE: an administrator-declared runtime is enabled only for a
+      // protocol this build brokers, and it is pointed at the same platform
+      // model endpoint the built-in runtime uses (OpenAI-compatible, or the
+      // deployment's Messages surface). That is what makes the member's
+      // tier/model choice apply to it, and what keeps model traffic on the
+      // platform instead of falling back to that CLI's own vendor account.
+      const nextoreBrokerForRun = edition === 'nextore' && def.id !== 'byok-opencode'
+        ? await nextoreAgentBroker(byokProvider?.apiKey ?? null, def.id)
+        : null;
+      const nextoreRuntimeEnvForRun = nextoreRuntimeEnv(
+        nextoreRuntimeEndpoint({
+          protocol: nextoreBrokerForRun?.protocol ?? null,
+          provider: byokProvider,
+          endpointTemplate: nextoreBrokerForRun?.endpointTemplate ?? null,
+          modelKey: typeof model === 'string' ? model : null,
+          tier: typeof chatBody.tier === 'string' ? chatBody.tier : null,
+        }),
+        byokProxyEnabled
+          ? (providerBaseUrl: string) => {
+              const token = byokProxyRegistry.issue({
+                baseUrl: providerBaseUrl,
+                runId: typeof run.id === 'string' ? run.id : null,
+              });
+              return 'http://127.0.0.1:' + resolvedPort + '/api/byok/proxy/' + token;
+            }
+          : undefined,
+      );
       const env = applyAgentLaunchEnv({
         ...agentSpawnEnv,
         ...(mmdRouteLaunchEnv || {}),
         ...odMediaEnv,
         ...(byokOpenCodeProvider ? byokOpenCodeProvider.env : {}),
+        ...nextoreRuntimeEnvForRun,
         ...await openDesignAmrTraceEnvForRun({
           agentId: def.id,
           runId: run.id,

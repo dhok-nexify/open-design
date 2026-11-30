@@ -48,6 +48,15 @@ export type Route =
        * select a specific brand without leaving the tab.
        */
       brandId?: string;
+      /**
+       * Project whose execution preference is being edited by `/projects/:id/settings`.
+       *
+       * The settings surface is still a Home view so the existing full-page
+       * settings shell keeps owning the presentation. Carrying the scope in the
+       * route keeps reloads, history traversal, and copied links from silently
+       * retargeting the edit to the Home-level default.
+       */
+      settingsProjectId?: string;
     }
   | { kind: 'design-system-create' }
   | { kind: 'design-system-detail'; designSystemId: string }
@@ -88,6 +97,16 @@ export function parseRoute(pathname: string): Route {
   if (parts[0] === 'projects') {
     if (parts[1]) {
       const projectId = decodeURIComponent(parts[1]);
+      // /projects/:id/settings is the project-scoped Settings route. Keep it
+      // ahead of the generic project fallback so reloading the page preserves
+      // which project's execution preferences are being edited.
+      if (parts[2] === 'settings' && !parts[3]) {
+        return {
+          kind: 'home',
+          view: 'settings',
+          settingsProjectId: projectId,
+        };
+      }
       // /projects/:id/conversations/:cid[/files/...]
       if (parts[2] === 'conversations' && parts[3]) {
         const conversationId = decodeURIComponent(parts[3]);
@@ -213,7 +232,11 @@ export function buildPath(route: Route): string {
     if (route.view === 'members') return '/members';
     if (route.view === 'board') return '/board';
     if (route.view === 'workspace-settings') return '/workspace-settings';
-    if (route.view === 'settings') return '/settings';
+    if (route.view === 'settings') {
+      return route.settingsProjectId
+        ? `/projects/${encodeURIComponent(route.settingsProjectId)}/settings`
+        : '/settings';
+    }
     return '/';
   }
   if (route.kind === 'marketplace') return '/marketplace';

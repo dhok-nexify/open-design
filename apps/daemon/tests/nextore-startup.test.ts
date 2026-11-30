@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startServer } from '../src/server.js';
+import { NEXTORE_MODULE_CONTRACT_VERSION } from '../src/nextore/client.js';
 
 const savedEnv = new Map<string, string | undefined>();
 let nextoreServer: http.Server;
@@ -25,6 +26,15 @@ beforeAll(async () => {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/api/designer/health') {
       res.end(JSON.stringify({ moduleVersion: '1.0.0', compat: { designer: '>=1.0 <2' } }));
+      return;
+    }
+    // The self-test also requires the module contract manifest; without it the
+    // module check reports `module_contract_missing` and the probe is not ok.
+    if (req.url === '/api/designer/contract') {
+      res.end(JSON.stringify({
+        contractVersion: NEXTORE_MODULE_CONTRACT_VERSION,
+        features: [],
+      }));
       return;
     }
     if (req.url === '/api/designer/branding') {

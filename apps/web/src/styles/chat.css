@@ -4000,35 +4000,61 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  margin: 0;
+  min-inline-size: 0;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg-subtle);
 }
+.nextore-tier-legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 .nextore-tier-option {
   position: relative;
-  appearance: none;
-  border: 0;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 24px;
+  padding: 4px 10px;
+  box-sizing: border-box;
   color: var(--text-muted);
   font: inherit;
   font-size: 12px;
   line-height: 1;
-  padding: 5px 10px;
   border-radius: 999px;
   cursor: pointer;
+  user-select: none;
 }
-/* Hover only ever applies to the option that is *not* selected: letting it
-   repaint the selected chip would make hovering the current choice dim it. */
-.nextore-tier-option:hover:not([aria-checked='true']):not(:disabled) {
+.nextore-tier-input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+/* Hover only ever applies to the option that is not selected. */
+.nextore-tier-option:hover:has(.nextore-tier-input:not(:checked):not(:disabled)) {
   color: var(--text);
 }
-.nextore-tier-option[aria-checked='true'] {
+.nextore-tier-option:has(.nextore-tier-input:checked) {
   background: var(--bg-panel);
   color: var(--text-strong);
   box-shadow: var(--shadow-sm);
 }
-.nextore-tier-option[aria-checked='true']::after {
+.nextore-tier-option:has(.nextore-tier-input:checked)::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -4036,11 +4062,11 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   border-radius: inherit;
   opacity: 0.5;
 }
-.nextore-tier-option:focus-visible {
+.nextore-tier-option:has(.nextore-tier-input:focus-visible) {
   outline: var(--stroke-thin) solid var(--blue);
   outline-offset: 2px;
 }
-.nextore-tier-option:disabled {
+.nextore-tier-option:has(.nextore-tier-input:disabled) {
   cursor: default;
   opacity: 0.5;
 }
@@ -4049,6 +4075,7 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
 .nextore-model-select {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   min-inline-size: 96px;
 }
 .nextore-model-select select {
@@ -4056,6 +4083,28 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   min-height: 28px;
   max-inline-size: 190px;
   border-radius: 999px;
+}
+/* Entry into the Execution settings page: the dropdown stays a shortcut, the
+   page is where tier, model and runtime are explained together. */
+.nextore-model-select__more {
+  display: grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.nextore-model-select__more:hover {
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+.nextore-model-select__more:focus-visible {
+  outline: var(--stroke-thin) solid var(--blue);
+  outline-offset: 2px;
 }
 
 /* NexTore edition: jump to the site's permission editor from the project header. */

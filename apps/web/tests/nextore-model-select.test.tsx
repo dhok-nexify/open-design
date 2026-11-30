@@ -7,6 +7,8 @@ import { ModelSelect } from '../src/nextore/ModelSelect';
 import {
   readStoredNextoreModelKey,
   readStoredNextoreModelKeyForProject,
+  subscribeNextoreModelKey,
+  writeStoredNextoreModelKey,
   writeStoredNextoreModelKeyForProject,
 } from '../src/nextore/model';
 
@@ -45,6 +47,45 @@ describe('ModelSelect', () => {
     fireEvent.change(select, { target: { value: 'model:42' } });
     expect(onChange).toHaveBeenCalledWith('model:42');
   });
+
+  it('opens execution settings from the adjacent labelled button', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ models: [] }),
+    }));
+    const onOpenSettings = vi.fn();
+
+    render(
+      <ModelSelect
+        value="expert"
+        onChange={() => undefined}
+        onOpenSettings={onOpenSettings}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('nextore-model-select-settings'));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it('keeps tier presets when the catalog is partial or malformed', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        models: [
+          { modelKey: 'model:42', name: 'qwen3:8b', source: 'custom', capabilities: [] },
+          { modelKey: 42, name: 'invalid key', source: 'custom', capabilities: [] },
+          { modelKey: 'model:43', name: '', source: 'custom', capabilities: [] },
+        ],
+      }),
+    }));
+
+    render(<ModelSelect value="model:999" onChange={() => undefined} />);
+
+    expect(screen.getByRole('option', { name: 'Fast' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Expert' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy());
+    expect(screen.getByRole('option', { name: 'model:999 — Unavailable' })).toBeTruthy();
+  });
 });
 
 describe('nextore model preference', () => {
@@ -76,5 +117,31 @@ describe('nextore model preference', () => {
 
     values.set('open-design:nextore-model', 'model:7');
     expect(readStoredNextoreModelKey(storage)).toBe('model:7');
+  });
+
+  it('lets a new project inherit the current Home-level model', () => {
+    const values = new Map<string, string>([
+      ['open-design:nextore-model', 'model:9'],
+    ]);
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+    };
+    expect(readStoredNextoreModelKeyForProject('project-new', storage)).toBe('model:9');
+  });
+
+  it('does not notify subscribers after a failed storage write', () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeNextoreModelKey(listener);
+    const throwing = {
+      getItem: () => null,
+      setItem: () => { throw new Error('blocked'); },
+    };
+
+    writeStoredNextoreModelKey('model:42', throwing);
+    writeStoredNextoreModelKeyForProject('project-1', 'model:42', throwing);
+
+    expect(listener).not.toHaveBeenCalled();
+    unsubscribe();
   });
 });

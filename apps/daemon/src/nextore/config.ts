@@ -1,11 +1,21 @@
 import type { Edition } from '@open-design/contracts';
 
+import { parseEndpointTemplate } from './models/endpoint-template.js';
+
 export interface NextoreConfig {
   baseUrl: string;
   oauthClientId: string;
   designerBaseUrl: string;
   secretFile: string;
   trustProxy: string | null;
+  /**
+   * Fallback Messages surface for a module that does not publish one yet.
+   *
+   * The primary source is the administrator's Agent page, read live through the
+   * agent policy; this value is consulted only when the module answers without
+   * a `anthropic-messages` surface. May contain `{tier}` / `{modelId}`.
+   */
+  anthropicBaseUrl: string | null;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -40,6 +50,33 @@ function normalizeHttpUrl(name: string, value: string, requireOrigin = false): s
 }
 
 /**
+ * Optional Messages surface template.
+ *
+ * Only a fallback: the administrator publishes surfaces on the module's Agent
+ * page and the daemon reads them live. This exists for a module version that
+ * does not publish them yet, so it must fail fast on a malformed value rather
+ * than silently disabling a protocol.
+ */
+const ANTHROPIC_BASE_URL = 'NEXTORE_ANTHROPIC_BASE_URL';
+
+function readAnthropicBaseUrl(env: NodeJS.ProcessEnv): string | null {
+  const raw = env[ANTHROPIC_BASE_URL];
+  if (!raw?.trim()) return null;
+  const parsed = parseEndpointTemplate(raw);
+  if (parsed.ok) return parsed.value;
+  switch (parsed.reason) {
+    case 'scheme':
+      throw new Error(`${ANTHROPIC_BASE_URL} must use http or https.`);
+    case 'credentials':
+      throw new Error(`${ANTHROPIC_BASE_URL} must not contain embedded credentials.`);
+    case 'query':
+      throw new Error(`${ANTHROPIC_BASE_URL} must not contain a query string or fragment.`);
+    default:
+      throw new Error(`${ANTHROPIC_BASE_URL} must be an absolute http(s) URL.`);
+  }
+}
+
+/**
  * Read and validate the NexTore edition configuration at process startup.
  * Upstream does not require any NexTore settings, so it returns null.
  */
@@ -59,5 +96,6 @@ export function readNextoreConfig(
     ),
     secretFile: required(env, 'DESIGNER_SECRET_FILE'),
     trustProxy: env.TRUST_PROXY?.trim() || null,
+    anthropicBaseUrl: readAnthropicBaseUrl(env),
   };
 }

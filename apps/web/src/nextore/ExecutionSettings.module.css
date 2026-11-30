@@ -1,0 +1,185 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 4px 0 8px;
+}
+
+.scope {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hint {
+  margin: 4px 0 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 68ch;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 78ch;
+}
+
+.warning {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.empty {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+
+
+/* Execution mode: the segmented switch from the upstream page, reduced to the
+   one mode this edition can honour plus an explicit reason for the other. */
+.modeGroup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.modeOption {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+.modeOption[data-active='true'] {
+  border-color: color-mix(in srgb, var(--blue) 45%, var(--border));
+  background: color-mix(in srgb, var(--blue) 6%, var(--bg-panel));
+}
+
+.modeName {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.modeMeta {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.modeOption .badgeInUse {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 12px;
+  margin: 0;
+}
+
+.modelSelect {
+  max-inline-size: 320px;
+}
+
+.runtimeSelect {
+  max-inline-size: 320px;
+}
+
+.runtimeList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.runtimeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.runtimeName {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.runtimeMeta {
+  color: var(--text-soft);
+}
+
+.badgeInUse {
+  margin-inline-start: auto;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--blue) 40%, var(--border));
+  border-radius: 999px;
+  color: var(--text-strong);
+  font-size: 11px;
+}
+
+.rescan {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rescan:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.rescan:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.rescan:focus-visible {
+  outline: var(--stroke-thin) solid var(--blue);
+  outline-offset: 2px;
+}

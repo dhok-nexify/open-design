@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import type { Express, RequestHandler, Response } from 'express';
 import {
   NEXTORE_TIERS,
+  type NextoreModelOption,
+  type NextoreModelsResponse,
   type NextoreSelfTestCheck,
   type NextoreSelfTestResponse,
   type NextoreTier,
@@ -248,7 +250,7 @@ export function registerNextoreRoutes(
       res.status(401).json({ error: 'SESSION_REQUIRED' });
       return;
     }
-    const presets = [
+    const presets: NextoreModelOption[] = [
       { modelKey: 'fast', name: 'Fast', source: 'preset', capabilities: [] as string[] },
       { modelKey: 'expert', name: 'Expert', source: 'preset', capabilities: [] as string[] },
     ];
@@ -262,7 +264,8 @@ export function registerNextoreRoutes(
       }>(accessToken);
       // The id is a TreeObject id, so the label comes from the catalog's own name.
       const models = readableModelOptions(upstream.data);
-      res.json({ models: [...presets, ...models] });
+      const response: NextoreModelsResponse = { models: [...presets, ...models] };
+      res.json(response);
     } catch (error) {
       const code = error instanceof NextoreClientError ? error.upstreamCode ?? error.code : undefined;
       res.status(502).json({

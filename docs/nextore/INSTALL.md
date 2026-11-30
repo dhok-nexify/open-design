@@ -20,10 +20,32 @@ NexTore's Prompt API on behalf of the session's member.
 The edition executes the daemon-owned BYOK OpenCode runtime. An administrator may
 declare further runtimes on the Designer settings page (**Agent** tab) as
 `agentId:protocol` entries. The daemon enables a declared entry only when its
-protocol is one that build can broker — `openai-chat` today — so declaring
-`anthropic-messages` or `acp` is accepted and reported as *unavailable* rather
-than becoming a button that fails. The Anthropic gateway and the ACP bridge are a
-separate project; until they ship, those runtimes are declarations only.
+protocol is one this build can broker *and* the deployment publishes the endpoint
+that protocol needs:
+
+| Protocol | Enabled when | What the runtime receives |
+|---|---|---|
+| `openai-chat` | always | `OPENAI_BASE_URL` / `OPENAI_API_BASE` / `OPENAI_API_KEY`, pointing at the module's OpenAI-compatible model endpoint. |
+| `anthropic-messages` | the Agent page publishes a surface for it | `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY`, pointing at that Messages surface. |
+| `acp` | never (this build) | Nothing. ACP runtimes execute their own model calls, so pointing them at the platform needs per-agent support that does not exist yet. |
+
+Every brokered runtime receives the same model the member selected (`fast`,
+`expert` or `model:<id>`), so a declared runtime never falls back to its own
+vendor account. Declarations this build cannot run are accepted and reported as
+*unavailable*, with a reason (`endpoint_not_configured`, `bridge_unavailable`,
+`protocol_unsupported` or `module_verdict`), rather than becoming buttons that
+fail at spawn time.
+
+Surfaces are part of the same Agent-page payload as the declarations
+(`protocolEndpoints: [{ protocol, baseUrl }]`), so changing one is a settings
+edit, not a redeploy: the daemon re-reads the payload within its 60-second policy
+cache and the next run uses the new surface. A template may use `{tier}` and
+`{modelId}`, for example
+`https://nextore.example.com/api/designer/anthropic/{tier}`; a malformed entry is
+dropped (its protocol then reports `endpoint_not_configured`) instead of failing
+the read. `NEXTORE_ANTHROPIC_BASE_URL` exists only as a fallback for a module
+version that does not publish surfaces yet — when the page publishes one, the page
+wins.
 
 Two rules make the setting safe to edit:
 
@@ -117,6 +139,7 @@ over the network.
 | `NEXTORE_OAUTH_CLIENT_ID` | yes | Client id pre-registered for this installation. |
 | `DESIGNER_BASE_URL` | yes | Public origin of this Designer; must match the OAuth redirect. |
 | `DESIGNER_SECRET_FILE` | yes | File holding the session secret. Rotating it invalidates existing sessions. |
+| `NEXTORE_ANTHROPIC_BASE_URL` | no | Fallback only, for a module that does not publish protocol surfaces on its Agent page. The page value wins; without either, `anthropic-messages` runtimes are refused with `endpoint_not_configured`. May use `{tier}` / `{modelId}`. |
 | `OD_SANDBOX` | no | `bwrap` (default in the edition) or `noop` (development only, logged as a warning). |
 | `OD_BWRAP_BIN` | no | Path to bubblewrap when it is not on `PATH`. |
 | `TRUST_PROXY` | no | Set when a reverse proxy terminates TLS in front of Designer. |

@@ -34,7 +34,6 @@ import {
   type RunContextSelection,
   type ProjectScenarioTaskProfile,
   type WorkspaceProjectSummary,
-  type NextoreTier,
 } from '@open-design/contracts';
 import type { OpenDesignHostProjectImportSuccess } from '@open-design/host';
 import { useAnalytics } from '../analytics/provider';
@@ -103,9 +102,9 @@ import { BrandsTab } from './BrandsTab';
 import { EntryNavRail, type EntryView as EntryViewKind } from './EntryNavRail';
 import { NEXTORE_WEB_EDITION, isFeatureEnabled } from '../nextore/features';
 import { ModelSelect } from '../nextore/ModelSelect';
-import { readStoredNextoreTier, writeStoredNextoreTier } from '../nextore/tier';
 import {
   readStoredNextoreModelKey,
+  subscribeNextoreModelKey,
   writeStoredNextoreModelKey,
 } from '../nextore/model';
 import { groupProjectsByWorkspace } from '../nextore-projects';
@@ -740,22 +739,19 @@ export function EntryShell({
   // NEXTORE: the edition has one runtime and two tiers (NXD-D14). The top-bar
   // chip shows the same Fast/Expert choice the project composer uses, and both
   // read and write the same stored preference.
-  const [entryNextoreTier, setEntryNextoreTier] = useState<NextoreTier>(() => readStoredNextoreTier());
-  const chooseEntryNextoreTier = useCallback((tier: NextoreTier) => {
-    setEntryNextoreTier(tier);
-    writeStoredNextoreTier(tier);
-  }, []);
   const [entryNextoreModelKey, setEntryNextoreModelKey] = useState<string>(() =>
     readStoredNextoreModelKey(),
   );
   const chooseEntryNextoreModel = useCallback((modelKey: string) => {
     setEntryNextoreModelKey(modelKey);
     writeStoredNextoreModelKey(modelKey);
-    if (modelKey === 'fast' || modelKey === 'expert') {
-      setEntryNextoreTier(modelKey);
-      writeStoredNextoreTier(modelKey);
-    }
   }, []);
+  // The Execution settings page writes the same preference; follow it so the
+  // Home chip never shows a model the next run no longer uses.
+  useEffect(() => subscribeNextoreModelKey(() => {
+    const stored = readStoredNextoreModelKey();
+    setEntryNextoreModelKey(stored);
+  }), []);
   const [inviteSignInRequest, setInviteSignInRequest] = useState<'start' | 'waiting' | null>(null);
   useEffect(() => {
     // Returning to Local/BYOK without signing in abandons this invitation.
@@ -2327,7 +2323,11 @@ export function EntryShell({
   }
 
   const homeExecutionSwitcher = NEXTORE_WEB_EDITION === 'nextore' ? (
-    <ModelSelect value={entryNextoreModelKey} onChange={chooseEntryNextoreModel} />
+    <ModelSelect
+      value={entryNextoreModelKey}
+      onChange={chooseEntryNextoreModel}
+      onOpenSettings={() => onOpenSettings('execution')}
+    />
   ) : (
     <InlineModelSwitcher
       compact

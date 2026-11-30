@@ -1,13 +1,16 @@
 /** @module nextore/agents/policy */
 import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
+import { parseEndpointTemplate } from '../models/endpoint-template.js';
 
 /**
  * Agent policy for the NexTore edition.
  *
- * An administrator declares, in the Designer module's settings, which agent
- * runtimes they are willing to expose and which protocol each one speaks. The
- * daemon does not trust that declaration blindly: a runtime is only enabled
- * when its declared protocol is one this build can actually broker.
+ * An administrator declares, on the module's Agent page, which agent runtimes
+ * they are willing to expose, which protocol each one speaks, and — for the
+ * protocols whose surface is theirs to publish — where that surface lives. The
+ * daemon does not trust the declaration blindly: a runtime is only enabled when
+ * its declared protocol is one this build can broker *and* an endpoint for that
+ * protocol is available.
  *
  * The built-in `byok-opencode` runtime is always enabled. It is the edition's
  * own execution path — the one that keeps model traffic on the NexTore Prompt
@@ -18,16 +21,29 @@ import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
 export const DEFAULT_NEXTORE_AGENT_ID = BYOK_OPENCODE_AGENT_ID;
 
 /**
- * Protocols this daemon can broker today.
+ * Protocols the module may declare.
  *
- * `anthropic-messages` and `acp` are accepted *declarations* (the module stores
- * them so an administrator can express intent and the settings page can report
- * it), but they are not enabled: the Anthropic gateway and the ACP bridge are a
- * separate project. Enabling them here would advertise a runtime that then
- * fails at spawn time, which is exactly the "false entry point" the allowlist
- * exists to prevent.
+ * `openai-chat` is brokered by the module's model endpoint and needs no extra
+ * configuration. `anthropic-messages` is brokered only when an endpoint for it
+ * is published: the daemon will not guess a path on the OpenAI endpoint and
+ * speak Messages at it. `acp` has no broker at all — those runtimes execute
+ * their own model calls, so pointing them at the platform needs per-agent
+ * support that does not exist yet.
  */
-export const SUPPORTED_NEXTORE_AGENT_PROTOCOLS: readonly string[] = ['openai-chat'];
+export const NEXTORE_AGENT_PROTOCOLS = ['openai-chat', 'anthropic-messages', 'acp'] as const;
+
+export type NextoreAgentProtocol = (typeof NEXTORE_AGENT_PROTOCOLS)[number];
+
+/** Why a declared runtime was not enabled; surfaced so the reason is answerable. */
+export type NextoreAgentRefusalReason =
+  /** The module itself marked the entry unsupported for this daemon. */
+  | 'module_verdict'
+  /** The declaration names a protocol this build does not know. */
+  | 'protocol_unsupported'
+  /** A brokered protocol whose surface the administrator has not published. */
+  | 'endpoint_not_configured'
+  /** A protocol that needs a bridge this build does not ship. */
+  | 'bridge_unavailable';
 
 export interface NextoreAgentDeclaration {
   agentId: string;
@@ -36,45 +52,167 @@ export interface NextoreAgentDeclaration {
   supported?: boolean;
 }
 
+/** One model surface the administrator published for a protocol. */
+export interface NextoreProtocolEndpoint {
+  protocol: string;
+  baseUrl: string;
+}
+
 export interface NextoreAgentsResponse {
   agents?: NextoreAgentDeclaration[];
   defaultAgentId?: string;
   supportedProtocols?: string[];
+  /** Surfaces published on the administrator's Agent page, read live. */
+  protocolEndpoints?: NextoreProtocolEndpoint[];
 }
 
-export function isSupportedNextoreAgentProtocol(protocol: string | null | undefined): boolean {
-  const normalized = typeof protocol === 'string' ? protocol.trim().toLowerCase() : '';
-  return normalized.length > 0 && SUPPORTED_NEXTORE_AGENT_PROTOCOLS.includes(normalized);
+/** Everything the module answers about the capability, in one read. */
+export interface NextoreAgentPolicySource {
+  agents?: readonly NextoreAgentDeclaration[] | null;
+  protocolEndpoints?: readonly NextoreProtocolEndpoint[] | null;
 }
 
 /**
- * The ids a run may name, derived from the administrator's declaration.
+ * Deployment fallbacks for a module version that predates published endpoints.
+ *
+ * Not the primary source: an endpoint an administrator can change must live on
+ * the page, not in a process environment that needs a restart to change.
+ */
+export interface NextoreAgentPolicyOptions {
+  anthropicBaseUrl?: string | null;
+}
+
+export interface NextoreAgentRefusal {
+  agentId: string;
+  protocol: string;
+  reason: NextoreAgentRefusalReason;
+}
+
+export interface NextoreAgentPolicy {
+  enabled: ReadonlySet<string>;
+  /** Protocol of every enabled runtime; the built-in one is present too. */
+  protocols: ReadonlyMap<string, NextoreAgentProtocol>;
+  /** Usable surface per protocol, already validated and normalized. */
+  endpoints: ReadonlyMap<NextoreAgentProtocol, string>;
+  refused: readonly NextoreAgentRefusal[];
+}
+
+export function normalizeNextoreAgentProtocol(
+  protocol: string | null | undefined,
+): NextoreAgentProtocol | null {
+  const normalized = typeof protocol === 'string' ? protocol.trim().toLowerCase() : '';
+  return (NEXTORE_AGENT_PROTOCOLS as readonly string[]).includes(normalized)
+    ? normalized as NextoreAgentProtocol
+    : null;
+}
+
+function normalizeSource(
+  input: NextoreAgentPolicySource | readonly NextoreAgentDeclaration[] | null | undefined,
+): NextoreAgentPolicySource {
+  if (Array.isArray(input)) return { agents: input };
+  return (input ?? {}) as NextoreAgentPolicySource;
+}
+
+/**
+ * Merge the surfaces the module published with the deployment fallbacks.
+ *
+ * A malformed entry is dropped rather than thrown: it belongs to a remote
+ * payload, and the run path must stay deterministic. A dropped surface simply
+ * leaves its protocol unconfigured, which the refusal reason already explains.
+ */
+export function resolveProtocolEndpoints(
+  source: NextoreAgentPolicySource,
+  options: NextoreAgentPolicyOptions = {},
+): ReadonlyMap<NextoreAgentProtocol, string> {
+  const endpoints = new Map<NextoreAgentProtocol, string>();
+
+  for (const entry of source.protocolEndpoints ?? []) {
+    const protocol = normalizeNextoreAgentProtocol(entry?.protocol);
+    if (protocol !== 'openai-chat' && protocol !== 'anthropic-messages') continue;
+    // `openai-chat` is resolved per run from the module endpoint, so a published
+    // template for it would be ignored anyway; keep the map to what it can hold.
+    if (protocol === 'openai-chat') continue;
+    if (endpoints.has(protocol)) continue;
+    const parsed = parseEndpointTemplate(entry?.baseUrl);
+    if (parsed.ok) endpoints.set(protocol, parsed.value);
+  }
+
+  const fallback = parseEndpointTemplate(options.anthropicBaseUrl);
+  if (fallback.ok && !endpoints.has('anthropic-messages')) {
+    endpoints.set('anthropic-messages', fallback.value);
+  }
+
+  return endpoints;
+}
+
+/**
+ * The reason a known protocol cannot be brokered with these surfaces, or `null`
+ * when it can. Kept as one function so the allowlist and the diagnostics can
+ * never disagree about why a runtime is absent.
+ */
+export function nextoreProtocolRefusal(
+  protocol: NextoreAgentProtocol,
+  endpoints: ReadonlyMap<NextoreAgentProtocol, string>,
+): NextoreAgentRefusalReason | null {
+  if (protocol === 'openai-chat') return null;
+  if (protocol === 'anthropic-messages') {
+    return endpoints.has('anthropic-messages') ? null : 'endpoint_not_configured';
+  }
+  return 'bridge_unavailable';
+}
+
+/**
+ * Resolve one module answer into the allowlist, the protocol per runtime, the
+ * usable surfaces and the refusals with reasons.
  *
  * Anything not enabled here is refused rather than silently substituted: a
  * caller that asked for `claude` must learn the capability is absent.
  */
-export function resolveEnabledAgentIds(
-  declared: readonly NextoreAgentDeclaration[] | null | undefined,
-): ReadonlySet<string> {
+export function resolveNextoreAgentPolicy(
+  input: NextoreAgentPolicySource | readonly NextoreAgentDeclaration[] | null | undefined,
+  options: NextoreAgentPolicyOptions = {},
+): NextoreAgentPolicy {
+  const source = normalizeSource(input);
+  const endpoints = resolveProtocolEndpoints(source, options);
   const enabled = new Set<string>([DEFAULT_NEXTORE_AGENT_ID]);
-  for (const entry of declared ?? []) {
+  const protocols = new Map<string, NextoreAgentProtocol>([
+    [DEFAULT_NEXTORE_AGENT_ID, 'openai-chat'],
+  ]);
+  const refused: NextoreAgentRefusal[] = [];
+
+  for (const entry of source.agents ?? []) {
     const agentId = typeof entry?.agentId === 'string' ? entry.agentId.trim() : '';
     if (!agentId) continue;
-    // The module marks entries it knows this daemon cannot broker yet.
-    if (entry.supported === false) continue;
-    if (!isSupportedNextoreAgentProtocol(entry.protocol)) continue;
+    const protocol = normalizeNextoreAgentProtocol(entry.protocol);
+    const refusal = entry.supported === false
+      ? 'module_verdict' as const
+      : protocol === null
+        ? 'protocol_unsupported' as const
+        : nextoreProtocolRefusal(protocol, endpoints);
+    if (refusal !== null) {
+      refused.push({ agentId, protocol: protocol ?? entry.protocol ?? '', reason: refusal });
+      continue;
+    }
+    // A duplicate declaration must not downgrade an earlier usable one.
+    if (protocols.has(agentId)) continue;
     enabled.add(agentId);
+    protocols.set(agentId, protocol as NextoreAgentProtocol);
   }
-  return enabled;
+
+  return { enabled, protocols, endpoints, refused };
 }
 
-/** The ids an administrator declared but this build cannot run, for diagnostics. */
+export function resolveEnabledAgentIds(
+  input: NextoreAgentPolicySource | readonly NextoreAgentDeclaration[] | null | undefined,
+  options: NextoreAgentPolicyOptions = {},
+): ReadonlySet<string> {
+  return resolveNextoreAgentPolicy(input, options).enabled;
+}
+
+/** The declarations an administrator made but this build cannot run, for diagnostics. */
 export function listRefusedAgentDeclarations(
-  declared: readonly NextoreAgentDeclaration[] | null | undefined,
-): NextoreAgentDeclaration[] {
-  return (declared ?? []).filter((entry) => {
-    const agentId = typeof entry?.agentId === 'string' ? entry.agentId.trim() : '';
-    if (!agentId) return false;
-    return entry.supported === false || !isSupportedNextoreAgentProtocol(entry.protocol);
-  });
+  input: NextoreAgentPolicySource | readonly NextoreAgentDeclaration[] | null | undefined,
+  options: NextoreAgentPolicyOptions = {},
+): readonly NextoreAgentRefusal[] {
+  return resolveNextoreAgentPolicy(input, options).refused;
 }

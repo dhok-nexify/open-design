@@ -14,6 +14,19 @@ export function isNextoreTier(value: unknown): value is NextoreTier {
   return value === 'fast' || value === 'expert';
 }
 
+/** One model option returned by the Designer model catalog endpoint. */
+export interface NextoreModelOption {
+  modelKey: string;
+  name: string;
+  source: 'preset' | 'standard' | 'custom';
+  capabilities: string[];
+}
+
+/** Response from `GET /api/designer/models`. */
+export interface NextoreModelsResponse {
+  models: NextoreModelOption[];
+}
+
 export interface DesignerHealthResponse {
   edition: Edition;
   version: unknown;

@@ -1,4 +1,5 @@
 /** @module nextore/models/model-options */
+import type { NextoreModelOption } from '@open-design/contracts';
 
 /**
  * Mapping from the platform's OpenAI-shaped model list to the picker options the
@@ -15,17 +16,10 @@ export interface NextoreReadableModelEntry {
   owned_by?: string;
 }
 
-export interface NextoreReadableModelOption {
-  modelKey: string;
-  name: string;
-  source: string;
-  capabilities: string[];
-}
-
 export function readableModelOptions(
   data: readonly NextoreReadableModelEntry[] | undefined,
-): NextoreReadableModelOption[] {
-  const options: NextoreReadableModelOption[] = [];
+): NextoreModelOption[] {
+  const options: NextoreModelOption[] = [];
   const seen = new Set<string>();
 
   for (const entry of data ?? []) {

@@ -70,6 +70,7 @@ import { ExportDiagnosticsRow } from './ExportDiagnosticsButton';
 import { Icon } from './Icon';
 import { LabsSection } from './LabsSection';
 import { NEXTORE_WEB_EDITION, isFeatureEnabled } from '../nextore/features';
+import { NextoreExecutionSettings } from '../nextore/ExecutionSettings';
 import { LABS_EXPERIMENTS } from './labs-experiments';
 import { defaultAgentModelId, effectiveAgentModelChoice } from './agentModelSelection';
 import {
@@ -296,9 +297,11 @@ export function resolveSettingsSectionForEdition(
   const normalized = normalizeSettingsSection(section);
   if (!odNextEnabled && normalized === 'labs') return 'general';
   if (edition === 'nextore') {
+    // `execution` keeps its own section: the edition renders a reduced page
+    // there (tier + platform model + runtime status) instead of the upstream
+    // local-CLI/BYOK configuration, so deep links must not fold into General.
     if (
-      normalized === 'execution'
-      || normalized === 'media'
+      normalized === 'media'
       || normalized === 'privacy'
       || normalized === 'composio'
     ) {
@@ -499,6 +502,12 @@ interface Props {
   initialHighlight?: SettingsHighlight;
   /** Workspace id persisted on the currently-open project, when any. */
   persistedProjectWorkspaceId?: string | null;
+  /**
+   * Project whose NexTore execution preference the page edits. `null` edits the
+   * Home-level default, so a deep link from Home does not silently retarget the
+   * last project the user happened to open.
+   */
+  nextoreProjectId?: string | null;
   providerModelsCache?: ProviderModelsCache;
   /**
    * Persist the current draft. Invoked by the dialog's autosave loop on
@@ -1546,6 +1555,7 @@ export function SettingsDialog({
   initialSection = 'general',
   initialHighlight = null,
   persistedProjectWorkspaceId = null,
+  nextoreProjectId = null,
   onPersist,
   onSilentUpdatePreferenceChange,
   onPersistComposioKey,
@@ -3984,7 +3994,11 @@ export function SettingsDialog({
   const sectionHeader: Record<SettingsSection, { title: string; subtitle: string }> = {
     general: { title: t('settings.general'), subtitle: t('settings.generalHint') },
     labs: { title: t('labs.title'), subtitle: t('labs.navHint') },
-    execution: { title: t('settings.title'), subtitle: t('settings.subtitle') },
+    // The section is the same page in both editions; only the subtitle changes,
+    // because "Local CLI or BYOK" is not a choice this edition can offer.
+    execution: NEXTORE_WEB_EDITION === 'nextore'
+      ? { title: t('settings.title'), subtitle: t('nextoreExecution.pageSubtitle') }
+      : { title: t('settings.title'), subtitle: t('settings.subtitle') },
     workspace: { title: t('settings.workspace'), subtitle: t('settings.workspaceHint') },
     instructions: {
       title: t('settings.instructionsTitle'),
@@ -4456,20 +4470,22 @@ export function SettingsDialog({
                 </button>
               </div>
             ) : null}
-            {NEXTORE_WEB_EDITION !== 'nextore' ? (
-              <button
-                type="button"
-                className={`settings-nav-item${activeSection === 'execution' ? ' active' : ''}`}
-                onClick={() => setActiveSection('execution')}
-                data-testid="settings-nav-execution"
-              >
-                <Icon name="sliders" size={18} />
-                <span>
-                  <strong>{t('settings.envConfigure')}</strong>
-                  <small>{`${t('settings.localCli')} / ${t('settings.modeApiMeta')}`}</small>
-                </span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className={`settings-nav-item${activeSection === 'execution' ? ' active' : ''}`}
+              onClick={() => setActiveSection('execution')}
+              data-testid="settings-nav-execution"
+            >
+              <Icon name="sliders" size={18} />
+              <span>
+                <strong>{t('settings.envConfigure')}</strong>
+                <small>
+                  {NEXTORE_WEB_EDITION === 'nextore'
+                    ? t('nextoreExecution.navHint')
+                    : `${t('settings.localCli')} / ${t('settings.modeApiMeta')}`}
+                </small>
+              </span>
+            </button>
             <button
               type="button"
               className={`settings-nav-item${activeSection === 'general' ? ' active' : ''}`}
@@ -4568,6 +4584,24 @@ export function SettingsDialog({
             </button>
           </aside>
           <div className="settings-content" ref={settingsContentRef}>
+          {activeSection === 'execution' && NEXTORE_WEB_EDITION === 'nextore' ? (
+            <NextoreExecutionSettings
+              agents={agents}
+              agentsLoading={agentsLoading}
+              agentsRefreshing={agentRescanRunning}
+              daemonLive={daemonLive}
+              projectId={nextoreProjectId}
+              activeAgentId={typeof cfg.agentId === 'string' ? cfg.agentId : null}
+              onAgentChange={(agentId) => {
+                setCfg((current) => current.agentId === agentId
+                  ? current
+                  : { ...current, agentId, mode: 'daemon' });
+              }}
+              onRefreshAgents={() => {
+                void handleRefreshAgents();
+              }}
+            />
+          ) : null}
           {activeSection === 'execution' && NEXTORE_WEB_EDITION !== 'nextore' ? (
             <>
               {/* Sticky shell: the 本机 CLI / API 提供商 switch stays pinned

@@ -2176,6 +2176,9 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
     }
     if (nextoreProvider?.ok) {
       meta.byokProvider = nextoreProvider.byokProvider;
+      // Every runtime the edition admits is pointed at the platform endpoint
+      // (the daemon injects OPENAI_BASE_URL/OPENAI_API_KEY for it), so the
+      // catalog key is that runtime's model too, not just the built-in one's.
       meta.model = nextoreProvider.model;
       meta.modelKey = nextoreProvider.modelKey;
     }

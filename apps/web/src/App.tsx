@@ -1185,6 +1185,9 @@ function AppInner() {
   const [settingsWelcome, setSettingsWelcome] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection>('execution');
   const [settingsHighlight, setSettingsHighlight] = useState<SettingsHighlight>(null);
+  // Opening Settings navigates to the settings route. The NexTore Execution
+  // page carries the originating project in that route (rather than component
+  // state), so reloads and copied links keep editing the same project.
   const [integrationInitialTab, setIntegrationInitialTab] = useState<IntegrationTab>('mcp');
   const [daemonLive, setDaemonLive] = useState(false);
   const [agentCatalog, setAgents] = useState<AgentInfo[]>([]);
@@ -5580,7 +5583,13 @@ function AppInner() {
     setSettingsWelcome(false);
     setSettingsInitialSection(section);
     setSettingsHighlight(opts?.highlight ?? null);
-    navigate({ kind: 'home', view: 'settings' });
+    navigate({
+      kind: 'home',
+      view: 'settings',
+      ...(currentRoute.kind === 'project'
+        ? { settingsProjectId: currentRoute.projectId }
+        : {}),
+    });
   }, [identityScopeKey]);
 
   // Entry point from the failed-run AMR nudge: open Settings on the execution
@@ -5603,7 +5612,13 @@ function AppInner() {
     setSettingsWelcome(false);
     setSettingsInitialSection('pet');
     setSettingsHighlight(null);
-    navigate({ kind: 'home', view: 'settings' });
+    navigate({
+      kind: 'home',
+      view: 'settings',
+      ...(currentRoute.kind === 'project'
+        ? { settingsProjectId: currentRoute.projectId }
+        : {}),
+    });
   }, [identityScopeKey]);
 
   const openMcpSettings = useCallback(() => {
@@ -5785,10 +5800,21 @@ function AppInner() {
         && returnTarget.accountGeneration === currentWorkspaceAccountGeneration()
         && returnTarget.identityScopeKey === identityScopeKey
       );
+      const routeScopedProjectId =
+        route.kind === 'home' && route.view === 'settings'
+          ? route.settingsProjectId
+          : undefined;
       navigate(
         returnIdentityStillMatches && returnTarget
           ? returnTarget.route
-          : { kind: 'home', view: 'home' },
+          : routeScopedProjectId
+            ? {
+                kind: 'project',
+                projectId: routeScopedProjectId,
+                conversationId: null,
+                fileName: null,
+              }
+            : { kind: 'home', view: 'home' },
       );
     }
   };
@@ -5833,6 +5859,13 @@ function AppInner() {
         route.kind === 'project'
           ? projects.find((project) => project.id === route.projectId)?.workspaceId ?? null
           : null
+      }
+      nextoreProjectId={
+        route.kind === 'home' && route.view === 'settings'
+          ? route.settingsProjectId ?? null
+          : route.kind === 'project'
+            ? route.projectId
+            : null
       }
       composioConfigLoading={composioConfigLoading}
       onPersist={handleConfigPersist}

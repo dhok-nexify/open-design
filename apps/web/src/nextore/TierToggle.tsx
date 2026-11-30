@@ -1,6 +1,9 @@
 'use client';
 
+import { useId } from 'react';
 import { NEXTORE_TIERS, type NextoreTier } from '@open-design/contracts';
+
+import { useT } from '../i18n';
 
 /**
  * Fast / Expert selector for the NexTore edition (NXD-D14).
@@ -14,11 +17,6 @@ const TIER_LABELS: Record<NextoreTier, string> = {
   expert: 'Expert',
 };
 
-const TIER_TITLES: Record<NextoreTier, string> = {
-  fast: 'Fast: quicker answers for small edits',
-  expert: 'Expert: the stronger model for new work',
-};
-
 export function TierToggle({
   value,
   onChange,
@@ -28,28 +26,39 @@ export function TierToggle({
   onChange: (tier: NextoreTier) => void;
   disabled?: boolean;
 }) {
+  const t = useT();
+  const groupName = useId();
+  const titleFor = (tier: NextoreTier) => (
+    tier === 'fast'
+      ? t('nextoreExecution.tierFastHint')
+      : t('nextoreExecution.tierExpertHint')
+  );
+
   return (
-    <div className="nextore-tier-toggle" role="radiogroup" aria-label="Model tier">
+    <fieldset className="nextore-tier-toggle">
+      <legend className="nextore-tier-legend">{t('nextoreExecution.tierTitle')}</legend>
       {NEXTORE_TIERS.map((tier) => {
-        const active = tier === value;
+        const checked = tier === value;
         return (
-          <button
+          <label
             key={tier}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            /* No state class: the styling reads aria-checked, so the accessible
-               state and the visible one cannot disagree. */
             className="nextore-tier-option"
-            data-testid={'nextore-tier-' + tier}
-            disabled={disabled}
-            title={TIER_TITLES[tier]}
-            onClick={() => onChange(tier)}
+            title={titleFor(tier)}
           >
-            {TIER_LABELS[tier]}
-          </button>
+            <input
+              className="nextore-tier-input"
+              type="radio"
+              name={groupName}
+              value={tier}
+              checked={checked}
+              disabled={disabled}
+              data-testid={'nextore-tier-' + tier}
+              onChange={() => onChange(tier)}
+            />
+            <span>{TIER_LABELS[tier]}</span>
+          </label>
         );
       })}
-    </div>
+    </fieldset>
   );
 }

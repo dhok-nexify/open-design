@@ -40,6 +40,17 @@ describe('parseRoute / buildPath (issue #1505)', () => {
     expect(buildPath(route)).toBe('/projects/p-1');
   });
 
+  it('round-trips the project-scoped settings route', () => {
+    const route: Route = {
+      kind: 'home',
+      view: 'settings',
+      settingsProjectId: 'p/1 with space',
+    };
+    expect(buildPath(route)).toBe('/projects/p%2F1%20with%20space/settings');
+    expect(roundTrip(route)).toEqual(route);
+    expect(parseRoute('/settings')).toEqual({ kind: 'home', view: 'settings' });
+  });
+
   it('round-trips a project + file route (no conversation)', () => {
     const route: Route = {
       kind: 'project',

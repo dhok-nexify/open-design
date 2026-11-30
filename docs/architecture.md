@@ -198,6 +198,42 @@ the same file workspace and preview surfaces.
 `packages/contracts/src/execution-profile.ts` maps a runtime's stream format to
 the handoff profile. The prompt composers enforce the corresponding contract.
 
+### NexTore execution settings
+
+The NexTore edition keeps execution policy and member preference separate:
+
+- Administrators decide which runtimes are allowed. The daemon only advertises
+  and admits runtimes from that allowlist, while always retaining the
+  daemon-owned `byok-opencode` path.
+- Members choose tier, model, and, when administrators expose more than one
+  ready runtime, the runtime used for their work. A single approved runtime is
+  shown as status instead of a false choice.
+- The Home-level model is the default for projects without an explicit
+  override. Project-scoped settings live at `/projects/:id/settings`, so reloads
+  and copied links preserve the project context instead of writing to Home.
+- `/api/designer/models` uses the shared `NextoreModelsResponse` contract. The
+  web boundary discards malformed entries and always merges the Fast/Expert
+  presets, so a catalog outage or partial response cannot remove fallback
+  execution paths.
+- Every runtime the edition admits uses the platform model. A runtime is only
+  brokered when the module declares a protocol this build can speak, and the
+  daemon then points it at the same model surface the built-in runtime uses —
+  `OPENAI_BASE_URL` / `OPENAI_API_BASE` / `OPENAI_API_KEY` for `openai-chat`,
+  `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY` for
+  `anthropic-messages` — through the model proxy when sandboxed egress owns the
+  call, and writes the catalog key into the run's `model`. `acp` has no adapter
+  yet and stays a refused declaration with a reason. The member's tier and model
+  therefore apply to every runtime, and model traffic stays on the platform
+  instead of falling back to that CLI's own vendor account.
+- Protocol surfaces are administrator settings, not deployment constants. The
+  agent policy reads declarations *and* `protocolEndpoints` from the same module
+  payload (one round trip, 60-second cache), so publishing a Messages surface or
+  pointing it elsewhere is a page edit that reaches the next run without a
+  restart. The daemon never guesses a path on another surface, and a malformed
+  published entry is dropped so it degrades to `endpoint_not_configured` instead
+  of failing the read. `NEXTORE_ANTHROPIC_BASE_URL` is a fallback for a module
+  version that does not publish surfaces yet; the page value wins.
+
 ## 5. HTTP and streaming boundary
 
 The shipped web/daemon protocol is HTTP plus Server-Sent Events, not the

@@ -36,6 +36,7 @@ services:
       DESIGNER_BASE_URL: ${DESIGNER_BASE_URL:?set DESIGNER_BASE_URL}
       DESIGNER_SECRET_FILE: /run/secrets/designer_secret
       TRUST_PROXY: ${TRUST_PROXY:-}
+      NEXTORE_ANTHROPIC_BASE_URL: ${NEXTORE_ANTHROPIC_BASE_URL:-}
     secrets:
       - designer_secret
     ports:

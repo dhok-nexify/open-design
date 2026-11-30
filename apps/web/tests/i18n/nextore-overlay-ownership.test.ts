@@ -16,7 +16,7 @@ function filesIn(directory: string): string[] {
   return readdirSync(directory).filter((file) => file.endsWith('.ts'));
 }
 
-const downstreamKeyPattern = /^(?:projectSpace|nextorePermissions)\./;
+const downstreamKeyPattern = /^(?:projectSpace|nextorePermissions|nextoreExecution)\./;
 
 describe('Nextore i18n overlay ownership', () => {
   const nextoreTypes = read('apps/web/src/i18n/nextore/types.ts');

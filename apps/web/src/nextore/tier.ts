@@ -1,5 +1,10 @@
 import { isNextoreTier, type NextoreTier } from '@open-design/contracts';
 
+import {
+  NEXTORE_MODEL_STORAGE_KEY,
+  nextoreModelStorageKeyForProject,
+} from './model';
+
 /**
  * The member's Fast/Expert choice (NXD-D14).
  *
@@ -10,7 +15,7 @@ import { isNextoreTier, type NextoreTier } from '@open-design/contracts';
 export const NEXTORE_TIER_STORAGE_KEY = 'open-design:nextore-tier';
 export const DEFAULT_NEXTORE_TIER: NextoreTier = 'expert';
 
-type TierStorage = Pick<Storage, 'getItem' | 'setItem'>;
+type TierStorage = Pick<Storage, 'getItem'>;
 
 function defaultStorage(): TierStorage | null {
   if (typeof window === 'undefined') return null;
@@ -20,9 +25,10 @@ function defaultStorage(): TierStorage | null {
     return null;
   }
 }
-
 export function readStoredNextoreTier(storage: TierStorage | null = defaultStorage()): NextoreTier {
   try {
+    const model = storage?.getItem(NEXTORE_MODEL_STORAGE_KEY);
+    if (isNextoreTier(model)) return model;
     const raw = storage?.getItem(NEXTORE_TIER_STORAGE_KEY);
     return isNextoreTier(raw) ? raw : DEFAULT_NEXTORE_TIER;
   } catch {
@@ -40,32 +46,15 @@ export function readStoredNextoreTierForProject(
   storage: TierStorage | null = defaultStorage(),
 ): NextoreTier {
   try {
+    const projectModel = storage?.getItem(nextoreModelStorageKeyForProject(projectId));
+    if (isNextoreTier(projectModel)) return projectModel;
     const raw = storage?.getItem(nextoreTierStorageKeyForProject(projectId));
-    return isNextoreTier(raw) ? raw : DEFAULT_NEXTORE_TIER;
+    if (isNextoreTier(raw)) return raw;
+    const homeModel = storage?.getItem(NEXTORE_MODEL_STORAGE_KEY);
+    if (isNextoreTier(homeModel)) return homeModel;
+    const legacyHome = storage?.getItem('open-design:nextore-tier');
+    return isNextoreTier(legacyHome) ? legacyHome : DEFAULT_NEXTORE_TIER;
   } catch {
     return DEFAULT_NEXTORE_TIER;
-  }
-}
-
-export function writeStoredNextoreTierForProject(
-  projectId: string,
-  tier: NextoreTier,
-  storage: TierStorage | null = defaultStorage(),
-): void {
-  try {
-    storage?.setItem(nextoreTierStorageKeyForProject(projectId), tier);
-  } catch {
-    // Private mode or a full quota: the toggle still works for this page.
-  }
-}
-
-export function writeStoredNextoreTier(
-  tier: NextoreTier,
-  storage: TierStorage | null = defaultStorage(),
-): void {
-  try {
-    storage?.setItem(NEXTORE_TIER_STORAGE_KEY, tier);
-  } catch {
-    // Private mode or a full quota: the toggle still works for this page.
   }
 }

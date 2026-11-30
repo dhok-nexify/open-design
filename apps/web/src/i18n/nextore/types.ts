@@ -217,4 +217,35 @@ export interface NextoreDict {
   'nextore.artifact.legacy.expired': string;
   'nextore.artifact.legacy.never': string;
   'nextore.artifact.legacy.expiresIn': string;
+
+  /**
+   * NexTore edition: the Execution page. The upstream page configures a local
+   * CLI or a BYOK provider; this edition only has the platform session, so the
+   * copy explains the mode and the runtime while keeping the tier and the
+   * model catalog selectable.
+   */
+  'nextoreExecution.openSettings': string;
+  'nextoreExecution.navHint': string;
+  'nextoreExecution.pageSubtitle': string;
+  'nextoreExecution.scopeProject': string;
+  'nextoreExecution.scopeDefault': string;
+  'nextoreExecution.modeTitle': string;
+  'nextoreExecution.modePlatform': string;
+  'nextoreExecution.modePlatformMeta': string;
+  'nextoreExecution.modeLocalPolicy': string;
+  'nextoreExecution.tierTitle': string;
+  'nextoreExecution.tierFastHint': string;
+  'nextoreExecution.tierExpertHint': string;
+  'nextoreExecution.modelTitle': string;
+  'nextoreExecution.modelHint': string;
+  'nextoreExecution.modelPresets': string;
+  'nextoreExecution.modelCatalog': string;
+  'nextoreExecution.runtimeTitle': string;
+  'nextoreExecution.runtimeInUse': string;
+  'nextoreExecution.runtimeNote': string;
+  'nextoreExecution.runtimeEmpty': string;
+  'nextoreExecution.runtimeUnavailable': string;
+  'nextoreExecution.unavailable': string;
+  'nextoreExecution.credentialsNote': string;
+  'nextoreExecution.loadFailed': string;
 }

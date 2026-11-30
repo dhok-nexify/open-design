@@ -30,6 +30,7 @@ import { NEXTORE_WEB_EDITION, isFeatureEnabled } from '../nextore/features';
 import { ModelSelect } from '../nextore/ModelSelect';
 import {
   readStoredNextoreModelKeyForProject,
+  subscribeNextoreModelKey,
   writeStoredNextoreModelKeyForProject,
 } from '../nextore/model';
 import { ProjectPermissionsDialog } from '../nextore/ProjectPermissionsDialog';
@@ -37,7 +38,6 @@ import { ProjectReleaseShareDialog } from './nextore/ProjectReleaseShareDialog';
 import { NextoreArtifactDialog } from './nextore/NextoreArtifactDialog';
 import {
   readStoredNextoreTierForProject,
-  writeStoredNextoreTierForProject,
 } from '../nextore/tier';
 import {
   fetchNextoreProjectAccess,
@@ -14799,21 +14799,30 @@ export function ProjectView({
   const [nextoreTier, setNextoreTier] = useState<NextoreTier>(() =>
     readStoredNextoreTierForProject(project.id),
   );
-  const chooseNextoreTier = useCallback((tier: NextoreTier) => {
-    setNextoreTier(tier);
-    writeStoredNextoreTierForProject(project.id, tier);
-  }, [project.id]);
   const [nextoreModelKey, setNextoreModelKey] = useState<string>(() =>
     readStoredNextoreModelKeyForProject(project.id),
   );
   const chooseNextoreModel = useCallback((modelKey: string) => {
     setNextoreModelKey(modelKey);
     writeStoredNextoreModelKeyForProject(project.id, modelKey);
-    if (modelKey === 'fast' || modelKey === 'expert') setNextoreTier(modelKey);
+    if (modelKey === 'fast' || modelKey === 'expert') {
+      setNextoreTier(modelKey);
+    }
   }, [project.id]);
+  // Settings can change the same project preference while this composer stays
+  // mounted; mirror it so the chip and the next run agree.
+  useEffect(() => subscribeNextoreModelKey(() => {
+    const stored = readStoredNextoreModelKeyForProject(project.id);
+    setNextoreModelKey(stored);
+    if (stored === 'fast' || stored === 'expert') setNextoreTier(stored);
+  }), [project.id]);
 
   const executionControls = NEXTORE_WEB_EDITION === 'nextore' ? (
-    <ModelSelect value={nextoreModelKey} onChange={chooseNextoreModel} />
+    <ModelSelect
+      value={nextoreModelKey}
+      onChange={chooseNextoreModel}
+      onOpenSettings={() => onOpenSettings('execution')}
+    />
   ) : (
     <>
       <AvatarMenu

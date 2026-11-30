@@ -1,70 +1,46 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useId } from 'react';
+import { Icon } from '../components/Icon';
 import { Select, VisuallyHidden } from '@open-design/components';
+import { useT } from '../i18n';
+import { useNextoreModelCatalog, withSelectedModel } from './model-catalog';
 
-export interface NextoreModelOption {
-  modelKey: string;
-  name: string;
-  source: string;
-  capabilities: string[];
-}
-
-const PRESETS: NextoreModelOption[] = [
-  { modelKey: 'fast', name: 'Fast', source: 'preset', capabilities: [] },
-  { modelKey: 'expert', name: 'Expert', source: 'preset', capabilities: [] },
-];
+export type { NextoreModelOption } from '@open-design/contracts';
 
 /**
  * Platform-backed model picker for the NexTore edition (P12).
  *
  * A native select keeps keyboard, touch and screen-reader behavior without a
  * custom listbox. The daemon validates the selected key; this component never
- * edits credentials or endpoints.
+ * edits credentials or endpoints. `onOpenSettings` adds the entry into the
+ * Execution page, where the tier, the model and the runtime are explained
+ * together instead of being reduced to one dropdown.
  */
 export function ModelSelect({
   value,
   onChange,
   disabled = false,
+  onOpenSettings,
 }: {
   value: string;
   onChange: (modelKey: string) => void;
   disabled?: boolean;
+  onOpenSettings?: () => void;
 }) {
-  const [models, setModels] = useState<NextoreModelOption[]>(PRESETS);
+  const t = useT();
+  const { models } = useNextoreModelCatalog();
+  const visible = withSelectedModel(
+    models,
+    value,
+    t('nextoreExecution.unavailable'),
+  );
+  const selectId = useId();
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const response = await fetch('/api/designer/models', {
-          signal: controller.signal,
-          headers: { accept: 'application/json' },
-        });
-        if (!response.ok) return;
-        const body = await response.json() as { models?: NextoreModelOption[] };
-        if (Array.isArray(body.models) && body.models.length > 0) setModels(body.models);
-      } catch {
-        // Keep presets: a catalog outage must not block a run.
-      }
-    })();
-    return () => controller.abort();
-  }, []);
-
-  const visible = models.some((model) => model.modelKey === value)
-    ? models
-    : [...models, {
-        modelKey: value,
-        name: value + ' (unavailable)',
-        source: 'unknown',
-        capabilities: [] as string[],
-      }];
-
-  const selectId = 'nextore-model-select';
   return (
     <span className="nextore-model-select">
       <VisuallyHidden>
-        <label htmlFor={selectId}>Model</label>
+        <label htmlFor={selectId}>{t('nextoreExecution.modelTitle')}</label>
       </VisuallyHidden>
       <Select
         id={selectId}
@@ -80,6 +56,18 @@ export function ModelSelect({
           </option>
         ))}
       </Select>
+      {onOpenSettings ? (
+        <button
+          type="button"
+          className="nextore-model-select__more"
+          onClick={onOpenSettings}
+          aria-label={t('nextoreExecution.openSettings')}
+          title={t('nextoreExecution.openSettings')}
+          data-testid="nextore-model-select-settings"
+        >
+          <Icon name="sliders" size={13} strokeWidth={2} />
+        </button>
+      ) : null}
     </span>
   );
 }

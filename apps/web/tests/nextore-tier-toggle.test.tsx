@@ -15,21 +15,22 @@ function Harness({ initial = 'expert' as NextoreTier, disabled = false }) {
 }
 
 describe('TierToggle', () => {
-  it('renders Fast and Expert with the active one checked', () => {
+  it('renders a native radio group with the active option checked', () => {
     render(<Harness />);
-    expect(screen.getByTestId('nextore-tier-fast').getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByTestId('nextore-tier-expert').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Fast' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Expert' })).toBeChecked();
+    expect(screen.getByRole('group', { name: 'Tier' })).toBeTruthy();
   });
 
   it('switches the selection on click', () => {
     render(<Harness />);
-    fireEvent.click(screen.getByTestId('nextore-tier-fast'));
-    expect(screen.getByTestId('nextore-tier-fast').getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByTestId('nextore-tier-expert').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('radio', { name: 'Fast' }));
+    expect(screen.getByRole('radio', { name: 'Fast' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Expert' })).not.toBeChecked();
   });
 
   it('does not change while disabled', () => {
     render(<Harness disabled />);
-    expect(screen.getByTestId('nextore-tier-fast')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('radio', { name: 'Fast' })).toBeDisabled();
   });
 });

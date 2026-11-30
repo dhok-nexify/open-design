@@ -44,11 +44,39 @@ export function writeStoredNextoreModelKey(
   storage: ModelStorage | null = defaultStorage(),
 ): void {
   if (!isValidNextoreModelKey(modelKey)) return;
+  let wrote = false;
   try {
-    storage?.setItem(NEXTORE_MODEL_STORAGE_KEY, modelKey);
+    if (storage) {
+      storage.setItem(NEXTORE_MODEL_STORAGE_KEY, modelKey);
+      wrote = true;
+    }
   } catch {
-    // The selection still applies to the current page.
+    // The caller keeps the optimistic in-page value; a failed persistence
+    // write must not notify peers to re-read a stale value.
   }
+  if (wrote) notifyNextoreModelKeyChange();
+}
+
+type ModelKeyListener = () => void;
+
+const modelKeyListeners = new Set<ModelKeyListener>();
+
+/**
+ * Report model-key writes to every mounted composer.
+ *
+ * Settings can change the preference while a composer stays mounted, so a
+ * one-shot read at mount would leave the composer chip showing a model the
+ * next run no longer uses.
+ */
+export function subscribeNextoreModelKey(listener: ModelKeyListener): () => void {
+  modelKeyListeners.add(listener);
+  return () => {
+    modelKeyListeners.delete(listener);
+  };
+}
+
+function notifyNextoreModelKeyChange(): void {
+  for (const listener of [...modelKeyListeners]) listener();
 }
 
 export function isValidNextoreModelKey(value: unknown): value is string {
@@ -64,10 +92,23 @@ export function readStoredNextoreModelKeyForProject(
     const stored = storage?.getItem(nextoreModelStorageKeyForProject(projectId));
     if (isValidNextoreModelKey(stored)) return stored;
 
-    // One-time migration from Fast/Expert preferences. Do not keep writing the
-    // old key: two writable sources drift apart.
-    const legacy = storage?.getItem('open-design:nextore-tier:' + projectId)
-      ?? storage?.getItem('open-design:nextore-tier');
+    // Preserve an existing project's legacy tier before applying the current
+    // Home-level default to projects that never had an explicit choice.
+    const legacyProject = storage?.getItem('open-design:nextore-tier:' + projectId);
+    if (isNextoreTier(legacyProject)) {
+      storage?.setItem(nextoreModelStorageKeyForProject(projectId), legacyProject);
+      return legacyProject;
+    }
+
+    // A project without an explicit override inherits the current Home-level
+    // choice. This keeps the "default for new projects" label honest and still
+    // lets an existing project pin its own model or tier.
+    const home = storage?.getItem(NEXTORE_MODEL_STORAGE_KEY);
+    if (isValidNextoreModelKey(home)) return home;
+
+    // Legacy global tier is the final migration fallback. Do not keep writing
+    // the old key: two writable sources drift apart.
+    const legacy = storage?.getItem('open-design:nextore-tier');
     if (isNextoreTier(legacy)) {
       storage?.setItem(nextoreModelStorageKeyForProject(projectId), legacy);
       return legacy;
@@ -84,9 +125,15 @@ export function writeStoredNextoreModelKeyForProject(
   storage: ModelStorage | null = defaultStorage(),
 ): void {
   if (!isValidNextoreModelKey(modelKey)) return;
+  let wrote = false;
   try {
-    storage?.setItem(nextoreModelStorageKeyForProject(projectId), modelKey);
+    if (storage) {
+      storage.setItem(nextoreModelStorageKeyForProject(projectId), modelKey);
+      wrote = true;
+    }
   } catch {
-    // The selection still applies to the current page.
+    // The caller keeps the optimistic in-page value; a failed persistence
+    // write must not notify peers to re-read a stale value.
   }
+  if (wrote) notifyNextoreModelKeyChange();
 }
