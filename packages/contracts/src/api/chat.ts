@@ -10,7 +10,7 @@ import type {
 } from './comments';
 import type { ResearchOptions } from './research';
 import type { RunContextSelection } from './context.js';
-import type { NextoreTier } from '../nextore/api.js';
+import type { NextoreModelSource, NextoreTier } from '../nextore/api.js';
 import type { MediaExecutionPolicy, RunMediaTaskFailure } from './media.js';
 import type { AppliedPluginSnapshot } from '../plugins/apply.js';
 import type { McpAuthMode, McpServerConfig, McpTransport } from './mcp';
@@ -197,6 +197,15 @@ export interface ChatRequest {
    * The daemon resolves it server-side; the client never supplies credentials.
    */
   modelKey?: string | null;
+  /**
+   * NexTore edition: which credential source `modelKey` belongs to.
+   *
+   * `platform` resolves through the signed-in member's token. `external` uses
+   * the administrator-configured provider for the selected agent and never
+   * receives the platform token. Omitted means `platform` for compatibility
+   * with older clients.
+   */
+  modelSource?: NextoreModelSource | null;
   /**
    * Run-scoped BYOK media defaults selected in the chat UI. The daemon uses
    * these to guide OpenCode-backed `od media generate` calls for this run only.

@@ -14,17 +14,110 @@ export function isNextoreTier(value: unknown): value is NextoreTier {
   return value === 'fast' || value === 'expert';
 }
 
+/**
+ * Where a run's credential comes from.
+ *
+ * The NexTore edition has exactly two credential sources. `platform` uses the
+ * signed-in member's token through the module gateway; `external` uses a
+ * provider configured by the administrator for that agent. A vendor login
+ * (OAuth or an interactive CLI session) is deliberately not a source in this
+ * edition, because it bypasses platform quota and audit.
+ */
+export type NextoreModelSource = 'platform' | 'external';
+
+export const NEXTORE_MODEL_SOURCES: readonly NextoreModelSource[] = ['platform', 'external'];
+
+export function isNextoreModelSource(value: unknown): value is NextoreModelSource {
+  return value === 'platform' || value === 'external';
+}
+
 /** One model option returned by the Designer model catalog endpoint. */
 export interface NextoreModelOption {
   modelKey: string;
   name: string;
-  source: 'preset' | 'standard' | 'custom';
+  /**
+   * Provenance of the entry inside its source. This is a label, not the
+   * credential switch: platform presets and platform catalog entries both
+   * authenticate through the platform.
+   */
+  source: 'preset' | 'standard' | 'custom' | 'external';
+  /** Credential source this entry belongs to. Defaults to `platform` when omitted. */
+  providerSource?: NextoreModelSource;
   capabilities: string[];
+  /** False when the source is known but currently unusable (for example no gateway). */
+  available?: boolean;
+  /** Stable lower-snake reason when `available` is false. */
+  unavailableReason?: string;
+}
+
+/** One credential source and the models it can offer for the selected agent. */
+export interface NextoreModelSourceOption {
+  source: NextoreModelSource;
+  available: boolean;
+  /** Stable lower-snake reason when `available` is false. */
+  reason?: string;
+  models: NextoreModelOption[];
 }
 
 /** Response from `GET /api/designer/models`. */
 export interface NextoreModelsResponse {
+  /** Agent the catalog was resolved for; omitted by older daemons. */
+  agentId?: string;
+  /** Source-aware catalog. Older daemons only return the flattened `models`. */
+  sources?: NextoreModelSourceOption[];
   models: NextoreModelOption[];
+}
+
+const PLATFORM_MODEL_KEY_PATTERN = /^(?:fast|expert|model:\d+)$/;
+const EXTERNAL_MODEL_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$/;
+
+/** Whether a model key is valid for a credential source. */
+export function isValidNextoreModelKeyForSource(
+  source: NextoreModelSource,
+  modelKey: unknown,
+): modelKey is string {
+  if (typeof modelKey !== 'string') return false;
+  return source === 'platform'
+    ? PLATFORM_MODEL_KEY_PATTERN.test(modelKey)
+    : EXTERNAL_MODEL_KEY_PATTERN.test(modelKey);
+}
+
+/** The stable value a picker stores for one `(source, modelKey)` pair. */
+export function nextoreModelSelectionValue(
+  source: NextoreModelSource,
+  modelKey: string,
+): string {
+  return source + ':' + modelKey;
+}
+
+/**
+ * Parse a stored picker value. Bare legacy values (`expert`, `model:42`) are
+ * platform selections; a value with a source prefix keeps the rest intact so
+ * `model:42` and provider-qualified ids survive the round trip.
+ */
+export function parseNextoreModelSelection(
+  value: unknown,
+): { source: NextoreModelSource; modelKey: string } | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  if (isNextoreTier(trimmed) || /^model:\d+$/.test(trimmed)) {
+    return { source: 'platform', modelKey: trimmed };
+  }
+
+  const separator = trimmed.indexOf(':');
+  if (separator <= 0 || separator === trimmed.length - 1) return null;
+  const source = trimmed.slice(0, separator);
+  const modelKey = trimmed.slice(separator + 1);
+  if (!isNextoreModelSource(source) || !isValidNextoreModelKeyForSource(source, modelKey)) {
+    return null;
+  }
+  return { source, modelKey };
+}
+
+export function isValidNextoreModelSelection(value: unknown): boolean {
+  return parseNextoreModelSelection(value) !== null;
 }
 
 export interface DesignerHealthResponse {
