@@ -199,11 +199,20 @@ export function resolveNextoreAgentPolicy(
     const agentId = typeof entry?.agentId === 'string' ? entry.agentId.trim() : '';
     if (!agentId) continue;
     const protocol = normalizeNextoreAgentProtocol(entry.protocol);
+    const agentSources = normalizeAgentSources(entry.sources);
+    const protocolRefusal = protocol === null
+      ? null
+      : nextoreProtocolRefusal(protocol, endpoints);
     const refusal = entry.supported === false
       ? 'module_verdict' as const
       : protocol === null
         ? 'protocol_unsupported' as const
-        : nextoreProtocolRefusal(protocol, endpoints);
+        // An external provider does not need the platform's Messages surface.
+        // Keep the runtime admitted when at least that source is allowed; the
+        // catalog will mark platform unavailable instead of hiding the agent.
+        : protocolRefusal === 'endpoint_not_configured' && agentSources.has('external')
+          ? null
+          : protocolRefusal;
     if (refusal !== null) {
       refused.push({ agentId, protocol: protocol ?? entry.protocol ?? '', reason: refusal });
       continue;
@@ -212,7 +221,7 @@ export function resolveNextoreAgentPolicy(
     if (protocols.has(agentId)) continue;
     enabled.add(agentId);
     protocols.set(agentId, protocol as NextoreAgentProtocol);
-    sources.set(agentId, normalizeAgentSources(entry.sources));
+    sources.set(agentId, agentSources);
   }
 
   return { enabled, protocols, sources, endpoints, refused };

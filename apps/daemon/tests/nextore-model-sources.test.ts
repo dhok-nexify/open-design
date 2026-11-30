@@ -134,6 +134,19 @@ describe('resolveNextoreAgentPolicy sources', () => {
     expect(policy.sources.get('claude')).toEqual(new Set(['external']));
   });
 
+  it('admits an external-only Anthropic runtime without a platform gateway', () => {
+    const policy = resolveNextoreAgentPolicy([
+      {
+        agentId: 'claude',
+        protocol: 'anthropic-messages',
+        supported: true,
+        sources: ['external'],
+      },
+    ]);
+    expect(policy.enabled.has('claude')).toBe(true);
+    expect(policy.refused.find((entry) => entry.agentId === 'claude')).toBeUndefined();
+  });
+
   it('drops unknown source names instead of granting them', () => {
     const policy = resolveNextoreAgentPolicy([
       { agentId: 'claude', protocol: 'openai-chat', sources: ['external', 'vendor-login'] },
