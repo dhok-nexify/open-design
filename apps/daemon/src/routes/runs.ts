@@ -187,7 +187,10 @@ import { createProjectRunLock, isRunRecordLocking } from '../project-run-lock.js
 import { resolveNextoreRunProvider } from '../nextore/models/resolve-run-provider.js';
 import { readNextoreConfig } from '../nextore/config.js';
 import type { NextoreSession } from '../nextore/auth/session-store.js';
-import { enabledNextoreAgentIds } from '../nextore/agents/policy-runtime.js';
+import {
+  enabledNextoreAgentIds,
+  nextoreAgentBroker,
+} from '../nextore/agents/policy-runtime.js';
 import {
   runtimeAcceptsMidTurnInput,
   type RunSteeringRefusal,
@@ -387,6 +390,8 @@ interface RunCreateMeta extends InternalRunCreateInput, JsonRecord {
   requestFingerprint?: string;
   strategyRolloutDecision?: OdNextRolloutDecision;
   agentId?: string;
+  /** NexTore credential source for the model named by `modelKey`. */
+  modelSource?: 'platform' | 'external';
   pluginId?: string;
   appliedPluginSnapshotId?: string;
   message?: string;
@@ -1086,15 +1091,27 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
     }
   };
 
-  const nextoreProviderForRun = (res: ApiResponse, tier: unknown, modelKey: unknown) => {
+  const nextoreProviderForRun = async (
+    res: ApiResponse,
+    agentId: string,
+    source: unknown,
+    tier: unknown,
+    modelKey: unknown,
+  ) => {
     if (resolveEdition(process.env.OD_EDITION) !== 'nextore') return null;
     const config = readNextoreConfig(process.env, 'nextore');
     if (!config) return null;
     const session = (res.locals as { nextoreSession?: NextoreSession }).nextoreSession ?? null;
+    const broker = await nextoreAgentBroker(session?.accessToken, agentId);
+    const appConfig = await readAppConfig(RUNTIME_DATA_DIR);
     return resolveNextoreRunProvider({
       config,
       session,
+      agentId,
+      protocol: broker?.protocol ?? null,
+      source: source as 'platform' | 'external' | null | undefined,
       tier,
+      agentEnv: agentCliEnvForAgent(appConfig.agentCliEnv, agentId),
       ...(typeof modelKey === 'string' ? { modelKey } : {}),
     });
   };
@@ -2165,7 +2182,13 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
     }
     // NEXTORE: ignore any client-supplied provider for the edition and derive
     // it from the session instead. A missing session is a 401, not a 400.
-    const nextoreProvider = nextoreProviderForRun(res, requestBody.tier, requestBody.modelKey);
+    const nextoreProvider = await nextoreProviderForRun(
+      res,
+      effectiveAgentId ?? '',
+      requestBody.modelSource,
+      requestBody.tier,
+      requestBody.modelKey,
+    );
     if (nextoreProvider && !nextoreProvider.ok) {
       return sendApiError(
         res,
@@ -2175,12 +2198,11 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
       );
     }
     if (nextoreProvider?.ok) {
-      meta.byokProvider = nextoreProvider.byokProvider;
-      // Every runtime the edition admits is pointed at the platform endpoint
-      // (the daemon injects OPENAI_BASE_URL/OPENAI_API_KEY for it), so the
-      // catalog key is that runtime's model too, not just the built-in one's.
+      if (nextoreProvider.byokProvider.apiKey) meta.byokProvider = nextoreProvider.byokProvider;
+      else delete meta.byokProvider;
       meta.model = nextoreProvider.model;
       meta.modelKey = nextoreProvider.modelKey;
+      meta.modelSource = nextoreProvider.source;
     }
     const providerSnapshot = nextoreProvider?.ok
       ? meta

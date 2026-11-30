@@ -2,6 +2,7 @@ import path from 'node:path';
 
 import type { NextoreConfig } from '../config.js';
 import { resolveNextoreRunProvider } from '../models/resolve-run-provider.js';
+import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
 
 /**
  * NexTore edition memory lives under one directory per member (NXD-D19).
@@ -96,9 +97,12 @@ export function nextoreFastMemoryProvider(
   const resolved = resolveNextoreRunProvider({
     config,
     session: { accessToken: token },
+    agentId: BYOK_OPENCODE_AGENT_ID,
+    protocol: 'openai-chat',
+    source: 'platform',
     tier: 'fast',
   });
-  if (!resolved.ok) return null;
+  if (!resolved.ok || !resolved.byokProvider) return null;
   return {
     kind: 'openai',
     apiKey: resolved.byokProvider.apiKey?.trim() || token,

@@ -1,7 +1,16 @@
-import { isNextoreTier, type ByokChatProviderConfig, type NextoreTier } from '@open-design/contracts';
+import {
+  isNextoreModelSource,
+  isNextoreTier,
+  isValidNextoreModelKeyForSource,
+  type ByokChatProviderConfig,
+  type NextoreModelSource,
+  type NextoreTier,
+} from '@open-design/contracts';
 
 import type { NextoreSession } from '../auth/session-store.js';
 import type { NextoreConfig } from '../config.js';
+import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
+import type { NextoreAgentProtocol } from '../agents/policy.js';
 
 /**
  * The provider a NexTore edition run must use (NXD-D13, P12).
@@ -14,22 +23,50 @@ import type { NextoreConfig } from '../config.js';
 export interface NextoreRunProviderInput {
   config: NextoreConfig;
   session: Pick<NextoreSession, 'accessToken'> | null | undefined;
+  /**
+   * Runtime that will be spawned; external credentials are agent-specific.
+   * Omitted means the built-in platform runtime (legacy callers).
+   */
+  agentId?: string;
+  /** Protocol the administrator declared for that runtime, if any. */
+  protocol?: NextoreAgentProtocol | null;
+  /** Credential source for this run; omitted means `platform`. */
+  source?: NextoreModelSource | null | undefined;
   tier: unknown;
   modelKey?: string | null;
+  /**
+   * Administrator-configured environment for this agent. Read from the daemon
+   * app config by the caller, never from the browser.
+   */
+  agentEnv?: Record<string, string>;
 }
+
+export type NextoreRunProviderFailureCode =
+  | 'TIER_INVALID'
+  | 'MODEL_KEY_INVALID'
+  | 'MODEL_SOURCE_INVALID'
+  | 'SESSION_REQUIRED'
+  | 'EXTERNAL_PROVIDER_REQUIRED'
+  | 'AGENT_MODEL_SOURCE_UNSUPPORTED';
 
 export type NextoreRunProvider =
   | {
       ok: true;
+      source: NextoreModelSource;
       tier: NextoreTier;
       model: string;
       modelKey: string;
+      /**
+       * Run-scoped provider. External Claude/DSH runs return an empty provider
+       * because their credentials live in the agent environment; callers must
+       * treat an empty `apiKey` as "no run-scoped provider".
+       */
       byokProvider: ByokChatProviderConfig;
     }
   | {
       ok: false;
       status: 400 | 401;
-      code: 'TIER_INVALID' | 'MODEL_KEY_INVALID' | 'SESSION_REQUIRED';
+      code: NextoreRunProviderFailureCode;
       message: string;
     };
 
@@ -41,6 +78,24 @@ export function nextoreTierBaseUrl(baseUrl: string, tier: NextoreTier): string {
 
 
 export function resolveNextoreRunProvider(input: NextoreRunProviderInput): NextoreRunProvider {
+  const agentId = input.agentId?.trim() || BYOK_OPENCODE_AGENT_ID;
+  // A legacy caller that names no runtime is the built-in OpenAI-shaped one.
+  const protocol = input.protocol === undefined ? 'openai-chat' : input.protocol;
+  const source = input.source == null
+    ? 'platform'
+    : isNextoreModelSource(input.source)
+      ? input.source
+      : null;
+  if (!source) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'MODEL_SOURCE_INVALID',
+      message: 'modelSource must be "platform" or "external".',
+    };
+  }
+  if (source === 'external') return resolveExternalRunProvider(input, agentId);
+
   const requested = parseModelKey(input.modelKey);
   if (requested.invalid) {
     return {
@@ -75,18 +130,110 @@ export function resolveNextoreRunProvider(input: NextoreRunProviderInput): Nexto
     ? input.config.baseUrl.replace(/\/+$/, '') + '/api/designer/llm/models/' + requested.modelId + '/v1'
     : nextoreTierBaseUrl(input.config.baseUrl, tier);
 
+  // Claude Code speaks Anthropic Messages, not OpenAI Chat. It must reach the
+  // administrator-published Messages surface; the endpoint template addresses
+  // the model, so the CLI does not need a platform catalog key in `--model`.
+  const anthropic = protocol === 'anthropic-messages';
+
   return {
     ok: true,
+    source,
     tier,
-    // The OpenAI client still needs a model string; use the catalog key so
-    // diagnostics record what the user actually selected.
+    // An OpenAI-shaped runtime still needs a model string; use the catalog key
+    // so diagnostics record what the user actually selected. Claude omits
+    // `--model` and lets the gateway route from the endpoint template.
+    model: anthropic ? 'default' : modelKey,
+    modelKey,
+    byokProvider: anthropic
+      ? { protocol: 'anthropic', apiKey: accessToken }
+      : {
+          protocol: 'openai',
+          apiKey: accessToken,
+          baseUrl,
+        },
+  };
+}
+
+/**
+ * Resolve an administrator-configured provider for one agent.
+ *
+ * External credentials never come from the request. The caller passes the
+ * agent's stored environment, which keeps concurrent runs isolated: every
+ * spawn receives its own child environment.
+ */
+function resolveExternalRunProvider(
+  input: NextoreRunProviderInput,
+  agentId: string,
+): NextoreRunProvider {
+  const modelKey = typeof input.modelKey === 'string' ? input.modelKey.trim() : '';
+  if (!isValidNextoreModelKeyForSource('external', modelKey)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'MODEL_KEY_INVALID',
+      message: 'modelKey is not a valid external model id.',
+    };
+  }
+
+  const tier = normalizeNextoreTier(input.tier as string | null | undefined);
+  if (!tier) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'TIER_INVALID',
+      message: 'tier must be "fast" or "expert".',
+    };
+  }
+
+  const env = input.agentEnv ?? {};
+  let byokProvider: ByokChatProviderConfig = { protocol: 'openai', apiKey: '' };
+
+  if (agentId === BYOK_OPENCODE_AGENT_ID) {
+    const baseUrl = (env.OPENAI_BASE_URL || env.OPENAI_API_BASE || '').trim();
+    const apiKey = (env.OPENAI_API_KEY || '').trim();
+    if (!baseUrl || !apiKey) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'EXTERNAL_PROVIDER_REQUIRED',
+        message: 'External OpenCode needs OPENAI_BASE_URL and OPENAI_API_KEY in its agent settings.',
+      };
+    }
+    byokProvider = {
+      protocol: 'openai',
+      apiKey,
+      baseUrl,
+      model: modelKey,
+    };
+  } else if (agentId === 'claude') {
+    const baseUrl = (env.ANTHROPIC_BASE_URL || '').trim();
+    const apiKey = (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || '').trim();
+    if (!baseUrl || !apiKey) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'EXTERNAL_PROVIDER_REQUIRED',
+        message: 'External Claude Code needs ANTHROPIC_BASE_URL and an Anthropic credential in its agent settings.',
+      };
+    }
+  } else if (agentId !== 'deepseek-harness') {
+    // The NexTore edition does not offer vendor login. An agent it does not
+    // know how to bind to an administrator provider is refused explicitly.
+    return {
+      ok: false,
+      status: 400,
+      code: 'AGENT_MODEL_SOURCE_UNSUPPORTED',
+      message: 'This runtime has no external provider binding in the NexTore edition.',
+    };
+  }
+
+  return {
+    ok: true,
+    source: 'external',
+    tier,
     model: modelKey,
     modelKey,
-    byokProvider: {
-      protocol: 'openai',
-      apiKey: accessToken,
-      baseUrl,
-    },
+    byokProvider,
   };
 }
 

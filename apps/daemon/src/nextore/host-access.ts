@@ -152,6 +152,7 @@ export type NextoreApiRouteOptions = {
   /** Route registration runs after the database is open, so it is never null here. */
   db: NonNullable<SessionDb>;
   secrets: (() => NextoreSecrets) | null;
+  dataDir: string;
 };
 
 /**
@@ -159,10 +160,10 @@ export type NextoreApiRouteOptions = {
  * `startServer` so upstream route changes do not collide with this wiring.
  */
 export function registerNextoreApiRoutes(options: NextoreApiRouteOptions): void {
-  const { app, client, db, secrets } = options;
+  const { app, client, db, secrets, dataDir } = options;
   if (!client || !secrets) return;
 
-  registerNextoreRoutes(app, { client });
+  registerNextoreRoutes(app, { client, dataDir });
   // Member directory for the transcript's author chips (NXD-D11).
   registerNextoreDirectoryRoutes(app);
   // Team workspace creation for Designer admins (NXD-D40).

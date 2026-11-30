@@ -9164,6 +9164,7 @@ export async function startServer({
     client: nextoreClient,
     db,
     secrets: nextoreSecrets,
+    dataDir: RUNTIME_DATA_DIR,
   });
 
   app.get('/api/ready', async (_req, res) => {
