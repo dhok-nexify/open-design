@@ -75,6 +75,41 @@ export function nextoreTierBaseUrl(baseUrl: string, tier: NextoreTier): string {
   return baseUrl.replace(/\/+$/, '') + '/api/designer/llm/' + tier + '/v1';
 }
 
+/**
+ * Installation-level external provider values for one agent.
+ *
+ * The administrator may set these in the daemon environment (systemd, container
+ * env, install.env) or in the daemon app config. Per-agent app config wins;
+ * process environment is the zero-UI default and is never read from a browser.
+ */
+export function nextoreExternalAgentEnv(
+  agentId: string,
+  configured: Record<string, string> = {},
+  processEnv: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const pick = (key: string): string => {
+    const fromConfig = configured[key];
+    if (typeof fromConfig === 'string' && fromConfig.trim()) return fromConfig.trim();
+    const fromProcess = processEnv[key];
+    return typeof fromProcess === 'string' ? fromProcess.trim() : '';
+  };
+
+  if (agentId === 'claude') {
+    return {
+      ANTHROPIC_BASE_URL: pick('ANTHROPIC_BASE_URL'),
+      ANTHROPIC_API_KEY: pick('ANTHROPIC_API_KEY'),
+      ANTHROPIC_AUTH_TOKEN: pick('ANTHROPIC_AUTH_TOKEN'),
+    };
+  }
+  if (agentId === BYOK_OPENCODE_AGENT_ID) {
+    return {
+      OPENAI_BASE_URL: pick('OPENAI_BASE_URL') || pick('OPENAI_API_BASE'),
+      OPENAI_API_KEY: pick('OPENAI_API_KEY'),
+    };
+  }
+  return { ...configured };
+}
+
 
 
 export function resolveNextoreRunProvider(input: NextoreRunProviderInput): NextoreRunProvider {

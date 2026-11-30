@@ -225,7 +225,18 @@ const AGENT_CLI_ENV_KEYS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['kimi', new Set(['KIMI_BIN'])],
   ['kiro', new Set(['KIRO_BIN'])],
   ['kilo', new Set(['KILO_BIN'])],
-  ['opencode', new Set(['OPENCODE_BIN', 'TMPDIR', 'TMP', 'TEMP'])],
+  ['opencode', new Set([
+    'OPENCODE_BIN',
+    'TMPDIR',
+    'TMP',
+    'TEMP',
+    // Installation-level external provider for the NexTore BYOK OpenCode
+    // runtime. Kept on the same allowlist the daemon already uses for agent
+    // launch overrides, so a secret never comes from a browser payload.
+    'OPENAI_BASE_URL',
+    'OPENAI_API_BASE',
+    'OPENAI_API_KEY',
+  ])],
   // PI_CODING_AGENT_DIR is pi's own config-directory override (default
   // `~/.pi/agent`), the same contract CLAUDE_CONFIG_DIR and CODEX_HOME carry
   // for their CLIs. Without it here, a user isolating pi's config had the key
@@ -245,6 +256,10 @@ const AGENT_CLI_AUTH_ENV_KEYS: ReadonlyMap<string, {
   ['claude', {
     auth: new Set(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']),
     baseUrl: new Set(['ANTHROPIC_BASE_URL']),
+  }],
+  ['opencode', {
+    auth: new Set(['OPENAI_API_KEY']),
+    baseUrl: new Set(['OPENAI_BASE_URL', 'OPENAI_API_BASE']),
   }],
   ['codex', {
     auth: new Set(['CODEX_API_KEY', 'OPENAI_API_KEY']),

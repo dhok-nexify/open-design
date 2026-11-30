@@ -19,6 +19,7 @@ import { createBrandingCache, type BrandingCache } from './branding-cache.js';
 import { resolveChromiumExecutable } from './artifacts/snapshot-renderer.js';
 import { registerBrandingSource } from './branding-state.js';
 import { readableModelOptions } from './models/model-options.js';
+import { nextoreExternalAgentEnv } from './models/resolve-run-provider.js';
 import { agentCliEnvForAgent, readAppConfig } from '../app-config.js';
 import { detectAgent } from '../runtimes/detection.js';
 import { getAgentDef } from '../runtimes/registry.js';
@@ -408,7 +409,10 @@ export function registerNextoreRoutes(
 
     const protocol = policy.protocols.get(agentId) ?? null;
     const allowedSources = policy.sources.get(agentId) ?? new Set(['platform'] as const);
-    const agentEnv = agentCliEnvForAgent(appConfig.agentCliEnv, agentId);
+    const agentEnv = nextoreExternalAgentEnv(
+      agentId,
+      agentCliEnvForAgent(appConfig.agentCliEnv, agentId),
+    );
     const detected = await detectAgent(def, agentEnv);
     const platform = await platformModelSource(
       deps.client,

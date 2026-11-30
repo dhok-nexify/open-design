@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveNextoreAgentPolicy } from '../src/nextore/agents/policy.js';
-import { resolveNextoreRunProvider } from '../src/nextore/models/resolve-run-provider.js';
+import {
+  nextoreExternalAgentEnv,
+  resolveNextoreRunProvider,
+} from '../src/nextore/models/resolve-run-provider.js';
 
 const config = {
   baseUrl: 'https://nextore.example.test',
@@ -136,5 +139,28 @@ describe('resolveNextoreAgentPolicy sources', () => {
       { agentId: 'claude', protocol: 'openai-chat', sources: ['external', 'vendor-login'] },
     ]);
     expect(policy.sources.get('claude')).toEqual(new Set(['external']));
+  });
+});
+
+describe('nextoreExternalAgentEnv', () => {
+  it('prefers per-agent app config and falls back to daemon environment', () => {
+    expect(nextoreExternalAgentEnv(
+      'byok-opencode',
+      { OPENAI_API_KEY: 'config-key' },
+      { OPENAI_BASE_URL: 'https://env.example.test/v1', OPENAI_API_KEY: 'env-key' },
+    )).toEqual({
+      OPENAI_BASE_URL: 'https://env.example.test/v1',
+      OPENAI_API_KEY: 'config-key',
+    });
+
+    expect(nextoreExternalAgentEnv(
+      'claude',
+      {},
+      { ANTHROPIC_BASE_URL: 'https://gateway.example.test', ANTHROPIC_AUTH_TOKEN: 'gateway-token' },
+    )).toEqual({
+      ANTHROPIC_BASE_URL: 'https://gateway.example.test',
+      ANTHROPIC_API_KEY: '',
+      ANTHROPIC_AUTH_TOKEN: 'gateway-token',
+    });
   });
 });

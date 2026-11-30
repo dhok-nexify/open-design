@@ -184,7 +184,10 @@ import { resolveChatRunInactivityTimeoutMs } from '../runtimes/chat-run-lifecycl
 import { editionAgentGate } from '../edition/agent-selection.js';
 import { requiresRunProjectAuthorization } from '../nextore/authorization.js';
 import { createProjectRunLock, isRunRecordLocking } from '../project-run-lock.js';
-import { resolveNextoreRunProvider } from '../nextore/models/resolve-run-provider.js';
+import {
+  nextoreExternalAgentEnv,
+  resolveNextoreRunProvider,
+} from '../nextore/models/resolve-run-provider.js';
 import { readNextoreConfig } from '../nextore/config.js';
 import type { NextoreSession } from '../nextore/auth/session-store.js';
 import {
@@ -1120,7 +1123,10 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
       protocol: broker?.protocol ?? null,
       source: source as 'platform' | 'external' | null | undefined,
       tier,
-      agentEnv: agentCliEnvForAgent(appConfig.agentCliEnv, agentId),
+      agentEnv: nextoreExternalAgentEnv(
+        agentId,
+        agentCliEnvForAgent(appConfig.agentCliEnv, agentId),
+      ),
       ...(typeof modelKey === 'string' ? { modelKey } : {}),
     });
   };
