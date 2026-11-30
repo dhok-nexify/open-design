@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import type {
-  NextoreModelOption,
-  NextoreModelSource,
-  NextoreModelSourceOption,
-  NextoreModelsResponse,
+import {
+  parseNextoreModelSelection,
+  type NextoreModelOption,
+  type NextoreModelSource,
+  type NextoreModelSourceOption,
+  type NextoreModelsResponse,
 } from '@open-design/contracts';
-import { parseNextoreModelSelection } from '@open-design/contracts';
 
 /**
  * The tier presets always exist: the module resolves `fast` and `expert` to the
