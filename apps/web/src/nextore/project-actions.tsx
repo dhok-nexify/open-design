@@ -29,22 +29,30 @@ import { Icon } from '../components/Icon';
 export function artifactShareEntryMode(
   edition: string | undefined,
   access: { canManage?: boolean; shareLinksEnabled?: boolean } | null,
+  hasShareableContent = true,
 ): 'dialog' | 'menu' | 'hidden' {
   if (edition !== 'nextore') return 'menu';
   if (access?.canManage !== true) return 'hidden';
   if (access?.shareLinksEnabled === false) return 'hidden';
+  if (!hasShareableContent) return 'hidden';
   return 'dialog';
 }
 
 export function NextoreProjectActions({
   access,
+  canShareProject = true,
   onOpenProjectShare,
   onOpenPermissions,
 }: {
   access: NextoreProjectAccessView | null;
   /**
-   * Whole-project (folder) share only. File links are created from the file row
-   * that names the file: a header entry cannot say which page it would share.
+   * Whether at least one published source file exists. The entry is omitted
+   * until that is true, so it never opens a dialog with no bytes to share.
+   */
+  canShareProject?: boolean;
+  /**
+   * Whole-project share only. File links are created from the file row that
+   * names the file: a header entry cannot say which page it would share.
    */
   onOpenProjectShare: () => void;
   onOpenPermissions: () => void;
@@ -53,7 +61,7 @@ export function NextoreProjectActions({
   // One rule for every share entry: header, artifact card and next-step row all
   // read artifactShareEntryMode so the same action never looks like two
   // different features depending on where it was clicked.
-  const shareMode = artifactShareEntryMode('nextore', access);
+  const shareMode = artifactShareEntryMode('nextore', access, canShareProject);
   const canManage = access?.canManage === true;
 
   return (

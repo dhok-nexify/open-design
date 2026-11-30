@@ -212,9 +212,14 @@ The NexTore edition keeps execution policy and member preference separate:
   override. Project-scoped settings live at `/projects/:id/settings`, so reloads
   and copied links preserve the project context instead of writing to Home.
 - `/api/designer/models` uses the shared `NextoreModelsResponse` contract. The
-  web boundary discards malformed entries and always merges the Fast/Expert
-  presets, so a catalog outage or partial response cannot remove fallback
-  execution paths.
+  module returns only the administrator's `AllowedModelIds` plus the Fast/Expert
+  presets; an empty allowlist never expands into the whole site catalog. The web
+  boundary discards malformed entries and always merges the Fast/Expert presets,
+  so a catalog outage or partial response cannot remove fallback execution paths.
+- Project sharing points at an immutable Release ZIP. If a legacy project has
+  published files but no Release row, the daemon freezes the current source
+  mappings into a backfill Release before opening the share form. Projects with
+  no publishable source files do not expose a share entry at all.
 - Every runtime the edition admits uses the platform model. A runtime is only
   brokered when the module declares a protocol this build can speak, and the
   daemon then points it at the same model surface the built-in runtime uses —

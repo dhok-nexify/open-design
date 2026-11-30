@@ -90,6 +90,14 @@ export function NextoreArtifactDialog({
   }, [projectId]);
 
   useEffect(() => {
+    if (loading || failed || primary) return;
+    // The row/header only opens this dialog for a published file. If a stale
+    // click raced a delete or a failed inventory read, close instead of
+    // presenting an error-only dialog with no usable action.
+    onClose();
+  }, [failed, loading, onClose, primary]);
+
+  useEffect(() => {
     returnFocusRef.current = document.activeElement;
     const dialog = dialogRef.current;
     // Land focus inside the modal immediately; the close button is present

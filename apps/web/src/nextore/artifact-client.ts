@@ -110,6 +110,19 @@ export async function fetchProjectReleases(
   return Array.isArray(payload.releases) ? payload.releases : [];
 }
 
+/** Freeze current published files into a Release for projects predating Releases. */
+export async function ensureProjectRelease(
+  projectId: string,
+): Promise<ProjectRelease | null> {
+  const response = await fetch(
+    '/api/nextore/projects/' + encodeURIComponent(projectId) + '/releases/current',
+    { method: 'POST', headers: { accept: 'application/json' } },
+  );
+  if (response.status === 409) return null;
+  if (!response.ok) throw new Error('release_backfill_' + response.status);
+  return await response.json() as ProjectRelease;
+}
+
 export function releaseDownloadUrl(projectId: string, releaseId: string): string {
   return '/api/nextore/projects/' + encodeURIComponent(projectId)
     + '/releases/' + encodeURIComponent(releaseId) + '/download';

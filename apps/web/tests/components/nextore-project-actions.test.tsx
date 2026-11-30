@@ -34,13 +34,14 @@ const fileViewerSource = readFileSync(
 
 afterEach(() => cleanup());
 
-function renderActions(access: NextoreProjectAccessView | null) {
+function renderActions(access: NextoreProjectAccessView | null, canShareProject = true) {
   const onOpenProjectShare = vi.fn();
   const onOpenPermissions = vi.fn();
   render(
     <I18nProvider initial="en">
       <NextoreProjectActions
         access={access}
+        canShareProject={canShareProject}
         onOpenProjectShare={onOpenProjectShare}
         onOpenPermissions={onOpenPermissions}
       />
@@ -57,6 +58,11 @@ describe('NexTore project entries', () => {
     // it would share; file links are created from the file row instead.
     expect(screen.queryByTestId('nextore-share-link')).toBeNull();
     expect(screen.getByTestId('nextore-project-share')).toBeTruthy();
+  });
+
+  it('hides the project share until a published source file exists', () => {
+    renderActions(LOCAL_PROJECT_ACCESS, false);
+    expect(screen.queryByTestId('nextore-project-share')).toBeNull();
   });
 
   it('offers the whole-project share as its own entry', () => {
@@ -114,6 +120,7 @@ describe('NexTore project entries', () => {
     // The regression was a missing call site, not a missing component.
     expect(projectViewSource).toContain('<NextoreProjectActions');
     expect(projectViewSource).toContain('access={nextoreProjectAccess}');
+    expect(projectViewSource).toContain('canShareProject={nextoreShareAvailable}');
     expect(projectViewSource).toContain('onOpenProjectShare={() => setProjectShareOpen(true)}');
     // The header entry shares the project's stable Release ZIP through the
     // single-file share dialog; the live folder link is gone.

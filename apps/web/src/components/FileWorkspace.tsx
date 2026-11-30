@@ -404,6 +404,8 @@ interface Props {
   artifactNetwork?: ArtifactNetworkRules;
   /** NexTore edition: share exactly the file the row menu names. */
   onShareFile?: (fileName: string) => void;
+  /** Files with a published NexTore source mapping; Share is hidden for the rest. */
+  shareableFileNames?: ReadonlySet<string>;
   /** First-open placeholder: do not mount cached/write-capable workspace tabs. */
   materializationPending?: boolean;
   /** See DesignFilesPanel's `filesAuthoritative`. */
@@ -1366,6 +1368,7 @@ export function FileWorkspace({
   projectKind,
   projectName,
   onShareFile,
+  shareableFileNames,
   rootDirName,
   reloading,
   resolvedDir,
@@ -4563,6 +4566,7 @@ export function FileWorkspace({
             onOpenLiveArtifact={(tabId) => openFile(tabId)}
             onRenameFile={handleRename}
             {...(onShareFile ? { onShareFile } : {})}
+            {...(shareableFileNames ? { shareableFileNames } : {})}
             onDeleteFile={(name) => {
               trackFileManagerClick(analytics.track, {
                 page_name: 'file_manager',

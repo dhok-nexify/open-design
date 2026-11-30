@@ -372,6 +372,7 @@ import { DesignSystemPicker } from './DesignSystemPicker';
 import { PresenceBar } from '../collab/PresenceBar';
 import { useProjectCollab } from '../collab/useProjectCollab';
 import { NextoreProjectActions, artifactShareEntryMode } from '../nextore/project-actions';
+import { fetchProjectArtifacts } from '../nextore/artifact-client';
 import { OwnedContentUpdate } from './OwnedContentUpdate';
 import {
   currentUserDirectoryEntry,
@@ -2584,6 +2585,9 @@ export function ProjectView({
   const [shareArtifactId, setShareArtifactId] = useState<string | null>(null);
   const [projectShareOpen, setProjectShareOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [nextoreShareableFileNames, setNextoreShareableFileNames] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   useEffect(() => {
     if (NEXTORE_WEB_EDITION !== 'nextore' || !project?.id) {
       setNextoreProjectAccess(null);
@@ -2599,7 +2603,31 @@ export function ProjectView({
   // a member who cannot manage the project, or an installation with share links
   // switched off, must not see a button that can only fail.
   const artifactShareMode = artifactShareEntryMode(NEXTORE_WEB_EDITION, nextoreProjectAccess);
-  const nextoreShareAvailable = artifactShareMode !== 'hidden';
+  const nextoreShareAvailable = artifactShareMode !== 'hidden'
+    && (NEXTORE_WEB_EDITION !== 'nextore' || nextoreShareableFileNames.size > 0);
+
+  const refreshNextoreShareableFiles = useCallback(async (signal?: AbortSignal) => {
+    if (artifactShareMode !== 'dialog' || !project?.id) {
+      setNextoreShareableFileNames(new Set());
+      return;
+    }
+    try {
+      const rows = await fetchProjectArtifacts(project.id, signal);
+      setNextoreShareableFileNames(new Set(rows
+        .filter((row) => row.status === 'published'
+          && row.representation === 'source'
+          && !row.artifactId.startsWith('release:'))
+        .map((row) => row.relativePath)));
+    } catch {
+      if (!signal?.aborted) setNextoreShareableFileNames(new Set());
+    }
+  }, [artifactShareMode, project?.id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshNextoreShareableFiles(controller.signal);
+    return () => controller.abort();
+  }, [refreshNextoreShareableFiles]);
 
   const nextoreProjectReadOnly =
     NEXTORE_WEB_EDITION === 'nextore'
@@ -4006,6 +4034,19 @@ export function ProjectView({
   useEffect(() => {
     onRunActivityChange?.(project.id, memoryExtractionRunActive);
   }, [memoryExtractionRunActive, onRunActivityChange, project.id]);
+  const wasStreamingForShareRef = useRef(false);
+  useEffect(() => {
+    const wasStreaming = wasStreamingForShareRef.current;
+    wasStreamingForShareRef.current = streaming;
+    if (!wasStreaming || streaming) return;
+    // Publish is asynchronous after the run terminal frame. Refresh once the
+    // artifacts have had a moment to land so a freshly generated project can
+    // expose Share without a page reload.
+    const timer = window.setTimeout(() => {
+      void refreshNextoreShareableFiles();
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [refreshNextoreShareableFiles, streaming]);
   useEffect(() => () => {
     onRunActivityChange?.(project.id, false);
   }, [onRunActivityChange, project.id]);
@@ -13558,6 +13599,9 @@ export function ProjectView({
       if (NEXTORE_WEB_EDITION === 'nextore') {
         // One share surface in this edition, and it always names the file: a
         // project with several pages must not fall back to "the" artifact.
+        // A file with no published source mapping has nothing a link could
+        // resolve to, so it gets no share action.
+        if (!nextoreShareableFileNames.has(fileName)) return;
         setShareArtifactId(fileName);
         return;
       }
@@ -13567,7 +13611,7 @@ export function ProjectView({
         ...(anchorId ? { anchorId } : {}),
       }));
     },
-    [requestOpenFile],
+    [nextoreShareableFileNames, requestOpenFile],
   );
   // Mirrors share, but opens the workspace's Download/Export menu (PDF / image /
   // zip / standalone HTML / save-as-template) instead of a bare file download.
@@ -15375,6 +15419,7 @@ export function ProjectView({
           onShareFile={NEXTORE_WEB_EDITION === 'nextore' && nextoreProjectAccess?.canManage === true
             ? (fileName) => setShareArtifactId(fileName)
             : undefined}
+          shareableFileNames={NEXTORE_WEB_EDITION === 'nextore' ? nextoreShareableFileNames : undefined}
           headerActions={(projectCollab.enabled && projectCollab.isOwner && projectCollab.requestContentUpdate)
             || NEXTORE_WEB_EDITION === 'nextore' ? (<>
             {projectCollab.enabled && projectCollab.isOwner && projectCollab.requestContentUpdate ? (
@@ -15386,6 +15431,7 @@ export function ProjectView({
             {NEXTORE_WEB_EDITION === 'nextore' ? (
               <NextoreProjectActions
                 access={nextoreProjectAccess}
+                canShareProject={nextoreShareAvailable}
                 onOpenProjectShare={() => setProjectShareOpen(true)}
                 onOpenPermissions={() => { void openNextorePermissions(); }}
               />

@@ -10,7 +10,7 @@ Artifact-level details live in [`deploy/nextore/README.md`](../../deploy/nextore
 |---|---|
 | NexTore (with `NexToreDesignerModule`) | Identity, ACL, workspaces/projects metadata, model routing, branding, audit. The only source of truth for who a user is and what they may open. |
 | NexTore Designer daemon | Serves the web app and `/api/*`, stores project content, conversations, artifacts, memory and run records, and spawns the agent inside bubblewrap. |
-| Agent runtime | A pinned `opencode` build, driven through the daemon's BYOK provider config. It never holds a NexTore credential. |
+| Agent runtime | A pinned `opencode` CLI installed on the host, driven through the daemon's BYOK provider config. The application payload does not bundle agent CLIs; it never holds a NexTore credential. |
 
 Nothing in the Designer talks to a model vendor directly: model calls go through
 NexTore's Prompt API on behalf of the session's member.
@@ -26,7 +26,7 @@ that protocol needs:
 | Protocol | Enabled when | What the runtime receives |
 |---|---|---|
 | `openai-chat` | always | `OPENAI_BASE_URL` / `OPENAI_API_BASE` / `OPENAI_API_KEY`, pointing at the module's OpenAI-compatible model endpoint. |
-| `anthropic-messages` | the Agent page publishes a surface for it | `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY`, pointing at that Messages surface. |
+| `anthropic-messages` | the Agent page publishes a reachable external Messages gateway | `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY`, pointing at that gateway. |
 | `acp` | never (this build) | Nothing. ACP runtimes execute their own model calls, so pointing them at the platform needs per-agent support that does not exist yet. |
 
 Every brokered runtime receives the same model the member selected (`fast`,
@@ -41,11 +41,18 @@ Surfaces are part of the same Agent-page payload as the declarations
 edit, not a redeploy: the daemon re-reads the payload within its 60-second policy
 cache and the next run uses the new surface. A template may use `{tier}` and
 `{modelId}`, for example
-`https://nextore.example.com/api/designer/anthropic/{tier}`; a malformed entry is
+`https://gateway.example.com/anthropic/{tier}`; a malformed entry is
 dropped (its protocol then reports `endpoint_not_configured`) instead of failing
 the read. `NEXTORE_ANTHROPIC_BASE_URL` exists only as a fallback for a module
 version that does not publish surfaces yet — when the page publishes one, the page
 wins.
+
+The module publishes the endpoint; it does not ship an OpenAI-to-Anthropic
+protocol converter. Installing the Claude Code CLI is therefore necessary but not
+sufficient: leave `claude:anthropic-messages` undeclared until an external
+Anthropic-compatible gateway is running and its template is set on the Agent tab.
+With the shipped installer, the supported and default runtime is
+`byok-opencode:openai-chat`.
 
 Two rules make the setting safe to edit:
 
@@ -149,9 +156,13 @@ over the network.
 ### 4.2 NexTore module settings
 
 The module's settings page owns the deployment identity: site title, brand name,
-logos, favicon, primary colour, loading text, the Fast/Expert model mapping and
-`DesignerBaseUrl`. Branding reaches the shell and the prompt through the same
-five-minute cache, so a rename takes effect without restarting the daemon.
+logos, favicon, primary colour, loading text, `DesignerBaseUrl`, the Fast/Expert
+model mapping, and the additional `AllowedModelIds` shown to members. An empty
+model allowlist exposes Fast and Expert only; it never falls back to every
+readable platform model. The Agent tab owns `AllowedAgentRuntimes` and the
+optional Anthropic Messages base URL. Branding reaches the shell and the prompt
+through the same five-minute cache, so a rename takes effect without restarting
+the daemon.
 
 ## 5. Verifying a new deployment
 

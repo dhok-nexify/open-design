@@ -110,6 +110,8 @@ interface Props {
   onRenameFile: (from: string, to: string) => Promise<ProjectFile | null> | ProjectFile | null;
   /** NexTore edition only: opens the share dialog for this exact file. */
   onShareFile?: (fileName: string) => void;
+  /** Published NexTore source files; omitted entries get no Share action. */
+  shareableFileNames?: ReadonlySet<string>;
   onDeleteFile: (name: string) => void;
   onDeleteFiles: (names: string[]) => Promise<void> | void;
   onUpload: () => void;
@@ -504,6 +506,7 @@ export function DesignFilesPanel({
   onOpenLiveArtifact,
   onRenameFile,
   onShareFile,
+  shareableFileNames,
   onDeleteFile,
   onDeleteFiles,
   onUpload,
@@ -1962,7 +1965,7 @@ export function DesignFilesPanel({
               ? t('designFiles.copiedLocalPath')
               : t('designFiles.copyLocalPath')}
           </button>
-          {onShareFile ? (
+          {onShareFile && (!shareableFileNames || shareableFileNames.has(menuPos.name)) ? (
             <button
               type="button"
               data-testid={`design-file-share-${menuPos.name}`}

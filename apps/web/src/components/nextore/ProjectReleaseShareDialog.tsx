@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { useT } from '../../i18n';
 import {
+  ensureProjectRelease,
   fetchProjectReleases,
   prepareReleaseShare,
   type ProjectRelease,
@@ -13,7 +14,6 @@ import styles from './ArtifactShareForm.module.css';
 type ShareState =
   | { phase: 'loading' }
   | { phase: 'ready'; artifactId: string; release: ProjectRelease }
-  | { phase: 'unavailable' }
   | { phase: 'failed'; code: string };
 
 /**
@@ -56,9 +56,12 @@ export function ProjectReleaseShareDialog({
     void (async () => {
       try {
         const releases = await fetchProjectReleases(projectId);
-        const release = latestReadyRelease(releases);
+        // Projects created before Releases shipped have published files but no
+        // frozen manifest. Build that manifest on demand; the Share entry only
+        // opens after the caller has seen publishable content.
+        const release = latestReadyRelease(releases) ?? await ensureProjectRelease(projectId);
         if (!release) {
-          if (!cancelled) setState({ phase: 'unavailable' });
+          if (!cancelled) onClose();
           return;
         }
         const prepared = await prepareReleaseShare(projectId, release.releaseId);
@@ -74,7 +77,7 @@ export function ProjectReleaseShareDialog({
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [onClose, projectId]);
 
   return (
     <ShareDialogShell
@@ -84,10 +87,6 @@ export function ProjectReleaseShareDialog({
     >
       {state.phase === 'loading' ? (
         <p role="status" aria-live="polite">{t('nextore.project.share.preparing')}</p>
-      ) : null}
-
-      {state.phase === 'unavailable' ? (
-        <p role="status">{t('nextore.project.share.noRelease')}</p>
       ) : null}
 
       {state.phase === 'failed' ? (

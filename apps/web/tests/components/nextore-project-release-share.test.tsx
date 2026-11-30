@@ -10,6 +10,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const releases = vi.fn();
+const ensure = vi.fn();
 const prepare = vi.fn();
 
 vi.mock('../../src/nextore/artifact-client', async (importOriginal) => {
@@ -17,6 +18,7 @@ vi.mock('../../src/nextore/artifact-client', async (importOriginal) => {
   return {
     ...original,
     fetchProjectReleases: (...args: unknown[]) => releases(...args),
+    ensureProjectRelease: (...args: unknown[]) => ensure(...args),
     prepareReleaseShare: (...args: unknown[]) => prepare(...args),
     describeArtifactShare: async () => null,
   };
@@ -69,14 +71,16 @@ describe('ProjectReleaseShareDialog', () => {
     expect(screen.queryByRole('option', { name: 'Page snapshot' })).toBeNull();
   });
 
-  it('explains that nothing can be shared before the first packed release', async () => {
-    releases.mockResolvedValue([release(1, 'partial')]);
+  it('backfills a legacy project release before opening the share form', async () => {
+    releases.mockResolvedValue([]);
+    ensure.mockResolvedValue(release(4, 'ready'));
+    prepare.mockResolvedValue({ artifactId: 'release:rel-v4', representation: 'source' });
 
     renderDialog();
 
-    expect(await screen.findByText(/no packed release yet/)).toBeTruthy();
-    expect(prepare).not.toHaveBeenCalled();
-    expect(screen.queryAllByRole('combobox')).toHaveLength(0);
+    await waitFor(() => expect(ensure).toHaveBeenCalledWith('project-1'));
+    await waitFor(() => expect(prepare).toHaveBeenCalledWith('project-1', 'rel-v4'));
+    expect(await screen.findByText('Sharing v4 · 3 files as a fixed ZIP.')).toBeTruthy();
   });
 
   it('reports a preparation failure instead of showing an empty form', async () => {

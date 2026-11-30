@@ -724,6 +724,69 @@ export class NextoreArtifactRuntime {
     return listNextoreReleases(this.deps.db, projectId);
   }
 
+  /**
+   * Freeze the project's currently published source files into a Release when
+   * it predates the Release model.
+   *
+   * A Share entry is only useful when it has bytes behind it. Older projects
+   * already have published artifacts but no Release row, so sharing them used
+   * to open a dialog that could only explain why nothing could be shared.
+   * Backfilling from the current source mappings gives those projects the same
+   * immutable ZIP surface as a project generated after Releases shipped.
+   */
+  async ensureCurrentRelease(
+    projectId: string,
+    memberId: number,
+  ): Promise<NextoreReleaseRecord | null> {
+    const ready = listNextoreReleases(this.deps.db, projectId)
+      .find((release) => release.status === 'ready');
+    if (ready) return ready;
+
+    const projectRoot = this.deps.resolveProjectRoot?.(projectId);
+    if (!projectRoot) return null;
+
+    const files = [];
+    for (const row of listNextoreArtifacts(this.deps.db, projectId)) {
+      if (row.representation !== 'source' || row.status !== 'published') continue;
+      if (row.artifactId.startsWith('release:') || row.relativePath.startsWith('Releases/')) {
+        continue;
+      }
+      const absolute = path.resolve(projectRoot, row.relativePath);
+      const relative = path.relative(projectRoot, absolute);
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) continue;
+      const contentHash = await hashQuietly(absolute);
+      if (!contentHash) continue;
+      files.push({
+        relativePath: row.relativePath,
+        artifactId: row.artifactId,
+        mimeType: mimeTypeFor(row.relativePath),
+        contentHash,
+      });
+    }
+    if (files.length === 0) return null;
+
+    const snapshotHash = createHash('sha256')
+      .update(files
+        .map((file) => `${file.relativePath}:${file.contentHash}`)
+        .sort()
+        .join('\n'))
+      .digest('hex');
+    const release = recordNextoreRelease(this.deps.db, {
+      projectId,
+      // A backfill has no historical run to point at. The content hash keeps the
+      // identity deterministic, so a second share attempt reuses this Release.
+      runId: 'backfill:' + snapshotHash.slice(0, 24),
+      snapshotHash,
+      files,
+      now: (this.deps.now ?? Date.now)(),
+    });
+    this.projectMembers.set(projectId, memberId);
+    rememberProjectMember(this.deps.db, projectId, memberId, (this.deps.now ?? Date.now)());
+    this.watchProject(projectId);
+    await this.releaseZip(projectId, release.releaseId, false).catch(() => null);
+    return getNextoreRelease(this.deps.db, projectId, release.releaseId);
+  }
+
   release(projectId: string, releaseId: string): NextoreReleaseRecord | null {
     return getNextoreRelease(this.deps.db, projectId, releaseId);
   }

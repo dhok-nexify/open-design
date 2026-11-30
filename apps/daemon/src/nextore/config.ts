@@ -15,7 +15,7 @@ export interface NextoreConfig {
    * agent policy; this value is consulted only when the module answers without
    * a `anthropic-messages` surface. May contain `{tier}` / `{modelId}`.
    */
-  anthropicBaseUrl: string | null;
+  anthropicBaseUrl?: string | null;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {

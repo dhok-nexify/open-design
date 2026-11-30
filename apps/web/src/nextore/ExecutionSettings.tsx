@@ -101,23 +101,15 @@ export function NextoreExecutionSettings({
 
   // `amr` is the OpenDesign Cloud runtime; this edition has no cloud account to
   // sign into it with, so listing it would promise a choice that cannot happen.
-  // A detected executable with missing vendor authentication is installed but
-  // not runnable, so it is not offered as a selectable runtime either.
-  const installedRuntimes = useMemo(
+  // Every other entry has already passed the administrator's runtime policy in
+  // `/api/agents`; a missing vendor login is not a blocker here because the
+  // daemon injects the platform endpoint and credential for brokered runtimes.
+  const runtimes = useMemo(
     () => agents.filter((agent) => agent.available && agent.id !== 'amr'),
     [agents],
   );
-  const runtimes = useMemo(
-    () => installedRuntimes.filter((agent) => agent.authStatus !== 'missing'),
-    [installedRuntimes],
-  );
   const activeRuntimeReady = activeAgentId
     ? runtimes.some((agent) => agent.id === activeAgentId)
-    : false;
-  const activeRuntimeNeedsAuth = activeAgentId
-    ? installedRuntimes.some(
-        (agent) => agent.id === activeAgentId && agent.authStatus === 'missing',
-      )
     : false;
   const canSelectRuntime = Boolean(onAgentChange)
     && runtimes.length > 0
@@ -130,49 +122,12 @@ export function NextoreExecutionSettings({
   const presets = visibleModels.filter((model) => model.source === 'preset');
   const catalog = visibleModels.filter((model) => model.source !== 'preset');
   const runtimeLoading = agentsLoading || agentsRefreshing;
-  const platformModeActive = !activeAgentId || activeAgentId === 'byok-opencode';
-  const localModeActive = Boolean(activeAgentId && activeAgentId !== 'byok-opencode');
 
   return (
     <div className={styles.panel} data-testid="nextore-execution">
       <p className={styles.scope} data-testid="nextore-execution-scope">
         {t(projectId ? 'nextoreExecution.scopeProject' : 'nextoreExecution.scopeDefault')}
       </p>
-      {/* No control here on purpose: the edition has exactly one execution mode,
-          so a radio group would offer a choice that does not exist. The pair is
-          stated as text — the active mode and the reason the other is absent. */}
-      <section className={styles.section}>
-        <h3 className={styles.title}>{t('nextoreExecution.modeTitle')}</h3>
-        <dl className={styles.modeGroup}>
-          <div
-            className={styles.modeOption}
-            data-active={platformModeActive ? 'true' : undefined}
-            data-testid="nextore-execution-mode-platform"
-          >
-            <dt className={styles.modeName}>{t('nextoreExecution.modePlatform')}</dt>
-            <dd className={styles.modeMeta}>
-              {t('nextoreExecution.modePlatformMeta')}
-              {platformModeActive ? (
-                <span className={styles.badgeInUse}>{t('nextoreExecution.runtimeInUse')}</span>
-              ) : null}
-            </dd>
-          </div>
-          <div
-            className={styles.modeOption}
-            data-active={localModeActive ? 'true' : undefined}
-            data-testid="nextore-execution-mode-local"
-          >
-            <dt className={styles.modeName}>{t('settings.localCli')}</dt>
-            <dd className={styles.modeMeta}>
-              {t('nextoreExecution.modeLocalPolicy')}
-              {localModeActive ? (
-                <span className={styles.badgeInUse}>{t('nextoreExecution.runtimeInUse')}</span>
-              ) : null}
-            </dd>
-          </div>
-        </dl>
-      </section>
-
       <section className={styles.section}>
         <div className={styles.head}>
           <h3 className={styles.title}>{t('nextoreExecution.tierTitle')}</h3>
@@ -241,11 +196,7 @@ export function NextoreExecutionSettings({
         {runtimeLoading && runtimes.length === 0 ? (
           <p className={styles.empty} role="status">{t('settings.rescanRunning')}</p>
         ) : runtimes.length === 0 ? (
-          <p className={styles.empty}>
-            {installedRuntimes.length > 0
-              ? t('settings.agentAuthRequired')
-              : t('nextoreExecution.runtimeEmpty')}
-          </p>
+          <p className={styles.empty}>{t('nextoreExecution.runtimeEmpty')}</p>
         ) : canSelectRuntime ? (
           <Select
             name="nextoreRuntime"
@@ -292,9 +243,7 @@ export function NextoreExecutionSettings({
         )}
         {activeAgentId && !activeRuntimeReady && !runtimeLoading ? (
           <p className={styles.warning} role="status">
-            {activeRuntimeNeedsAuth
-              ? t('settings.agentAuthRequired')
-              : t('nextoreExecution.runtimeUnavailable')}
+            {t('nextoreExecution.runtimeUnavailable')}
           </p>
         ) : null}
       </section>

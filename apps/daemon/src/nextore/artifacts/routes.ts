@@ -81,6 +81,46 @@ export function registerNextoreArtifactRoutes(
   });
 
   /**
+   * POST .../releases/current — freeze the project's current published files
+   * when it predates Release history. The Share entry only calls this after it
+   * has seen publishable content, so an empty project never opens a dead dialog.
+   */
+  app.post('/api/nextore/projects/:id/releases/current', async (req, res) => {
+    if (!deps.runtime) {
+      res.status(404).json({ error: 'feature_disabled' });
+      return;
+    }
+    const projectId = String(req.params.id ?? '');
+    if (!projectId) {
+      res.status(400).json({ error: 'BAD_REQUEST', message: 'project id is required' });
+      return;
+    }
+    if (!await deps.authorizeProject(req, res, projectId, { mode: 'write', capability: 'share' })) return;
+    const memberId = (res.locals as { nextoreSession?: { memberId?: unknown } })
+      .nextoreSession?.memberId;
+    if (typeof memberId !== 'number' || !Number.isInteger(memberId) || memberId <= 0) {
+      res.status(401).json({ error: 'SESSION_REQUIRED' });
+      return;
+    }
+    try {
+      const release = await deps.runtime.ensureCurrentRelease(projectId, memberId);
+      if (!release) {
+        res.status(409).json({
+          error: 'no_publishable_artifacts',
+          message: 'This project has no published source files to package.',
+        });
+        return;
+      }
+      res.json(release);
+    } catch (error) {
+      res.status(502).json({
+        error: 'release_backfill_failed',
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
+  /**
    * POST .../releases/:releaseId/prepare-share — publish the Release ZIP as an
    * ordinary single-file artifact. The caller then uses the standard artifact
    * share route and dialog, so representation, preview, expiry and password

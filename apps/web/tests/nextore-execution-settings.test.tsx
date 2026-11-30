@@ -51,17 +51,12 @@ afterEach(() => {
 });
 
 describe('NextoreExecutionSettings', () => {
-  it('states the execution mode instead of offering a choice that does not exist', () => {
+  it('does not present a fake platform/local-CLI mode switch', () => {
     render(<NextoreExecutionSettings agents={AGENTS} daemonLive />);
 
-    const platform = screen.getByTestId('nextore-execution-mode-platform');
-    const local = screen.getByTestId('nextore-execution-mode-local');
-    expect(platform.textContent).toContain('NexTore platform');
-    // Local CLI cannot run in this edition: the row explains why, and the mode
-    // block holds no control to tab into or to announce as an option.
-    expect(local.textContent).toContain('Configured by an administrator; not edited here');
-    const modeGroup = screen.getByTestId('nextore-execution').querySelector('dl');
-    expect(modeGroup?.querySelectorAll('button, input')).toHaveLength(0);
+    expect(screen.queryByTestId('nextore-execution-mode-platform')).toBeNull();
+    expect(screen.queryByTestId('nextore-execution-mode-local')).toBeNull();
+    expect(screen.getByText('Runtime')).toBeTruthy();
   });
 
   it('names the preference scope so Home and project defaults cannot be confused', () => {
@@ -72,7 +67,7 @@ describe('NextoreExecutionSettings', () => {
     expect(screen.getByTestId('nextore-execution-scope').textContent).toBe('This project');
   });
 
-  it('marks the administrator-approved local runtime as active when it is selected', () => {
+  it('selects the administrator-approved runtime that is active', () => {
     render(
       <NextoreExecutionSettings
         agents={[
@@ -81,11 +76,11 @@ describe('NextoreExecutionSettings', () => {
         ]}
         daemonLive
         activeAgentId="codex"
+        onAgentChange={() => undefined}
       />,
     );
 
-    expect(screen.getByTestId('nextore-execution-mode-platform').textContent).not.toContain('In use');
-    expect(screen.getByTestId('nextore-execution-mode-local').textContent).toContain('In use');
+    expect((screen.getByTestId('nextore-execution-runtime') as HTMLSelectElement).value).toBe('codex');
   });
 
   it('keeps the platform model available while an approved runtime is active', async () => {
@@ -156,7 +151,8 @@ describe('NextoreExecutionSettings', () => {
     expect(onAgentChange).toHaveBeenCalledWith('codex');
   });
 
-  it('does not offer installed runtimes that are not authenticated', () => {
+  it('offers an approved runtime even when its vendor login is absent', () => {
+    const onAgentChange = vi.fn();
     render(
       <NextoreExecutionSettings
         agents={[
@@ -177,11 +173,15 @@ describe('NextoreExecutionSettings', () => {
         ]}
         daemonLive
         activeAgentId="byok-opencode"
+        onAgentChange={onAgentChange}
       />,
     );
 
-    expect(screen.queryByTestId('nextore-execution-runtime-codex')).toBeNull();
-    expect(screen.queryByTestId('nextore-execution-runtime')).toBeNull();
+    // The daemon brokers the platform credential for approved runtimes, so a
+    // CLI's own login status is not a selection blocker in this edition.
+    const select = screen.getByTestId('nextore-execution-runtime');
+    fireEvent.change(select, { target: { value: 'codex' } });
+    expect(onAgentChange).toHaveBeenCalledWith('codex');
   });
 
   it('keeps the runtime list in a loading state during the initial probe', () => {

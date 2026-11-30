@@ -375,6 +375,34 @@ describe('NextoreArtifactRuntime', () => {
     expect(again?.sha256).toBe(zip?.sha256);
   });
 
+  it('backfills a legacy project from its published source files', async () => {
+    const zipDir = join(dir, 'legacy-release-zips');
+    const { runtime: worker } = runtime('publish', undefined, { releaseZipDir: zipDir });
+    upsertNextoreArtifact(db, {
+      projectId: 'project-1',
+      artifactId: 'index.html',
+      representation: 'source',
+      relativePath: 'index.html',
+      treeObjectId: 101,
+      currentVersion: 2,
+      contentHash: 'published-hash',
+      status: 'published',
+      publishedAt: 900,
+      lastError: null,
+      orphanedAt: null,
+      updatedAt: 900,
+    });
+
+    const release = await worker.ensureCurrentRelease('project-1', 7);
+    expect(release).toMatchObject({ version: 1, status: 'ready' });
+    expect(release?.runId.startsWith('backfill:')).toBe(true);
+    expect(release?.files.map((file) => file.relativePath)).toEqual(['index.html']);
+
+    const again = await worker.ensureCurrentRelease('project-1', 7);
+    expect(again?.releaseId).toBe(release?.releaseId);
+    expect(worker.releases('project-1')).toHaveLength(1);
+  });
+
   it('re-arms an existing queue row and refuses an unknown one', () => {
     const { runtime: worker } = runtime('publish');
     worker.enqueueRun({
