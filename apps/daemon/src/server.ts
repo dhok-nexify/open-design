@@ -15821,7 +15821,17 @@ export async function startServer({
           protocol: nextoreBrokerForRun?.protocol ?? null,
           provider: byokProvider,
           endpointTemplate: nextoreBrokerForRun?.endpointTemplate ?? null,
-          modelKey: typeof model === 'string' ? model : null,
+          // `model` is the CLI-safe value; for Anthropic it is `default` so
+          // Claude omits `--model`. The endpoint template must still receive
+          // the catalog key (`expert`, `model:42`) it was written against.
+          modelKey: typeof chatBody.modelKey === 'string' && chatBody.modelKey
+            ? chatBody.modelKey
+            : typeof (run as { modelKey?: unknown }).modelKey === 'string'
+              && (run as { modelKey?: string }).modelKey
+              ? (run as { modelKey?: string }).modelKey!
+              : typeof model === 'string'
+                ? model
+                : null,
           tier: typeof chatBody.tier === 'string' ? chatBody.tier : null,
         }),
         byokProxyEnabled

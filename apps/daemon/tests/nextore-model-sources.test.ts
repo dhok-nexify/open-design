@@ -5,6 +5,7 @@ import {
   nextoreExternalAgentEnv,
   resolveNextoreRunProvider,
 } from '../src/nextore/models/resolve-run-provider.js';
+import { nextoreRuntimeEndpoint } from '../src/nextore/models/platform-runtime-env.js';
 
 const config = {
   baseUrl: 'https://nextore.example.test',
@@ -183,6 +184,24 @@ describe('nextoreExternalAgentEnv', () => {
     )).toMatchObject({
       ANTHROPIC_BASE_URL: 'https://install.example.test',
       ANTHROPIC_API_KEY: 'install-key',
+    });
+  });
+});
+
+describe('Anthropic endpoint template', () => {
+  it('routes with the catalog key, not the CLI-safe default model', () => {
+    const endpoint = nextoreRuntimeEndpoint({
+      protocol: 'anthropic-messages',
+      provider: { protocol: 'anthropic', apiKey: 'member-token' },
+      endpointTemplate: 'https://nextore.example.test/api/designer/anthropic/{modelId}',
+      modelKey: 'expert',
+      tier: 'expert',
+    });
+
+    expect(endpoint).toEqual({
+      protocol: 'anthropic-messages',
+      baseUrl: 'https://nextore.example.test/api/designer/anthropic/expert',
+      apiKey: 'member-token',
     });
   });
 });
