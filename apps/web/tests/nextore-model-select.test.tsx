@@ -86,6 +86,52 @@ describe('ModelSelect', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy());
     expect(screen.getByRole('option', { name: 'model:999 — Unavailable' })).toBeTruthy();
   });
+
+  it('groups sources and offers the agent own models when the platform is unavailable', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        agentId: 'claude',
+        sources: [
+          {
+            source: 'platform',
+            available: false,
+            reason: 'endpoint_not_configured',
+            models: [],
+          },
+          {
+            source: 'external',
+            available: true,
+            models: [
+              {
+                modelKey: 'opus',
+                name: 'Opus (alias)',
+                source: 'external',
+                providerSource: 'external',
+                capabilities: [],
+                available: true,
+              },
+            ],
+          },
+        ],
+        models: [],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const onChange = vi.fn();
+
+    render(<ModelSelect value="" agentId="claude" onChange={onChange} />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/designer/models?agentId=claude',
+      expect.objectContaining({ headers: { accept: 'application/json' } }),
+    ));
+    expect(screen.getByRole('option', { name: 'Opus (alias)' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'Fast' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'external:opus' } });
+    expect(onChange).toHaveBeenCalledWith('external:opus');
+  });
 });
 
 describe('nextore model preference', () => {

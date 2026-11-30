@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+
+import { resolveNextoreAgentPolicy } from '../src/nextore/agents/policy.js';
+import { resolveNextoreRunProvider } from '../src/nextore/models/resolve-run-provider.js';
+
+const config = {
+  baseUrl: 'https://nextore.example.test',
+  oauthClientId: 'client-1',
+  designerBaseUrl: 'https://designer.example.test',
+  secretFile: '/run/secrets/designer_secret',
+  trustProxy: null,
+  anthropicBaseUrl: null,
+};
+
+const session = { accessToken: 'nex-token' };
+
+describe('resolveNextoreRunProvider model sources', () => {
+  it('routes platform Anthropic runs through the gateway without a catalog model argument', () => {
+    const resolved = resolveNextoreRunProvider({
+      config,
+      session,
+      agentId: 'claude',
+      protocol: 'anthropic-messages',
+      source: 'platform',
+      tier: 'expert',
+      modelKey: 'model:42',
+    });
+
+    expect(resolved).toMatchObject({
+      ok: true,
+      source: 'platform',
+      model: 'default',
+      modelKey: 'model:42',
+    });
+    expect(resolved.ok && resolved.byokProvider).toEqual({
+      protocol: 'anthropic',
+      apiKey: 'nex-token',
+    });
+  });
+
+  it('builds the external OpenCode provider from the agent environment only', () => {
+    const resolved = resolveNextoreRunProvider({
+      config,
+      session: null,
+      agentId: 'byok-opencode',
+      protocol: 'openai-chat',
+      source: 'external',
+      tier: 'expert',
+      modelKey: 'openai/gpt-5',
+      agentEnv: {
+        OPENAI_BASE_URL: 'https://external.example.test/v1',
+        OPENAI_API_KEY: 'external-key',
+      },
+    });
+
+    expect(resolved).toMatchObject({
+      ok: true,
+      source: 'external',
+      model: 'openai/gpt-5',
+    });
+    expect(resolved.ok && resolved.byokProvider).toMatchObject({
+      protocol: 'openai',
+      apiKey: 'external-key',
+      baseUrl: 'https://external.example.test/v1',
+    });
+  });
+
+  it('refuses external OpenCode without an administrator provider', () => {
+    expect(resolveNextoreRunProvider({
+      config,
+      session,
+      agentId: 'byok-opencode',
+      protocol: 'openai-chat',
+      source: 'external',
+      tier: 'expert',
+      modelKey: 'openai/gpt-5',
+      agentEnv: {},
+    })).toMatchObject({
+      ok: false,
+      status: 400,
+      code: 'EXTERNAL_PROVIDER_REQUIRED',
+    });
+  });
+
+  it('refuses external Claude without an Anthropic gateway and credential', () => {
+    expect(resolveNextoreRunProvider({
+      config,
+      session,
+      agentId: 'claude',
+      protocol: 'anthropic-messages',
+      source: 'external',
+      tier: 'expert',
+      modelKey: 'opus',
+      agentEnv: { ANTHROPIC_BASE_URL: 'https://gateway.example.test' },
+    })).toMatchObject({
+      ok: false,
+      status: 400,
+      code: 'EXTERNAL_PROVIDER_REQUIRED',
+    });
+  });
+
+  it('refuses an agent with no external provider binding', () => {
+    expect(resolveNextoreRunProvider({
+      config,
+      session,
+      agentId: 'pi',
+      protocol: 'openai-chat',
+      source: 'external',
+      tier: 'expert',
+      modelKey: 'qwen-token-plan/qwen3.8-flash',
+      agentEnv: { OPENAI_BASE_URL: 'https://external.example.test' },
+    })).toMatchObject({
+      ok: false,
+      status: 400,
+      code: 'AGENT_MODEL_SOURCE_UNSUPPORTED',
+    });
+  });
+});
+
+describe('resolveNextoreAgentPolicy sources', () => {
+  it('defaults every admitted runtime to both sources', () => {
+    const policy = resolveNextoreAgentPolicy([{ agentId: 'claude', protocol: 'openai-chat' }]);
+    expect(policy.sources.get('claude')).toEqual(new Set(['platform', 'external']));
+    expect(policy.sources.get('byok-opencode')).toEqual(new Set(['platform', 'external']));
+  });
+
+  it('honors the administrator declaration', () => {
+    const policy = resolveNextoreAgentPolicy([
+      { agentId: 'claude', protocol: 'openai-chat', sources: ['external'] },
+    ]);
+    expect(policy.sources.get('claude')).toEqual(new Set(['external']));
+  });
+
+  it('drops unknown source names instead of granting them', () => {
+    const policy = resolveNextoreAgentPolicy([
+      { agentId: 'claude', protocol: 'openai-chat', sources: ['external', 'vendor-login'] },
+    ]);
+    expect(policy.sources.get('claude')).toEqual(new Set(['external']));
+  });
+});
