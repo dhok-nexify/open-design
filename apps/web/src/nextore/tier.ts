@@ -1,4 +1,8 @@
-import { isNextoreTier, type NextoreTier } from '@open-design/contracts';
+import {
+  isNextoreTier,
+  parseNextoreModelSelection,
+  type NextoreTier,
+} from '@open-design/contracts';
 
 import {
   NEXTORE_MODEL_STORAGE_KEY,
@@ -27,8 +31,8 @@ function defaultStorage(): TierStorage | null {
 }
 export function readStoredNextoreTier(storage: TierStorage | null = defaultStorage()): NextoreTier {
   try {
-    const model = storage?.getItem(NEXTORE_MODEL_STORAGE_KEY);
-    if (isNextoreTier(model)) return model;
+    const model = parseNextoreModelSelection(storage?.getItem(NEXTORE_MODEL_STORAGE_KEY));
+    if (model?.source === 'platform' && isNextoreTier(model.modelKey)) return model.modelKey;
     const raw = storage?.getItem(NEXTORE_TIER_STORAGE_KEY);
     return isNextoreTier(raw) ? raw : DEFAULT_NEXTORE_TIER;
   } catch {
@@ -46,12 +50,18 @@ export function readStoredNextoreTierForProject(
   storage: TierStorage | null = defaultStorage(),
 ): NextoreTier {
   try {
-    const projectModel = storage?.getItem(nextoreModelStorageKeyForProject(projectId));
-    if (isNextoreTier(projectModel)) return projectModel;
+    const projectModel = parseNextoreModelSelection(
+      storage?.getItem(nextoreModelStorageKeyForProject(projectId)),
+    );
+    if (projectModel?.source === 'platform' && isNextoreTier(projectModel.modelKey)) {
+      return projectModel.modelKey;
+    }
     const raw = storage?.getItem(nextoreTierStorageKeyForProject(projectId));
     if (isNextoreTier(raw)) return raw;
-    const homeModel = storage?.getItem(NEXTORE_MODEL_STORAGE_KEY);
-    if (isNextoreTier(homeModel)) return homeModel;
+    const homeModel = parseNextoreModelSelection(storage?.getItem(NEXTORE_MODEL_STORAGE_KEY));
+    if (homeModel?.source === 'platform' && isNextoreTier(homeModel.modelKey)) {
+      return homeModel.modelKey;
+    }
     const legacyHome = storage?.getItem('open-design:nextore-tier');
     return isNextoreTier(legacyHome) ? legacyHome : DEFAULT_NEXTORE_TIER;
   } catch {

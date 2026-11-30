@@ -229,7 +229,10 @@ import {
 } from '../runtime/amr-balance-branch';
 import { AmrBalanceDialog } from './AmrBalanceDialog';
 import { AmrConcurrencyDialog } from './AmrConcurrencyDialog';
-import { isMembershipConcurrencyLimitFailure } from '@open-design/contracts';
+import {
+  isMembershipConcurrencyLimitFailure,
+  parseNextoreModelSelection,
+} from '@open-design/contracts';
 import { AmrOwnerTopUpDialog } from './chat/AmrOwnerTopUpDialog';
 import { markHistoryReplayLanded } from './chat/useCharReveal';
 import {
@@ -2224,6 +2227,17 @@ export function reconcileProjectDetail(
     return routedProject;
   }
   return authoritativeName ? { ...detail, name: authoritativeName } : detail;
+}
+
+/** Translate the picker value into the two fields the run contract carries. */
+function nextoreRunModel(value: string): {
+  modelSource: 'platform' | 'external';
+  modelKey: string;
+} {
+  const parsed = parseNextoreModelSelection(value);
+  return parsed
+    ? { modelSource: parsed.source, modelKey: parsed.modelKey }
+    : { modelSource: 'platform', modelKey: 'expert' };
 }
 
 export function ProjectView({
@@ -11318,7 +11332,10 @@ export function ProjectView({
             ? { byokProvider: byokOpenCodeProvider }
             : {}),
           ...(NEXTORE_WEB_EDITION === 'nextore'
-            ? { tier: nextoreTier, modelKey: nextoreModelKey }
+            ? {
+                tier: nextoreTier,
+                ...nextoreRunModel(nextoreModelKey),
+              }
             : {}),
           ...(daemonByokOpenCode
             ? {
@@ -14849,8 +14866,10 @@ export function ProjectView({
   const chooseNextoreModel = useCallback((modelKey: string) => {
     setNextoreModelKey(modelKey);
     writeStoredNextoreModelKeyForProject(project.id, modelKey);
-    if (modelKey === 'fast' || modelKey === 'expert') {
-      setNextoreTier(modelKey);
+    const selected = parseNextoreModelSelection(modelKey);
+    if (selected?.source === 'platform'
+      && (selected.modelKey === 'fast' || selected.modelKey === 'expert')) {
+      setNextoreTier(selected.modelKey);
     }
   }, [project.id]);
   // Settings can change the same project preference while this composer stays
@@ -14858,12 +14877,17 @@ export function ProjectView({
   useEffect(() => subscribeNextoreModelKey(() => {
     const stored = readStoredNextoreModelKeyForProject(project.id);
     setNextoreModelKey(stored);
-    if (stored === 'fast' || stored === 'expert') setNextoreTier(stored);
+    const selected = parseNextoreModelSelection(stored);
+    if (selected?.source === 'platform'
+      && (selected.modelKey === 'fast' || selected.modelKey === 'expert')) {
+      setNextoreTier(selected.modelKey);
+    }
   }), [project.id]);
 
   const executionControls = NEXTORE_WEB_EDITION === 'nextore' ? (
     <ModelSelect
       value={nextoreModelKey}
+      agentId={config.agentId}
       onChange={chooseNextoreModel}
       onOpenSettings={() => onOpenSettings('execution')}
     />

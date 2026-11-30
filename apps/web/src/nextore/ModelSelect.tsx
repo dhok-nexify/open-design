@@ -3,6 +3,7 @@
 import { useId } from 'react';
 import { Icon } from '../components/Icon';
 import { Select, VisuallyHidden } from '@open-design/components';
+import { nextoreModelSelectionValue } from '@open-design/contracts';
 import { useT } from '../i18n';
 import { useNextoreModelCatalog, withSelectedModel } from './model-catalog';
 
@@ -20,21 +21,30 @@ export type { NextoreModelOption } from '@open-design/contracts';
 export function ModelSelect({
   value,
   onChange,
+  agentId = null,
   disabled = false,
   onOpenSettings,
 }: {
   value: string;
   onChange: (modelKey: string) => void;
+  /** Agent whose model sources should be offered. */
+  agentId?: string | null;
   disabled?: boolean;
   onOpenSettings?: () => void;
 }) {
   const t = useT();
-  const { models } = useNextoreModelCatalog();
+  const { models, sources } = useNextoreModelCatalog(agentId);
   const visible = withSelectedModel(
     models,
     value,
     t('nextoreExecution.unavailable'),
   );
+  const grouped = sources.map((source) => ({
+    ...source,
+    models: visible.filter(
+      (model) => (model.providerSource ?? 'platform') === source.source,
+    ),
+  }));
   const selectId = useId();
 
   return (
@@ -50,11 +60,30 @@ export function ModelSelect({
         onChange={(event) => onChange(event.target.value)}
         data-testid="nextore-model-select"
       >
-        {visible.map((model) => (
-          <option key={model.modelKey} value={model.modelKey}>
-            {model.name}
-          </option>
-        ))}
+        {grouped.map((source) => source.models.length > 0 ? (
+          <optgroup
+            key={source.source}
+            label={source.source === 'platform'
+              ? t('nextoreExecution.modePlatform')
+              : 'External provider'}
+            disabled={!source.available}
+          >
+            {!source.available ? (
+              <option value="" disabled>
+                {t('nextoreExecution.runtimeUnavailable')}
+              </option>
+            ) : null}
+            {source.models.map((model) => (
+              <option
+                key={source.source + ':' + model.modelKey}
+                value={nextoreModelSelectionValue(source.source, model.modelKey)}
+                disabled={!source.available || model.available === false}
+              >
+                {model.name}
+              </option>
+            ))}
+          </optgroup>
+        ) : null)}
       </Select>
       {onOpenSettings ? (
         <button

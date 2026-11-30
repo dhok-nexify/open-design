@@ -2325,6 +2325,7 @@ export function EntryShell({
   const homeExecutionSwitcher = NEXTORE_WEB_EDITION === 'nextore' ? (
     <ModelSelect
       value={entryNextoreModelKey}
+      agentId={config.agentId}
       onChange={chooseEntryNextoreModel}
       onOpenSettings={() => onOpenSettings('execution')}
     />

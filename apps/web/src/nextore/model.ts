@@ -1,4 +1,9 @@
-import { isNextoreTier } from '@open-design/contracts';
+import {
+  isNextoreTier,
+  isValidNextoreModelSelection,
+  nextoreModelSelectionValue,
+  parseNextoreModelSelection,
+} from '@open-design/contracts';
 
 /**
  * Project-level model preference for the NexTore edition (P12).
@@ -7,7 +12,7 @@ import { isNextoreTier } from '@open-design/contracts';
  * tier key migrates existing users; after that only the model key is written.
  */
 export const NEXTORE_MODEL_STORAGE_KEY = 'open-design:nextore-model';
-export const DEFAULT_NEXTORE_MODEL_KEY = 'expert';
+export const DEFAULT_NEXTORE_MODEL_KEY = 'platform:expert';
 
 type ModelStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -20,6 +25,12 @@ function defaultStorage(): ModelStorage | null {
   }
 }
 
+/** Normalize legacy bare keys and keep source-qualified values stable. */
+function canonicalSelection(value: unknown): string | null {
+  const parsed = parseNextoreModelSelection(value);
+  return parsed ? nextoreModelSelectionValue(parsed.source, parsed.modelKey) : null;
+}
+
 export function nextoreModelStorageKeyForProject(projectId: string): string {
   return NEXTORE_MODEL_STORAGE_KEY + ':' + projectId;
 }
@@ -30,9 +41,10 @@ export function readStoredNextoreModelKey(
 ): string {
   try {
     const stored = storage?.getItem(NEXTORE_MODEL_STORAGE_KEY);
-    if (isValidNextoreModelKey(stored)) return stored;
+    const canonical = canonicalSelection(stored);
+    if (canonical) return canonical;
     const legacy = storage?.getItem('open-design:nextore-tier');
-    if (isNextoreTier(legacy)) return legacy;
+    if (isNextoreTier(legacy)) return nextoreModelSelectionValue('platform', legacy);
   } catch {
     // Fall through to the default.
   }
@@ -80,8 +92,7 @@ function notifyNextoreModelKeyChange(): void {
 }
 
 export function isValidNextoreModelKey(value: unknown): value is string {
-  return typeof value === 'string'
-    && (isNextoreTier(value) || /^model:\d+$/.test(value));
+  return isValidNextoreModelSelection(value);
 }
 
 export function readStoredNextoreModelKeyForProject(
@@ -90,28 +101,32 @@ export function readStoredNextoreModelKeyForProject(
 ): string {
   try {
     const stored = storage?.getItem(nextoreModelStorageKeyForProject(projectId));
-    if (isValidNextoreModelKey(stored)) return stored;
+    const canonical = canonicalSelection(stored);
+    if (canonical) return canonical;
 
     // Preserve an existing project's legacy tier before applying the current
     // Home-level default to projects that never had an explicit choice.
     const legacyProject = storage?.getItem('open-design:nextore-tier:' + projectId);
     if (isNextoreTier(legacyProject)) {
-      storage?.setItem(nextoreModelStorageKeyForProject(projectId), legacyProject);
-      return legacyProject;
+      const migrated = nextoreModelSelectionValue('platform', legacyProject);
+      storage?.setItem(nextoreModelStorageKeyForProject(projectId), migrated);
+      return migrated;
     }
 
     // A project without an explicit override inherits the current Home-level
     // choice. This keeps the "default for new projects" label honest and still
     // lets an existing project pin its own model or tier.
     const home = storage?.getItem(NEXTORE_MODEL_STORAGE_KEY);
-    if (isValidNextoreModelKey(home)) return home;
+    const homeCanonical = canonicalSelection(home);
+    if (homeCanonical) return homeCanonical;
 
     // Legacy global tier is the final migration fallback. Do not keep writing
     // the old key: two writable sources drift apart.
     const legacy = storage?.getItem('open-design:nextore-tier');
     if (isNextoreTier(legacy)) {
-      storage?.setItem(nextoreModelStorageKeyForProject(projectId), legacy);
-      return legacy;
+      const migrated = nextoreModelSelectionValue('platform', legacy);
+      storage?.setItem(nextoreModelStorageKeyForProject(projectId), migrated);
+      return migrated;
     }
   } catch {
     // Private mode or a full quota: keep the in-memory default for this page.

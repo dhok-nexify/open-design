@@ -108,10 +108,10 @@ describe('NextoreExecutionSettings', () => {
 
     await waitFor(() => expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy());
     fireEvent.change(screen.getByTestId('nextore-execution-model'), {
-      target: { value: 'model:42' },
+      target: { value: 'platform:model:42' },
     });
 
-    expect(window.localStorage.getItem(NEXTORE_MODEL_STORAGE_KEY)).toBe('model:42');
+    expect(window.localStorage.getItem(NEXTORE_MODEL_STORAGE_KEY)).toBe('platform:model:42');
     expect(seen).toHaveBeenCalled();
     unsubscribe();
   });
@@ -121,7 +121,7 @@ describe('NextoreExecutionSettings', () => {
 
     fireEvent.click(screen.getByTestId('nextore-tier-fast'));
 
-    expect(window.localStorage.getItem(nextoreModelStorageKeyForProject('project-1'))).toBe('fast');
+    expect(window.localStorage.getItem(nextoreModelStorageKeyForProject('project-1'))).toBe('platform:fast');
     expect(window.localStorage.getItem(NEXTORE_MODEL_STORAGE_KEY)).toBeNull();
   });
 

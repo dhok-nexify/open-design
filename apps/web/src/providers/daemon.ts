@@ -37,6 +37,7 @@ import type {
   ByokChatProviderConfig,
   MediaExecutionPolicy,
   NextoreTier,
+  NextoreModelSource,
   ResearchOptions,
   RunCancelOrigin,
   RunContextSelection,
@@ -524,6 +525,8 @@ export interface DaemonStreamOptions {
   tier?: NextoreTier;
   /** NexTore edition: the platform model key selected in the composer. */
   modelKey?: string | null;
+  /** NexTore edition: credential source for that model key. */
+  modelSource?: NextoreModelSource | null;
   byokMediaDefaults?: ChatRequest['byokMediaDefaults'];
   research?: ResearchOptions;
   context?: RunContextSelection;
@@ -1024,6 +1027,7 @@ export async function streamViaDaemon({
   byokProvider,
   tier,
   modelKey,
+  modelSource,
   byokMediaDefaults,
   research,
   context,
@@ -1076,6 +1080,7 @@ export async function streamViaDaemon({
     ...(byokProvider ? { byokProvider } : {}),
     ...(tier ? { tier } : {}),
     ...(modelKey ? { modelKey } : {}),
+    ...(modelSource ? { modelSource } : {}),
     ...(byokMediaDefaults ? { byokMediaDefaults } : {}),
     locale,
     ...(appliedPluginSnapshotId

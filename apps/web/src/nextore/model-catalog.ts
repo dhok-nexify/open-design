@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import type {
   NextoreModelOption,
+  NextoreModelSource,
+  NextoreModelSourceOption,
   NextoreModelsResponse,
 } from '@open-design/contracts';
+import { parseNextoreModelSelection } from '@open-design/contracts';
 
 /**
  * The tier presets always exist: the module resolves `fast` and `expert` to the
@@ -10,47 +13,73 @@ import type {
  * unreachable.
  */
 export const NEXTORE_PRESET_MODELS: readonly NextoreModelOption[] = [
-  { modelKey: 'fast', name: 'Fast', source: 'preset', capabilities: [] },
-  { modelKey: 'expert', name: 'Expert', source: 'preset', capabilities: [] },
+  {
+    modelKey: 'fast',
+    name: 'Fast',
+    source: 'preset',
+    providerSource: 'platform',
+    capabilities: [],
+    available: true,
+  },
+  {
+    modelKey: 'expert',
+    name: 'Expert',
+    source: 'preset',
+    providerSource: 'platform',
+    capabilities: [],
+    available: true,
+  },
 ];
 
-const MODEL_KEY_PATTERN = /^(?:fast|expert|model:\d+)$/;
 const MODEL_SOURCES = new Set<NextoreModelOption['source']>([
   'preset',
   'standard',
   'custom',
+  'external',
 ]);
 
-function normalizeCatalogModels(value: unknown): NextoreModelOption[] {
-  if (!Array.isArray(value)) return [...NEXTORE_PRESET_MODELS];
-
+function normalizeCatalogModels(
+  value: unknown,
+  providerSource: NextoreModelSource,
+): NextoreModelOption[] {
   const options: NextoreModelOption[] = [];
   const seen = new Set<string>();
-  for (const entry of value) {
+  for (const entry of Array.isArray(value) ? value : []) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const candidate = entry as Partial<NextoreModelOption>;
     if (
       typeof candidate.modelKey !== 'string'
-      || !MODEL_KEY_PATTERN.test(candidate.modelKey)
       || typeof candidate.name !== 'string'
       || candidate.name.trim().length === 0
       || typeof candidate.source !== 'string'
       || !MODEL_SOURCES.has(candidate.source as NextoreModelOption['source'])
-      || seen.has(candidate.modelKey)
+      || seen.has(providerSource + ':' + candidate.modelKey)
     ) {
       continue;
     }
-    seen.add(candidate.modelKey);
+    seen.add(providerSource + ':' + candidate.modelKey);
     options.push({
       modelKey: candidate.modelKey,
       name: candidate.name.trim(),
       source: candidate.source as NextoreModelOption['source'],
+      providerSource,
       capabilities: Array.isArray(candidate.capabilities)
         ? candidate.capabilities.filter((item): item is string => typeof item === 'string')
         : [],
+      ...(candidate.available === false
+        ? {
+            available: false,
+            ...(typeof candidate.unavailableReason === 'string'
+              ? { unavailableReason: candidate.unavailableReason }
+              : {}),
+          }
+        : { available: true }),
     });
   }
+  return options;
+}
 
+function withPlatformPresets(options: NextoreModelOption[]): NextoreModelOption[] {
   // Presets are part of the product contract and stay available even when a
   // proxy or an older daemon returns only concrete catalog entries.
   for (const preset of [...NEXTORE_PRESET_MODELS].reverse()) {
@@ -61,10 +90,54 @@ function normalizeCatalogModels(value: unknown): NextoreModelOption[] {
   return options;
 }
 
+function normalizeCatalog(payload: Partial<NextoreModelsResponse>): {
+  models: NextoreModelOption[];
+  sources: NextoreModelSourceOption[];
+} {
+  if (!Array.isArray(payload.sources)) {
+    // Older daemons only return a flat platform list. Keep them usable while
+    // the source-aware response rolls out.
+    const models = withPlatformPresets(normalizeCatalogModels(payload.models, 'platform'));
+    return {
+      models,
+      sources: [{ source: 'platform', available: true, models }],
+    };
+  }
+
+  const sources: NextoreModelSourceOption[] = [];
+  for (const entry of payload.sources) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const candidate = entry as Partial<NextoreModelSourceOption>;
+    if (candidate.source !== 'platform' && candidate.source !== 'external') continue;
+    const models = normalizeCatalogModels(candidate.models, candidate.source);
+    sources.push({
+      source: candidate.source,
+      available: candidate.available !== false,
+      ...(typeof candidate.reason === 'string' && candidate.reason.trim()
+        ? { reason: candidate.reason.trim() }
+        : {}),
+      models: candidate.source === 'platform' ? withPlatformPresets(models) : models,
+    });
+  }
+
+  // Every agent has both credential sources in the NexTore edition, even when
+  // one is not configured. Missing entries become explicitly unavailable.
+  for (const source of ['platform', 'external'] as const) {
+    if (sources.some((entry) => entry.source === source)) continue;
+    sources.push({ source, available: false, reason: 'not_offered', models: [] });
+  }
+
+  return {
+    models: sources.filter((entry) => entry.available).flatMap((entry) => entry.models),
+    sources,
+  };
+}
+
 export type NextoreModelCatalogStatus = 'loading' | 'ready' | 'error';
 
 export interface NextoreModelCatalog {
   models: NextoreModelOption[];
+  sources: NextoreModelSourceOption[];
   status: NextoreModelCatalogStatus;
 }
 
@@ -74,38 +147,42 @@ export interface NextoreModelCatalog {
  * A catalog outage must never block a run, so failures keep the presets and are
  * reported through `status` for surfaces that want to explain the gap.
  */
-export function useNextoreModelCatalog(): NextoreModelCatalog {
+function defaultCatalog(status: NextoreModelCatalogStatus): NextoreModelCatalog {
+  const models = [...NEXTORE_PRESET_MODELS];
+  return {
+    models,
+    sources: [{ source: 'platform', available: true, models }],
+    status,
+  };
+}
+
+export function useNextoreModelCatalog(agentId?: string | null): NextoreModelCatalog {
   const [catalog, setCatalog] = useState<NextoreModelCatalog>({
-    models: [...NEXTORE_PRESET_MODELS],
-    status: 'loading',
+    ...defaultCatalog('loading'),
   });
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch('/api/designer/models', {
+        const query = agentId ? '?agentId=' + encodeURIComponent(agentId) : '';
+        const response = await fetch('/api/designer/models' + query, {
           signal: controller.signal,
           headers: { accept: 'application/json' },
         });
         if (!response.ok) {
-          setCatalog({ models: [...NEXTORE_PRESET_MODELS], status: 'error' });
+          setCatalog(defaultCatalog('error'));
           return;
         }
         const body = await response.json() as Partial<NextoreModelsResponse>;
-        const models = normalizeCatalogModels(body.models);
-        if (models.length > NEXTORE_PRESET_MODELS.length) {
-          setCatalog({ models, status: 'ready' });
-          return;
-        }
-        setCatalog({ models: [...NEXTORE_PRESET_MODELS], status: 'ready' });
+        setCatalog({ ...normalizeCatalog(body), status: 'ready' });
       } catch {
         if (controller.signal.aborted) return;
-        setCatalog({ models: [...NEXTORE_PRESET_MODELS], status: 'error' });
+        setCatalog(defaultCatalog('error'));
       }
     })();
     return () => controller.abort();
-  }, []);
+  }, [agentId]);
 
   return catalog;
 }
@@ -113,17 +190,24 @@ export function useNextoreModelCatalog(): NextoreModelCatalog {
 /** Insert the current selection when the catalog does not list it any more. */
 export function withSelectedModel(
   models: readonly NextoreModelOption[],
-  modelKey: string,
+  value: string,
   unavailableLabel: string,
 ): NextoreModelOption[] {
-  if (models.some((model) => model.modelKey === modelKey)) return [...models];
+  const selected = parseNextoreModelSelection(value);
+  if (!selected) return [...models];
+  if (models.some((model) => (model.providerSource ?? 'platform') === selected.source
+    && model.modelKey === selected.modelKey)) {
+    return [...models];
+  }
   return [
     ...models,
     {
-      modelKey,
-      name: modelKey + ' — ' + unavailableLabel,
-      source: 'standard',
+      modelKey: selected.modelKey,
+      name: selected.modelKey + ' — ' + unavailableLabel,
+      source: selected.source === 'external' ? 'external' : 'standard',
+      providerSource: selected.source,
       capabilities: [],
+      available: false,
     },
   ];
 }

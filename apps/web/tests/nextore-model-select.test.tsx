@@ -32,7 +32,7 @@ describe('ModelSelect', () => {
     vi.stubGlobal('fetch', fetchMock);
     const onChange = vi.fn();
 
-    render(<ModelSelect value="expert" onChange={onChange} />);
+    render(<ModelSelect value="platform:expert" onChange={onChange} />);
     const select = screen.getByLabelText('Model');
     expect(select.tagName).toBe('SELECT');
 
@@ -44,8 +44,8 @@ describe('ModelSelect', () => {
     expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: '42' })).toBeNull();
 
-    fireEvent.change(select, { target: { value: 'model:42' } });
-    expect(onChange).toHaveBeenCalledWith('model:42');
+    fireEvent.change(select, { target: { value: 'platform:model:42' } });
+    expect(onChange).toHaveBeenCalledWith('platform:model:42');
   });
 
   it('opens execution settings from the adjacent labelled button', () => {
@@ -79,7 +79,7 @@ describe('ModelSelect', () => {
       }),
     }));
 
-    render(<ModelSelect value="model:999" onChange={() => undefined} />);
+    render(<ModelSelect value="platform:model:999" onChange={() => undefined} />);
 
     expect(screen.getByRole('option', { name: 'Fast' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Expert' })).toBeTruthy();
@@ -98,11 +98,11 @@ describe('nextore model preference', () => {
       setItem: (key: string, value: string) => { values.set(key, value); },
     };
 
-    expect(readStoredNextoreModelKeyForProject('project-1', storage)).toBe('fast');
-    expect(values.get('open-design:nextore-model:project-1')).toBe('fast');
+    expect(readStoredNextoreModelKeyForProject('project-1', storage)).toBe('platform:fast');
+    expect(values.get('open-design:nextore-model:project-1')).toBe('platform:fast');
 
-    writeStoredNextoreModelKeyForProject('project-1', 'model:42', storage);
-    expect(readStoredNextoreModelKeyForProject('project-1', storage)).toBe('model:42');
+    writeStoredNextoreModelKeyForProject('project-1', 'platform:model:42', storage);
+    expect(readStoredNextoreModelKeyForProject('project-1', storage)).toBe('platform:model:42');
   });
 
   it('migrates the global legacy tier without overriding a saved model', () => {
@@ -113,10 +113,10 @@ describe('nextore model preference', () => {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: () => undefined,
     };
-    expect(readStoredNextoreModelKey(storage)).toBe('fast');
+    expect(readStoredNextoreModelKey(storage)).toBe('platform:fast');
 
     values.set('open-design:nextore-model', 'model:7');
-    expect(readStoredNextoreModelKey(storage)).toBe('model:7');
+    expect(readStoredNextoreModelKey(storage)).toBe('platform:model:7');
   });
 
   it('lets a new project inherit the current Home-level model', () => {
@@ -127,7 +127,7 @@ describe('nextore model preference', () => {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => { values.set(key, value); },
     };
-    expect(readStoredNextoreModelKeyForProject('project-new', storage)).toBe('model:9');
+    expect(readStoredNextoreModelKeyForProject('project-new', storage)).toBe('platform:model:9');
   });
 
   it('does not notify subscribers after a failed storage write', () => {
