@@ -217,7 +217,11 @@ export function ArtifactShareForm({
         />
       </label>
 
-      <p className={styles.note}>{t('nextore.artifact.share.pinUnavailable')}</p>
+      {/* A Release ZIP is already the pinned artifact. Showing the generic
+          "pin unavailable" note here contradicts the release summary above it. */}
+      {representationLocked ? null : (
+        <p className={styles.note}>{t('nextore.artifact.share.pinUnavailable')}</p>
+      )}
 
       {error && (
         <p className={styles.error} role="alert">

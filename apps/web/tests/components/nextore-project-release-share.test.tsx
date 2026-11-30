@@ -69,6 +69,7 @@ describe('ProjectReleaseShareDialog', () => {
     // value instead of a select; only the expiry stays a control.
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
     expect(screen.queryByRole('option', { name: 'Page snapshot' })).toBeNull();
+    expect(screen.queryByText(/Pinned links are not supported/)).toBeNull();
   });
 
   it('backfills a legacy project release before opening the share form', async () => {
