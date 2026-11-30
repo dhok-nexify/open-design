@@ -87,24 +87,29 @@ export function nextoreExternalAgentEnv(
   configured: Record<string, string> = {},
   processEnv: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
-  const pick = (key: string): string => {
-    const fromConfig = configured[key];
-    if (typeof fromConfig === 'string' && fromConfig.trim()) return fromConfig.trim();
-    const fromProcess = processEnv[key];
-    return typeof fromProcess === 'string' ? fromProcess.trim() : '';
+  const pick = (...keys: string[]): string => {
+    for (const key of keys) {
+      const fromConfig = configured[key];
+      if (typeof fromConfig === 'string' && fromConfig.trim()) return fromConfig.trim();
+    }
+    for (const key of keys) {
+      const fromProcess = processEnv[key];
+      if (typeof fromProcess === 'string' && fromProcess.trim()) return fromProcess.trim();
+    }
+    return '';
   };
 
   if (agentId === 'claude') {
     return {
-      ANTHROPIC_BASE_URL: pick('ANTHROPIC_BASE_URL'),
-      ANTHROPIC_API_KEY: pick('ANTHROPIC_API_KEY'),
-      ANTHROPIC_AUTH_TOKEN: pick('ANTHROPIC_AUTH_TOKEN'),
+      ANTHROPIC_BASE_URL: pick('ANTHROPIC_BASE_URL', 'NEXTORE_CLAUDE_BASE_URL'),
+      ANTHROPIC_API_KEY: pick('ANTHROPIC_API_KEY', 'NEXTORE_CLAUDE_API_KEY'),
+      ANTHROPIC_AUTH_TOKEN: pick('ANTHROPIC_AUTH_TOKEN', 'NEXTORE_CLAUDE_AUTH_TOKEN'),
     };
   }
   if (agentId === BYOK_OPENCODE_AGENT_ID) {
     return {
-      OPENAI_BASE_URL: pick('OPENAI_BASE_URL') || pick('OPENAI_API_BASE'),
-      OPENAI_API_KEY: pick('OPENAI_API_KEY'),
+      OPENAI_BASE_URL: pick('OPENAI_BASE_URL', 'OPENAI_API_BASE', 'NEXTORE_OPENCODE_BASE_URL'),
+      OPENAI_API_KEY: pick('OPENAI_API_KEY', 'NEXTORE_OPENCODE_API_KEY'),
     };
   }
   return { ...configured };

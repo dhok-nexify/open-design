@@ -162,5 +162,14 @@ describe('nextoreExternalAgentEnv', () => {
       ANTHROPIC_API_KEY: '',
       ANTHROPIC_AUTH_TOKEN: 'gateway-token',
     });
+
+    expect(nextoreExternalAgentEnv(
+      'claude',
+      {},
+      { NEXTORE_CLAUDE_BASE_URL: 'https://install.example.test', NEXTORE_CLAUDE_API_KEY: 'install-key' },
+    )).toMatchObject({
+      ANTHROPIC_BASE_URL: 'https://install.example.test',
+      ANTHROPIC_API_KEY: 'install-key',
+    });
   });
 });
