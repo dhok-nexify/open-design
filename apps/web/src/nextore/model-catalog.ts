@@ -110,13 +110,16 @@ function normalizeCatalog(payload: Partial<NextoreModelsResponse>): {
     const candidate = entry as Partial<NextoreModelSourceOption>;
     if (candidate.source !== 'platform' && candidate.source !== 'external') continue;
     const models = normalizeCatalogModels(candidate.models, candidate.source);
+    const available = candidate.available !== false;
     sources.push({
       source: candidate.source,
-      available: candidate.available !== false,
+      available,
       ...(typeof candidate.reason === 'string' && candidate.reason.trim()
         ? { reason: candidate.reason.trim() }
         : {}),
-      models: candidate.source === 'platform' ? withPlatformPresets(models) : models,
+      // A disabled source must not look selectable just because the tier
+      // presets are known. Only an available platform surface gets them.
+      models: available && candidate.source === 'platform' ? withPlatformPresets(models) : models,
     });
   }
 

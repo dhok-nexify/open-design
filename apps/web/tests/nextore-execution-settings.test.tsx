@@ -101,6 +101,47 @@ describe('NextoreExecutionSettings', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy());
   });
 
+  it('clears the stored model when the selected agent has no usable source', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        agentId: 'claude',
+        sources: [
+          { source: 'platform', available: false, reason: 'endpoint_not_configured', models: [] },
+          {
+            source: 'external',
+            available: false,
+            reason: 'external_provider_not_configured',
+            models: [{
+              modelKey: 'opus',
+              name: 'Opus',
+              source: 'external',
+              providerSource: 'external',
+              capabilities: [],
+              available: false,
+            }],
+          },
+        ],
+        models: [],
+      }),
+    }));
+    window.localStorage.setItem(NEXTORE_MODEL_STORAGE_KEY, 'platform:fast');
+
+    render(
+      <NextoreExecutionSettings
+        agents={[{ id: 'claude', name: 'Claude Code', bin: 'claude', available: true }]}
+        daemonLive
+        activeAgentId="claude"
+        onAgentChange={() => undefined}
+      />,
+    );
+
+    await waitFor(() => expect(
+      (screen.getByTestId('nextore-execution-model') as HTMLSelectElement).value,
+    ).toBe(''));
+    expect(screen.getByRole('option', { name: 'Select a model' })).toBeTruthy();
+  });
+
   it('writes the picked model to the Home-level preference', async () => {
     const seen = vi.fn();
     const unsubscribe = subscribeNextoreModelKey(seen);
