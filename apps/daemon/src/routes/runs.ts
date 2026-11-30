@@ -1103,6 +1103,15 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
     if (!config) return null;
     const session = (res.locals as { nextoreSession?: NextoreSession }).nextoreSession ?? null;
     const broker = await nextoreAgentBroker(session?.accessToken, agentId);
+    const requestedSource = source === 'external' ? 'external' : 'platform';
+    if (broker && !broker.sources.has(requestedSource)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'MODEL_SOURCE_INVALID',
+        message: 'The administrator did not enable this model source for the selected agent.',
+      } as const;
+    }
     const appConfig = await readAppConfig(RUNTIME_DATA_DIR);
     return resolveNextoreRunProvider({
       config,

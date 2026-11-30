@@ -44,6 +44,8 @@ function sourceReasonText(reason: string | undefined): string | null {
       return 'The platform catalog is temporarily unavailable; tiers remain available.';
     case 'not_offered':
       return 'This source is not offered for the selected agent.';
+    case 'source_not_enabled':
+      return 'The administrator did not enable this source for the selected agent.';
     default:
       return reason ?? null;
   }

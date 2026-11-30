@@ -90,7 +90,11 @@ async function platformModelSource(
   accessToken: string,
   protocol: NextoreAgentProtocol | null,
   endpoints: ReadonlyMap<NextoreAgentProtocol, string>,
+  allowed: boolean,
 ): Promise<NextoreModelSourceOption> {
+  if (!allowed) {
+    return { source: 'platform', available: false, reason: 'source_not_enabled', models: [] };
+  }
   if (!protocol) {
     return { source: 'platform', available: false, reason: 'protocol_unsupported', models: [] };
   }
@@ -177,8 +181,11 @@ function externalModelSource(
   agentId: string,
   env: Record<string, string>,
   detected: Awaited<ReturnType<typeof detectAgent>>,
+  allowed: boolean,
 ): NextoreModelSourceOption {
-  const availability = externalAvailability(agentId, env, detected);
+  const availability = allowed
+    ? externalAvailability(agentId, env, detected)
+    : { available: false, reason: 'source_not_enabled' };
   return {
     source: 'external',
     ...availability,
@@ -400,6 +407,7 @@ export function registerNextoreRoutes(
     }
 
     const protocol = policy.protocols.get(agentId) ?? null;
+    const allowedSources = policy.sources.get(agentId) ?? new Set(['platform'] as const);
     const agentEnv = agentCliEnvForAgent(appConfig.agentCliEnv, agentId);
     const detected = await detectAgent(def, agentEnv);
     const platform = await platformModelSource(
@@ -407,8 +415,14 @@ export function registerNextoreRoutes(
       accessToken,
       protocol,
       policy.endpoints,
+      allowedSources.has('platform'),
     );
-    const external = externalModelSource(agentId, agentEnv, detected);
+    const external = externalModelSource(
+      agentId,
+      agentEnv,
+      detected,
+      allowedSources.has('external'),
+    );
     const sources: NextoreModelSourceOption[] = [platform, external];
     const response: NextoreModelsResponse = {
       agentId,

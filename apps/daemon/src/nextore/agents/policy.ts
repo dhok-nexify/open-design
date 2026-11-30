@@ -1,4 +1,9 @@
 /** @module nextore/agents/policy */
+import {
+  isNextoreModelSource,
+  type NextoreModelSource,
+} from '@open-design/contracts';
+
 import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
 import { parseEndpointTemplate } from '../models/endpoint-template.js';
 
@@ -50,6 +55,11 @@ export interface NextoreAgentDeclaration {
   protocol: string;
   /** The module's own verdict; a caller may not upgrade it by omitting the field. */
   supported?: boolean;
+  /**
+   * Credential sources the administrator allowed for this runtime. Omitted
+   * means both, which keeps older modules usable while the setting rolls out.
+   */
+  sources?: string[];
 }
 
 /** One model surface the administrator published for a protocol. */
@@ -92,6 +102,8 @@ export interface NextoreAgentPolicy {
   enabled: ReadonlySet<string>;
   /** Protocol of every enabled runtime; the built-in one is present too. */
   protocols: ReadonlyMap<string, NextoreAgentProtocol>;
+  /** Credential sources each enabled runtime may use. */
+  sources: ReadonlyMap<string, ReadonlySet<NextoreModelSource>>;
   /** Usable surface per protocol, already validated and normalized. */
   endpoints: ReadonlyMap<NextoreAgentProtocol, string>;
   refused: readonly NextoreAgentRefusal[];
@@ -178,6 +190,9 @@ export function resolveNextoreAgentPolicy(
   const protocols = new Map<string, NextoreAgentProtocol>([
     [DEFAULT_NEXTORE_AGENT_ID, 'openai-chat'],
   ]);
+  const sources = new Map<string, ReadonlySet<NextoreModelSource>>([
+    [DEFAULT_NEXTORE_AGENT_ID, new Set(['platform', 'external'] as const)],
+  ]);
   const refused: NextoreAgentRefusal[] = [];
 
   for (const entry of source.agents ?? []) {
@@ -197,9 +212,21 @@ export function resolveNextoreAgentPolicy(
     if (protocols.has(agentId)) continue;
     enabled.add(agentId);
     protocols.set(agentId, protocol as NextoreAgentProtocol);
+    sources.set(agentId, normalizeAgentSources(entry.sources));
   }
 
-  return { enabled, protocols, endpoints, refused };
+  return { enabled, protocols, sources, endpoints, refused };
+}
+
+const DEFAULT_AGENT_SOURCES: ReadonlySet<NextoreModelSource> = new Set(['platform', 'external']);
+
+function normalizeAgentSources(value: unknown): ReadonlySet<NextoreModelSource> {
+  if (!Array.isArray(value)) return DEFAULT_AGENT_SOURCES;
+  const sources = new Set<NextoreModelSource>();
+  for (const entry of value) {
+    if (isNextoreModelSource(entry)) sources.add(entry);
+  }
+  return sources.size > 0 ? sources : DEFAULT_AGENT_SOURCES;
 }
 
 export function resolveEnabledAgentIds(

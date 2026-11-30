@@ -1,5 +1,6 @@
 /** @module nextore/agents/policy-runtime */
 import type { NextoreAgentPolicy, NextoreAgentProtocol } from './policy.js';
+import type { NextoreModelSource } from '@open-design/contracts';
 import {
   createNextoreAgentPolicyCache,
   defaultNextoreAgentPolicy,
@@ -47,6 +48,8 @@ export async function enabledNextoreAgentIds(
 /** How an enabled runtime reaches the platform model surface. */
 export interface NextoreAgentBroker {
   protocol: NextoreAgentProtocol;
+  /** Credential sources the administrator allowed for this runtime. */
+  sources: ReadonlySet<NextoreModelSource>;
   /**
    * Surface template the administrator published for this protocol, when the
    * protocol needs one; `null` for protocols the run provider already resolved.
@@ -73,6 +76,7 @@ export async function nextoreAgentBroker(
   if (!protocol) return null;
   return {
     protocol,
+    sources: policy.sources.get(id) ?? new Set(['platform'] as const),
     endpointTemplate: policy.endpoints.get(protocol) ?? null,
   };
 }
