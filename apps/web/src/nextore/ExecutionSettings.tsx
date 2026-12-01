@@ -12,7 +12,11 @@ import {
 import { useT } from '../i18n';
 import { AgentIcon } from '../components/AgentIcon';
 import { Icon } from '../components/Icon';
-import { AGENT_SHORT_DESCRIPTIONS, nextoreAgentDisplayName } from '../components/agent-descriptions';
+import {
+  AGENT_SHORT_DESCRIPTIONS,
+  cleanAgentVersionLabel,
+  nextoreAgentDisplayName,
+} from '../components/agent-descriptions';
 import { useNextoreModelCatalog, withSelectedModel } from './model-catalog';
 import {
   readStoredNextoreModelKey,
@@ -339,6 +343,7 @@ export function NextoreExecutionSettings({
                 const active = agent.id === activeAgentId;
                 const name = nextoreAgentDisplayName(agent);
                 const tagline = AGENT_SHORT_DESCRIPTIONS[agent.id];
+                const versionLabel = cleanAgentVersionLabel(agent.name || agent.id, agent.version);
                 return (
                   <div
                     key={agent.id}
@@ -369,8 +374,8 @@ export function NextoreExecutionSettings({
                               </>
                             ) : null}
                           </div>
-                          {agent.version ? (
-                            <div className="agent-card-meta">{agent.version}</div>
+                          {versionLabel ? (
+                            <div className="agent-card-meta">{versionLabel}</div>
                           ) : null}
                         </div>
                         {/* One control per card: the row itself is the button, so
@@ -415,7 +420,11 @@ export function NextoreExecutionSettings({
                             ) : null}
                             {showTierToggle ? (
                               <div className="field">
-                                <span className="field-label">{t('nextoreExecution.tierTitle')}</span>
+                                {/* The fieldset's legend already names this
+                                    group for assistive tech. */}
+                                <span className="field-label" aria-hidden="true">
+                                  {t('nextoreExecution.tierTitle')}
+                                </span>
                                 <TierToggle value={tier} onChange={chooseTier} />
                               </div>
                             ) : null}

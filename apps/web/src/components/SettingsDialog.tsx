@@ -43,7 +43,7 @@ import { LOCALE_LABEL, LOCALES, useI18n } from '../i18n';
 import type { Locale } from '../i18n';
 import type { Dict } from '../i18n/types';
 import { AgentIcon } from './AgentIcon';
-import { AGENT_SHORT_DESCRIPTIONS } from './agent-descriptions';
+import { AGENT_SHORT_DESCRIPTIONS, cleanAgentVersionLabel } from './agent-descriptions';
 import { AgentDiagnosticRow } from './AgentDiagnosticRow';
 import { DeepSeekHarnessSetupDialog } from './DeepSeekHarnessSetupDialog';
 import { AmrLoginPill } from './AmrLoginPill';
@@ -902,18 +902,6 @@ const API_KEY_CONSOLE_LINKS: Record<ApiProtocol, { host: string; url: string }> 
     url: 'https://aws.amazon.com/bedrock/',
   },
 };
-
-function cleanAgentVersionLabel(
-  name: string,
-  version: string | null | undefined,
-): string {
-  if (!version) return '';
-  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return version
-    .replace(new RegExp(`\\s*\\(${escapedName}\\)\\s*$`, 'i'), '')
-    .replace(new RegExp(`\\s+${escapedName}\\s*$`, 'i'), '')
-    .trim();
-}
 
 function displayAgentName(agent: Pick<AgentInfo, 'id' | 'name'>): string {
   return agent.id === 'amr' ? 'NexTore Designer' : agent.name;

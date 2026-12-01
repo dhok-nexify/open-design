@@ -43,3 +43,20 @@ export function nextoreAgentDisplayName(agent: {
 }): string {
   return NEXTORE_AGENT_DISPLAY_NAMES[agent.id] ?? agent.name ?? agent.id;
 }
+
+/**
+ * Version strings from a CLI often repeat the product name
+ * ("2.1.332 (Claude Code)"). The card already prints the name, so the
+ * parenthetical only adds noise.
+ */
+export function cleanAgentVersionLabel(
+  name: string,
+  version: string | null | undefined,
+): string {
+  if (!version) return '';
+  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return version
+    .replace(new RegExp(`\\s*\\(${escapedName}\\)\\s*$`, 'i'), '')
+    .replace(new RegExp(`\\s+${escapedName}\\s*$`, 'i'), '')
+    .trim();
+}
