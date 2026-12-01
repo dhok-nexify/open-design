@@ -29,10 +29,20 @@ describe('resolveEnabledAgentIds', () => {
     ]);
 
     expect(enabled.has('opencode')).toBe(true);
-    // No Messages surface configured: the declaration is kept, not enabled.
-    expect(enabled.has('claude')).toBe(false);
+    // No Messages surface is configured, but the default grant still allows an
+    // external provider, and that path needs no platform endpoint. Keeping the
+    // runtime admitted is what lets the catalog explain the platform obstacle
+    // instead of hiding the runtime the administrator just declared.
+    expect(enabled.has('claude')).toBe(true);
     expect(enabled.has('devin')).toBe(false);
     expect(enabled.has(DEFAULT_NEXTORE_AGENT_ID)).toBe(true);
+  });
+
+  it('refuses an Anthropic runtime whose only granted source needs a missing surface', () => {
+    const enabled = resolveEnabledAgentIds([
+      { agentId: 'claude', protocol: 'anthropic-messages', sources: ['platform'] },
+    ]);
+    expect(enabled.has('claude')).toBe(false);
   });
 
   it('enables an Anthropic runtime from the surface published on the page', () => {
@@ -80,7 +90,19 @@ describe('resolveEnabledAgentIds', () => {
     });
 
     expect(policy.endpoints.size).toBe(0);
-    expect(policy.refused).toEqual([
+    // The surface is unusable, so the platform source is refused *inside* the
+    // catalog; the runtime itself stays admitted because its external grant
+    // still works. A malformed entry must never poison the whole read.
+    expect(policy.enabled.has('claude')).toBe(true);
+    expect(policy.refused).toEqual([]);
+
+    const platformOnly = resolveNextoreAgentPolicy({
+      agents: [
+        { agentId: 'claude', protocol: 'anthropic-messages', sources: ['platform'] },
+      ],
+      protocolEndpoints: [{ protocol: 'anthropic-messages', baseUrl: 'not a url' }],
+    });
+    expect(platformOnly.refused).toEqual([
       { agentId: 'claude', protocol: 'anthropic-messages', reason: 'endpoint_not_configured' },
     ]);
   });
@@ -96,7 +118,7 @@ describe('resolveEnabledAgentIds', () => {
   it('reports what it refused, with the reason', () => {
     const refused = listRefusedAgentDeclarations([
       { agentId: 'opencode', protocol: 'openai-chat' },
-      { agentId: 'claude', protocol: 'anthropic-messages' },
+      { agentId: 'claude', protocol: 'anthropic-messages', sources: ['platform'] },
       { agentId: 'devin', protocol: 'acp' },
       { agentId: 'odd', protocol: 'carrier-pigeon' },
       { agentId: 'blocked', protocol: 'openai-chat', supported: false },
