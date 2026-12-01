@@ -43,6 +43,7 @@ import { LOCALE_LABEL, LOCALES, useI18n } from '../i18n';
 import type { Locale } from '../i18n';
 import type { Dict } from '../i18n/types';
 import { AgentIcon } from './AgentIcon';
+import { AGENT_SHORT_DESCRIPTIONS } from './agent-descriptions';
 import { AgentDiagnosticRow } from './AgentDiagnosticRow';
 import { DeepSeekHarnessSetupDialog } from './DeepSeekHarnessSetupDialog';
 import { AmrLoginPill } from './AmrLoginPill';
@@ -900,26 +901,6 @@ const API_KEY_CONSOLE_LINKS: Record<ApiProtocol, { host: string; url: string }> 
     host: 'aws.amazon.com',
     url: 'https://aws.amazon.com/bedrock/',
   },
-};
-
-const AGENT_SHORT_DESCRIPTIONS: Record<string, string> = {
-  claude: 'Anthropic official CLI',
-  codex: 'OpenAI official CLI',
-  'cursor-agent': 'Cursor command line',
-  opencode: 'Open-source agent CLI',
-  qwen: 'Qwen coding CLI',
-  copilot: 'GitHub coding CLI',
-  devin: 'Cognition terminal CLI',
-  kimi: 'Moonshot Kimi CLI',
-  qoder: 'Alibaba coding CLI',
-  pi: 'Inflection chat CLI',
-  kiro: 'Kiro agent CLI',
-  kilo: 'Kilo Code CLI',
-  vibe: 'Mistral open-source CLI',
-  deepseek: 'DeepSeek terminal UI',
-  hermes: 'ACP agent CLI',
-  'grok-build': 'xAI coding CLI',
-  reasonix: 'DeepSeek native coding CLI',
 };
 
 function cleanAgentVersionLabel(
