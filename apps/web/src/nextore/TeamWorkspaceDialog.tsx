@@ -271,38 +271,40 @@ export function NextoreTeamWorkspaceDialog({
             </ul>
           )}
 
-          {creatorBlocked ? (
-            <div className={styles.notice} id={creatorNoticeId} role="status" aria-live="polite">
-              <Icon name="info" size={15} className={styles.noticeIcon} aria-hidden="true" />
-              <div className={styles.noticeText}>
-                <p className={styles.noticeTitle}>{t('nextoreTeam.creatorNotGrantedTitle')}</p>
-                <p className={styles.noticeBody}>{t('nextoreTeam.creatorNotGrantedBody')}</p>
-                {addableGroups.length > 0 ? (
-                  <div className={styles.noticeActions}>
-                    {addableGroups.map((group) => (
-                      <button
-                        key={group.id}
-                        type="button"
-                        className={styles.noticeChip}
-                        aria-label={t('nextoreTeam.addMyGroupNamed', { group: group.name || String(group.id) })}
-                        onClick={() => addMyGroup(group.id)}
-                      >
-                        <Icon name="plus" size={13} aria-hidden="true" />
-                        <span>{group.name || 'Group ' + group.id}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                <p className={styles.noticeHint}>{t('nextoreTeam.addMyGroupHint')}</p>
-              </div>
-            </div>
-          ) : null}
+
         </div>
 
         {error ? (
           <p className={styles.error} role="alert">{error}</p>
         ) : null}
       </div>
+
+        {creatorBlocked ? (
+          <div className={styles.notice} id={creatorNoticeId} role="status" aria-live="polite">
+            <Icon name="info" size={15} className={styles.noticeIcon} aria-hidden="true" />
+            <div className={styles.noticeText}>
+              <p className={styles.noticeTitle}>{t('nextoreTeam.creatorNotGrantedTitle')}</p>
+              <p className={styles.noticeBody}>{t('nextoreTeam.creatorNotGrantedBody')}</p>
+              {addableGroups.length > 0 ? (
+                <div className={styles.noticeActions}>
+                  {addableGroups.map((group) => (
+                    <button
+                      key={group.id}
+                      type="button"
+                      className={styles.noticeChip}
+                      aria-label={t('nextoreTeam.addMyGroupNamed', { group: group.name || String(group.id) })}
+                      onClick={() => addMyGroup(group.id)}
+                    >
+                      <Icon name="plus" size={13} aria-hidden="true" />
+                      <span>{group.name || 'Group ' + group.id}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <p className={styles.noticeHint}>{t('nextoreTeam.addMyGroupHint')}</p>
+            </div>
+          </div>
+        ) : null}
 
       <div className={styles.footer}>
         <span className={styles.count}>

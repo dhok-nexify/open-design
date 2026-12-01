@@ -50,7 +50,10 @@ describe('NextoreTeamWorkspaceDialog creator guard', () => {
 
     const foreign = await screen.findByLabelText('NexTore Design Editors');
     fireEvent.click(foreign);
-    await waitFor(() => expect(screen.getByText('You are not in any selected group')).toBeTruthy());
+    const notice = await screen.findByText('You are not in any selected group');
+    // The notice must not live inside the scrolling group list: with a long
+    // directory it would sit past the fold while Create stays disabled.
+    expect(notice.closest('ul')).toBeNull();
 
     const submit = screen.getByRole('button', { name: 'Create workspace' }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);

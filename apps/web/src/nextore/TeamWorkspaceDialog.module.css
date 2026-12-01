@@ -116,10 +116,15 @@
    icon plus the text carry the meaning, never colour alone. */
 .notice {
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   gap: 8px;
-  margin-top: 4px;
+  /* Pinned between the scroll region and the actions: with hundreds of groups
+     a notice at the end of the list is invisible exactly when it matters. */
+  max-height: 40%;
+  margin-top: 10px;
   padding: 10px 12px;
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-subtle);
