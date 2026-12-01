@@ -104,7 +104,24 @@ export function NextoreTeamWorkspaceDialog({
   }, [debouncedQuery]);
 
   const selectedGroups = Object.keys(roles).length;
-  const canSubmit = name.trim().length > 0 && selectedGroups > 0 && !busy;
+  const myGroupIds = new Set(groups.map((group) => group.id));
+  const selectedGroupIds = Object.keys(roles).map(Number);
+  // Creating a workspace the creator cannot see is a trap: the space exists but
+  // never appears in their own list. Block the submit until one of their own
+  // groups is granted, and offer a one-click way to add it.
+  const creatorBlocked =
+    groups.length > 0
+    && selectedGroupIds.length > 0
+    && !selectedGroupIds.some((id) => myGroupIds.has(id));
+  const addableGroups = groups.filter((group) => roles[group.id] === undefined);
+  const canSubmit = name.trim().length > 0 && selectedGroups > 0 && !busy && !creatorBlocked;
+  const creatorNoticeId = 'nextore-team-creator-notice';
+
+  function addMyGroup(groupId: number): void {
+    // Least privilege: the admin can raise the role in the row if the space
+    // needs a manager. The point of the shortcut is visibility, not authority.
+    setRoles((current) => (current[groupId] ? current : { ...current, [groupId]: 'editor' }));
+  }
 
   function toggleGroup(groupId: number): void {
     setRoles((current) => {
@@ -253,6 +270,33 @@ export function NextoreTeamWorkspaceDialog({
               })}
             </ul>
           )}
+
+          {creatorBlocked ? (
+            <div className={styles.notice} id={creatorNoticeId} role="status" aria-live="polite">
+              <Icon name="info" size={15} className={styles.noticeIcon} aria-hidden="true" />
+              <div className={styles.noticeText}>
+                <p className={styles.noticeTitle}>{t('nextoreTeam.creatorNotGrantedTitle')}</p>
+                <p className={styles.noticeBody}>{t('nextoreTeam.creatorNotGrantedBody')}</p>
+                {addableGroups.length > 0 ? (
+                  <div className={styles.noticeActions}>
+                    {addableGroups.map((group) => (
+                      <button
+                        key={group.id}
+                        type="button"
+                        className={styles.noticeChip}
+                        aria-label={t('nextoreTeam.addMyGroupNamed', { group: group.name || String(group.id) })}
+                        onClick={() => addMyGroup(group.id)}
+                      >
+                        <Icon name="plus" size={13} aria-hidden="true" />
+                        <span>{group.name || 'Group ' + group.id}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <p className={styles.noticeHint}>{t('nextoreTeam.addMyGroupHint')}</p>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {error ? (
@@ -267,7 +311,12 @@ export function NextoreTeamWorkspaceDialog({
         <Button type="button" variant="default" onClick={onClose} disabled={busy}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" variant="primary" disabled={!canSubmit}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!canSubmit}
+          aria-describedby={creatorBlocked ? creatorNoticeId : undefined}
+        >
           {busy ? t('nextoreTeam.creating') : t('nextoreTeam.submit')}
         </Button>
       </div>

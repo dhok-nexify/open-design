@@ -111,6 +111,81 @@
   font-size: 12px;
 }
 
+/* Blocking notice: the creator is not inside any granted group. Neutral by
+   design — this is guidance before an error, not a failure state — and the
+   icon plus the text carry the meaning, never colour alone. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.noticeIcon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--text-soft);
+}
+
+.noticeText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.noticeTitle {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.noticeBody {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.noticeChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.noticeChip:hover { background: var(--bg-subtle); color: var(--text-strong); }
+.noticeChip:focus-visible {
+  outline: 2px solid var(--accent, #0e4656);
+  outline-offset: 2px;
+}
+
+.noticeHint {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .error {
   margin: 0;
   color: var(--danger-text, #b42318);

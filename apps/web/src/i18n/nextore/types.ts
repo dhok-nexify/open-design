@@ -143,6 +143,15 @@ export interface NextoreDict {
   'nextoreTeam.creating': string;
   
   'nextoreTeam.error': string;
+
+  /** NexTore edition: the creator is not inside any granted group. */
+  'nextoreTeam.creatorNotGrantedTitle': string;
+
+  'nextoreTeam.creatorNotGrantedBody': string;
+
+  'nextoreTeam.addMyGroupNamed': string;
+
+  'nextoreTeam.addMyGroupHint': string;
   
   'nextoreTeam.noGroups': string;
   
