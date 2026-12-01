@@ -23,7 +23,7 @@ import { nextoreExternalAgentEnv } from './models/resolve-run-provider.js';
 import { agentCliEnvForAgent, readAppConfig } from '../app-config.js';
 import { detectAgent } from '../runtimes/detection.js';
 import { getAgentDef } from '../runtimes/registry.js';
-import { BYOK_OPENCODE_AGENT_ID } from '../runtimes/byok-opencode.js';
+import { nextoreExternalSupport } from './agents/capabilities.js';
 import {
   DEFAULT_NEXTORE_AGENT_ID,
   nextoreProtocolRefusal,
@@ -159,22 +159,9 @@ function externalAvailability(
   detected: Awaited<ReturnType<typeof detectAgent>>,
 ): { available: boolean; reason?: string } {
   if (!detected.available) return { available: false, reason: 'agent_unavailable' };
-  if (agentId === BYOK_OPENCODE_AGENT_ID) {
-    const baseUrl = (env.OPENAI_BASE_URL || env.OPENAI_API_BASE || '').trim();
-    const apiKey = (env.OPENAI_API_KEY || '').trim();
-    return baseUrl && apiKey
-      ? { available: true }
-      : { available: false, reason: 'external_provider_not_configured' };
-  }
-  if (agentId === 'claude') {
-    const baseUrl = (env.ANTHROPIC_BASE_URL || '').trim();
-    const apiKey = (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || '').trim();
-    return baseUrl && apiKey
-      ? { available: true }
-      : { available: false, reason: 'external_provider_not_configured' };
-  }
-  if (agentId === 'deepseek-harness') return { available: true };
-  return { available: false, reason: 'agent_model_source_unsupported' };
+  // Same table the run path uses, so the picker can never offer a binding the
+  // run would refuse.
+  return nextoreExternalSupport(agentId, env);
 }
 
 /** The agent's own model list, bound to the administrator's provider. */

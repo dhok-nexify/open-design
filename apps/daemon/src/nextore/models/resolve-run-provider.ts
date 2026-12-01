@@ -10,6 +10,10 @@ import {
 import type { NextoreSession } from '../auth/session-store.js';
 import type { NextoreConfig } from '../config.js';
 import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
+import {
+  nextoreExternalProvider,
+  nextoreExternalSupport,
+} from '../agents/capabilities.js';
 import type { NextoreAgentProtocol } from '../agents/policy.js';
 
 /**
@@ -226,46 +230,26 @@ function resolveExternalRunProvider(
   }
 
   const env = input.agentEnv ?? {};
-  let byokProvider: ByokChatProviderConfig = { protocol: 'openai', apiKey: '' };
-
-  if (agentId === BYOK_OPENCODE_AGENT_ID) {
-    const baseUrl = (env.OPENAI_BASE_URL || env.OPENAI_API_BASE || '').trim();
-    const apiKey = (env.OPENAI_API_KEY || '').trim();
-    if (!baseUrl || !apiKey) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'EXTERNAL_PROVIDER_REQUIRED',
-        message: 'External OpenCode needs OPENAI_BASE_URL and OPENAI_API_KEY in its agent settings.',
-      };
-    }
-    byokProvider = {
-      protocol: 'openai',
-      apiKey,
-      baseUrl,
-      model: modelKey,
-    };
-  } else if (agentId === 'claude') {
-    const baseUrl = (env.ANTHROPIC_BASE_URL || '').trim();
-    const apiKey = (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || '').trim();
-    if (!baseUrl || !apiKey) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'EXTERNAL_PROVIDER_REQUIRED',
-        message: 'External Claude Code needs ANTHROPIC_BASE_URL and an Anthropic credential in its agent settings.',
-      };
-    }
-  } else if (agentId !== 'deepseek-harness') {
-    // The NexTore edition does not offer vendor login. An agent it does not
-    // know how to bind to an administrator provider is refused explicitly.
-    return {
-      ok: false,
-      status: 400,
-      code: 'AGENT_MODEL_SOURCE_UNSUPPORTED',
-      message: 'This runtime has no external provider binding in the NexTore edition.',
-    };
+  // One capability table decides this, so a CLI that gains a gateway contract
+  // is admitted by the same rule that lists it in the picker.
+  const support = nextoreExternalSupport(agentId, env);
+  if (!support.available) {
+    return support.reason === 'vendor_login_required'
+      ? {
+          ok: false,
+          status: 400,
+          code: 'AGENT_MODEL_SOURCE_UNSUPPORTED',
+          message: 'This runtime authenticates through its own vendor login, which the NexTore edition does not offer.',
+        }
+      : {
+          ok: false,
+          status: 400,
+          code: 'EXTERNAL_PROVIDER_REQUIRED',
+          message: 'This runtime needs a base URL and a credential in its administrator-configured agent settings.',
+        };
   }
+  const byokProvider: ByokChatProviderConfig =
+    nextoreExternalProvider(agentId, env, modelKey) ?? { protocol: 'openai', apiKey: '' };
 
   return {
     ok: true,

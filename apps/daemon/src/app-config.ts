@@ -267,6 +267,29 @@ const AGENT_CLI_AUTH_ENV_KEYS: ReadonlyMap<string, {
   }],
 ]);
 
+/**
+ * The gateway contract a CLI is known to honour: one base URL plus one
+ * credential, both read from the administrator's per-agent environment.
+ *
+ * This is derived from the same allowlist that decides which keys survive a
+ * settings write, so what an administrator is allowed to grant and what the
+ * edition is able to broker can never disagree. An agent with no entry here
+ * authenticates through its own vendor login or config file, which the NexTore
+ * edition deliberately does not offer.
+ */
+export interface AgentCliGatewayKeys {
+  baseUrl: readonly string[];
+  auth: readonly string[];
+}
+
+export function agentCliGatewayKeys(agentId: string): AgentCliGatewayKeys | null {
+  const keys = AGENT_CLI_AUTH_ENV_KEYS.get(
+    agentId === 'byok-opencode' ? 'opencode' : agentId,
+  );
+  if (!keys) return null;
+  return { baseUrl: [...keys.baseUrl], auth: [...keys.auth] };
+}
+
 function isValidAgentModelEntry(v: unknown): v is AgentModelPrefs {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const obj = v as Record<string, unknown>;

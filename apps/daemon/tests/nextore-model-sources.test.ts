@@ -6,6 +6,7 @@ import {
   resolveNextoreRunProvider,
 } from '../src/nextore/models/resolve-run-provider.js';
 import { nextoreRuntimeEndpoint } from '../src/nextore/models/platform-runtime-env.js';
+import { nextoreExternalSupport } from '../src/nextore/agents/capabilities.js';
 
 const config = {
   baseUrl: 'https://nextore.example.test',
@@ -103,21 +104,35 @@ describe('resolveNextoreRunProvider model sources', () => {
     });
   });
 
-  it('refuses an agent with no external provider binding', () => {
+  it('refuses a runtime that authenticates through its own vendor login', () => {
     expect(resolveNextoreRunProvider({
       config,
       session,
-      agentId: 'pi',
+      agentId: 'copilot',
       protocol: 'openai-chat',
       source: 'external',
       tier: 'expert',
-      modelKey: 'qwen-token-plan/qwen3.8-flash',
-      agentEnv: { OPENAI_BASE_URL: 'https://external.example.test' },
+      modelKey: 'gpt-5',
+      agentEnv: { OPENAI_BASE_URL: 'https://external.example.test', OPENAI_API_KEY: 'k' },
     })).toMatchObject({
       ok: false,
       status: 400,
       code: 'AGENT_MODEL_SOURCE_UNSUPPORTED',
     });
+  });
+
+  it('admits a profile-backed runtime without an environment pair', () => {
+    const resolved = resolveNextoreRunProvider({
+      config,
+      session,
+      agentId: 'pi',
+      protocol: 'acp',
+      source: 'external',
+      tier: 'expert',
+      modelKey: 'qwen-token-plan/qwen3.8-flash',
+      agentEnv: {},
+    });
+    expect(resolved).toMatchObject({ ok: true, source: 'external', model: 'qwen-token-plan/qwen3.8-flash' });
   });
 });
 
@@ -188,7 +203,25 @@ describe('nextoreExternalAgentEnv', () => {
   });
 });
 
-describe('Anthropic endpoint template', () => {
+describe('runtime capability and the Anthropic endpoint template', () => {
+  it('derives external capability from the CLI gateway contract, not a hand list', () => {
+    // Codex has a base URL + credential contract in the daemon allowlist, so
+    // it is bindable the moment an administrator fills it in.
+    expect(nextoreExternalSupport('codex', {
+      OPENAI_BASE_URL: 'https://gateway.example.test/v1',
+      CODEX_API_KEY: 'k',
+    })).toEqual({ available: true });
+    expect(nextoreExternalSupport('codex', {})).toEqual({
+      available: false,
+      reason: 'external_provider_not_configured',
+    });
+    // A CLI that only accepts its own login has no source here at all.
+    expect(nextoreExternalSupport('copilot', { COPILOT_BIN: '/usr/bin/copilot' })).toEqual({
+      available: false,
+      reason: 'vendor_login_required',
+    });
+  });
+
   it('routes with the catalog key, not the CLI-safe default model', () => {
     const endpoint = nextoreRuntimeEndpoint({
       protocol: 'anthropic-messages',
