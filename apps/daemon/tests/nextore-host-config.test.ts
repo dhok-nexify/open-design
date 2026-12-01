@@ -13,6 +13,13 @@ describe('nextoreSessionIsAdmin', () => {
     expect(nextoreSessionIsAdmin({ rights: {} })).toBe(false);
     expect(nextoreSessionIsAdmin(undefined)).toBe(false);
   });
+
+  it('reads the rights the session actually carries', () => {
+    // The daemon caches rights on the member summary, not on the session root.
+    expect(nextoreSessionIsAdmin({ member: { rights: { admin: true } } })).toBe(true);
+    expect(nextoreSessionIsAdmin({ member: { rights: { admin: false } } })).toBe(false);
+    expect(nextoreSessionIsAdmin({ member: {} })).toBe(false);
+  });
 });
 
 describe('nextoreHostConfigKeysIn', () => {
