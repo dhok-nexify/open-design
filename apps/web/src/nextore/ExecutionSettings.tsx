@@ -425,17 +425,23 @@ export function NextoreExecutionSettings({
                           <label className="field">
                             <span className="field-label">
                               {t('nextoreExecution.modelTitle')}
-                              <span
-                                className={
-                                  'agent-model-source-badge '
-                                  + (selectedSource === 'platform' ? 'live' : 'fallback')
-                                }
-                                aria-hidden="true"
-                              >
-                                {selectedSource === 'platform'
-                                  ? t('nextoreExecution.modePlatform')
-                                  : t('nextoreExecution.externalProvider')}
-                              </span>
+                              {/* The source is already a visible choice above the
+                                  model whenever both sources can run. Repeating it
+                                  as a badge there is noise; as a single-source
+                                  label it is the only place the source is named. */}
+                              {showSourceFilter ? null : (
+                                <span
+                                  className={
+                                    'agent-model-source-badge '
+                                    + (selectedSource === 'platform' ? 'live' : 'fallback')
+                                  }
+                                  aria-hidden="true"
+                                >
+                                  {selectedSource === 'platform'
+                                    ? t('nextoreExecution.modePlatform')
+                                    : t('nextoreExecution.externalProvider')}
+                                </span>
+                              )}
                             </span>
                             <div className="agent-model-select-wrap">
                               <select
