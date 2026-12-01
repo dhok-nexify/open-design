@@ -48,14 +48,16 @@ export function readableModelOptions(
 /**
  * The name a tier resolves to, when the module reports one.
  *
- * The tier listing advertises the tier itself as the model id ("fast") because
- * that is the string a caller sends back, so the id must never be used as a
- * label — that is what rendered "Fast · fast". Only the module's own `nextore`
- * block names the model behind the tier.
+ * The listing advertises the tier itself as the model id ("fast") because that
+ * is the string a caller sends back, so the id must never be used as a label.
+ * The module names the configured model in `name`; when it cannot read the
+ * catalog it repeats the alias there, which is still not a name.
  */
 export function tierResolvedModelName(
-  entry: { nextore?: { name?: string } } | null | undefined,
+  entry: { name?: string } | null | undefined,
+  tier: string,
 ): string {
-  const name = entry?.nextore?.name;
-  return typeof name === 'string' ? name.trim() : '';
+  const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+  if (!name) return '';
+  return name.toLowerCase() === tier.trim().toLowerCase() ? '' : name;
 }

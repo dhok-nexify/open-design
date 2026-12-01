@@ -45,13 +45,14 @@ describe('readableModelOptions', () => {
 
 describe('tierResolvedModelName', () => {
   it('names the model a tier resolves to', () => {
-    expect(tierResolvedModelName({ nextore: { name: ' Qwen3 32B ' } })).toBe('Qwen3 32B');
+    expect(tierResolvedModelName({ name: ' Qwen3 32B ' }, 'fast')).toBe('Qwen3 32B');
   });
 
-  it("never treats the tier listing as a model name", () => {
-    const listing: { id?: string; nextore?: { name?: string } } = { id: 'fast' };
-    expect(tierResolvedModelName(listing)).toBe('');
-    expect(tierResolvedModelName(null)).toBe('');
-    expect(tierResolvedModelName({ nextore: { name: '   ' } })).toBe('');
+  it("never echoes the tier alias back as a name", () => {
+    expect(tierResolvedModelName({ name: 'fast' }, 'fast')).toBe('');
+    expect(tierResolvedModelName({ name: ' FAST ' }, 'fast')).toBe('');
+    expect(tierResolvedModelName({}, 'expert')).toBe('');
+    expect(tierResolvedModelName(null, 'expert')).toBe('');
+    expect(tierResolvedModelName({ name: '   ' }, 'expert')).toBe('');
   });
 });

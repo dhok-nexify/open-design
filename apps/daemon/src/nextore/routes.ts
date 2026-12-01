@@ -146,18 +146,12 @@ async function platformModelSource(
       if (!client.tierModels) return;
       try {
         const body = await client.tierModels<{
-          data?: Array<{
-            id?: string | number;
-            name?: string;
-            /**
-             * The module can name the model this tier resolves to. Stock OpenAI
-             * clients ignore an unknown field, so it rides along on the listing.
-             */
-            nextore?: { modelId?: string | number; name?: string };
-          }>;
+          // `id` is the tier alias; `name` is the model behind it, when the
+          // module could read the catalog.
+          data?: Array<{ id?: string | number; name?: string }>;
         }>(accessToken, tier);
         const first = Array.isArray(body?.data) ? body.data[0] : undefined;
-        const detail = tierResolvedModelName(first);
+        const detail = tierResolvedModelName(first, tier);
         if (!detail) return;
         const preset = presets.find((entry) => entry.modelKey === tier);
         if (preset) preset.detail = detail;
