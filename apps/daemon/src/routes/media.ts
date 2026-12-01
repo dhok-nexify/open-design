@@ -1,5 +1,14 @@
 import fs from 'node:fs';
-import { parseStockSearchRequest, type StockSearchRequest } from '@open-design/contracts';
+import {
+  parseStockSearchRequest,
+  resolveEdition,
+  type StockSearchRequest,
+} from '@open-design/contracts';
+import {
+  nextoreHostConfigKeysIn,
+  nextoreSessionIsAdmin,
+  withoutNextoreHostConfig,
+} from '../nextore/authorization.js';
 import { resolveProjectWritePath, validateProjectPath } from '../projects.js';
 import { stockSearch, StockSearchServiceError, StockSearchInputError } from '../media/stock-search.js';
 import { createStockRecorder } from '../media/stock-telemetry.js';
@@ -834,7 +843,14 @@ export function registerMediaRoutes(app: Express, ctx: RegisterMediaRoutesDeps) 
     }
     try {
       const config = await readAppConfig(RUNTIME_DATA_DIR);
-      res.json({ config });
+      // NEXTORE: agent provider settings are installation-wide and carry
+      // credentials, so a member's browser never receives them. The keys are
+      // omitted rather than blanked because the PUT merges per key.
+      const hostConfigVisible = resolveEdition(process.env.OD_EDITION) !== 'nextore'
+        || nextoreSessionIsAdmin((res.locals as { nextoreSession?: unknown }).nextoreSession);
+      res.json({
+        config: hostConfigVisible ? config : withoutNextoreHostConfig(config),
+      });
     } catch (err: any) {
       res
         .status(500)
@@ -845,6 +861,17 @@ export function registerMediaRoutes(app: Express, ctx: RegisterMediaRoutesDeps) 
   app.put('/api/app-config', async (req, res) => {
     if (!isLocalSameOrigin(req, getResolvedPort())) {
       return res.status(403).json({ error: 'cross-origin request rejected' });
+    }
+    // NEXTORE: which gateway and which credential a shared host pays with is a
+    // Designer administrator decision, not something any member can change for
+    // everyone else. The web syncs its whole preference object on every save,
+    // so the host-authority keys are dropped from a member write rather than
+    // rejected: a rejection would break ordinary preference saving, while a
+    // drop leaves the administrator's configuration exactly as it was.
+    if (resolveEdition(process.env.OD_EDITION) === 'nextore'
+      && !nextoreSessionIsAdmin((res.locals as { nextoreSession?: unknown }).nextoreSession)
+      && nextoreHostConfigKeysIn(req.body).length > 0) {
+      req.body = withoutNextoreHostConfig(req.body);
     }
     try {
       const currentConfig = await readAppConfig(RUNTIME_DATA_DIR);
