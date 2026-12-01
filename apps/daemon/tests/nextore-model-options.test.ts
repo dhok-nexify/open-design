@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { readableModelOptions } from '../src/nextore/models/model-options.js';
+import {
+  readableModelOptions,
+  tierResolvedModelName,
+} from '../src/nextore/models/model-options.js';
 
 describe('readableModelOptions', () => {
   it('labels a model with the catalog name and keys it by the platform id', () => {
@@ -37,5 +40,18 @@ describe('readableModelOptions', () => {
 
   it('treats a missing list as no models', () => {
     expect(readableModelOptions(undefined)).toEqual([]);
+  });
+});
+
+describe('tierResolvedModelName', () => {
+  it('names the model a tier resolves to', () => {
+    expect(tierResolvedModelName({ nextore: { name: ' Qwen3 32B ' } })).toBe('Qwen3 32B');
+  });
+
+  it("never treats the tier listing as a model name", () => {
+    const listing: { id?: string; nextore?: { name?: string } } = { id: 'fast' };
+    expect(tierResolvedModelName(listing)).toBe('');
+    expect(tierResolvedModelName(null)).toBe('');
+    expect(tierResolvedModelName({ nextore: { name: '   ' } })).toBe('');
   });
 });
