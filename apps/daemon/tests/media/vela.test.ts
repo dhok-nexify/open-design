@@ -16,6 +16,7 @@ vi.mock('../../src/integrations/vela-command.js', async (importOriginal) => {
 });
 
 import { generateMedia } from '../../src/media/index.js';
+import { fetchVelaImageModels } from '../../src/media/vela.js';
 
 const IMAGE_BYTES = Buffer.from('real-image-output');
 const VIDEO_BYTES = Buffer.from('real-video-output');
@@ -121,6 +122,7 @@ describe('Vela media provider', () => {
           kind: 'image',
           capabilities: {
             profiles: {
+              generations: envelope([profile('1:1', '2K')], '2K'),
               // 16:9 exists at both tiers; the default tier must win.
               edits: envelope(
                 [profile('1:1', '2K'), profile('16:9', '1K'), profile('16:9', '2K')],
@@ -129,6 +131,13 @@ describe('Vela media provider', () => {
             },
           },
         },
+        ...['seedream-5.0', 'seedream-5.5'].map((model) => ({
+          model,
+          kind: 'image',
+          capabilities: {
+            profiles: { generations: envelope([profile('1:1', '2K')], '2K') },
+          },
+        })),
         {
           model: 'seedream-5.0-pro',
           kind: 'image',
@@ -208,6 +217,32 @@ describe('Vela media provider', () => {
       VELA_WORKSPACE_ID: 'workspace-team',
     });
     await expect(stat(tempOutputDirs[0]!)).rejects.toThrow();
+  });
+
+  it.each([
+    'gpt-image-2',
+    'nano-banana-2',
+    'seedream-5.0',
+    'seedream-5.5',
+  ])('routes the Cloud image model %s to Vela image generation', async (model) => {
+    mockReadyImage();
+
+    const result = await generateMedia({
+      ...baseArgs(),
+      surface: 'image',
+      model: `vela/${model}`,
+      workspaceId: 'workspace-team',
+    });
+
+    expect(result.providerId).toBe('vela');
+    expect(result.usedStubFallback).toBe(false);
+    const [args, options] = imageCall();
+    expect(args.slice(0, 2)).toEqual(['image', 'gen']);
+    expect(valueAfter(args, '--model')).toBe(model);
+    expect(options.configuredEnv).toEqual({
+      VELA_INVOCATION_SOURCE: 'open-design',
+      VELA_WORKSPACE_ID: 'workspace-team',
+    });
   });
 
   it('routes the removed Codex image model id through Vela for existing projects', async () => {
@@ -345,6 +380,28 @@ describe('Vela media provider', () => {
     const [args] = imageCall();
     expect(valueAfter(args, '--aspect-ratio')).toBe('16:9');
     expect(valueAfter(args, '--resolution')).toBe('2K');
+  });
+
+  it('prefers the published default aspect for a resolution-only request', async () => {
+    runVelaCommandMock.mockImplementation(async (args: string[]) => {
+      if (args[0] === 'media' && args[1] === 'models') {
+        return JSON.stringify({ models: [{
+          model: 'wide-default', kind: 'image', capabilities: { profiles: { generations: {
+            profiles: [{ aspect_ratio: '1:1', resolution: '2K' }, { aspect_ratio: '16:9', resolution: '2K' }],
+            default: { aspect_ratio: '16:9', resolution: '2K' },
+          } } },
+        }] });
+      }
+      const output = valueAfter(args, '--output');
+      tempOutputDirs.push(path.dirname(output));
+      await writeFile(output, IMAGE_BYTES);
+      return JSON.stringify({ asset_id: 'ma_wide', status: 'ready', kind: 'image', mime_type: 'image/png' });
+    });
+
+    await generateMedia({ ...baseArgs(), surface: 'image', model: 'vela/wide-default', resolution: '2K', output: 'wide.png' });
+
+    expect(valueAfter(imageCall()[0], '--aspect-ratio')).toBe('16:9');
+    expect(valueAfter(imageCall()[0], '--resolution')).toBe('2K');
   });
 
   // Tiers are priced apart by more than an order of magnitude, so what an
@@ -676,6 +733,137 @@ describe('Vela media provider', () => {
     expect(runVelaCommandMock).not.toHaveBeenCalled();
   });
 
+  it('supports static vela/seedream-5.5 and dynamic vela/* image catalogue bypass', async () => {
+    runVelaCommandMock.mockImplementation(async (args: string[]) => {
+      if (args[0] === 'media' && args[1] === 'models') {
+        return JSON.stringify({
+          models: [
+            {
+              model: 'seedream-5.5',
+              kind: 'image',
+              capabilities: {
+                edits: true,
+                max_input_images: 1,
+                profiles: {
+                  generations: {
+                    profiles: [{ aspect_ratio: '1:1', resolution: '1K' }, { aspect_ratio: '1:1', resolution: '2K' }],
+                    default: { aspect_ratio: '1:1', resolution: '2K' },
+                  },
+                },
+              },
+            },
+            {
+              model: 'future-image-pro',
+              kind: 'image',
+              capabilities: { edits: true, max_input_images: 3 },
+            },
+          ],
+        });
+      }
+      const output = valueAfter(args, '--output');
+      tempOutputDirs.push(path.dirname(output));
+      await writeFile(output, IMAGE_BYTES);
+      return JSON.stringify({ asset_id: 'ma_dyn', status: 'ready', kind: 'image', mime_type: 'image/png' });
+    });
+
+    await generateMedia({
+      ...baseArgs(),
+      surface: 'image',
+      model: 'vela/seedream-5.5',
+      resolution: '1K',
+      output: 'seedream55.png',
+    });
+    expect(valueAfter(imageCall()[0], '--model')).toBe('seedream-5.5');
+    expect(valueAfter(imageCall()[0], '--aspect-ratio')).toBe('1:1');
+    expect(valueAfter(imageCall()[0], '--resolution')).toBe('1K');
+
+    runVelaCommandMock.mockClear();
+    await generateMedia({
+      ...baseArgs(),
+      surface: 'image',
+      model: 'vela/future-image-pro',
+      output: 'future.png',
+    });
+    expect(valueAfter(imageCall()[0], '--model')).toBe('future-image-pro');
+  });
+
+  it('fails closed when dynamic image model is absent, edits are disabled, or input images exceed max_input_images', async () => {
+    runVelaCommandMock.mockResolvedValue(JSON.stringify({
+      models: [
+        {
+          model: 't2i-only-image',
+          kind: 'image',
+          capabilities: { edits: false, quality: { values: ['high'], default: 'high' } },
+        },
+        {
+          model: 'single-ref-image',
+          kind: 'image',
+          capabilities: { edits: true, max_input_images: 1 },
+        },
+      ],
+    }));
+
+    await expect(generateMedia({
+      ...baseArgs(),
+      surface: 'image',
+      model: 'vela/not-in-catalogue',
+      output: 'missing.png',
+    })).rejects.toThrow(/not in the published image catalogue/);
+
+    await expect(generateMedia({
+      ...baseArgs(),
+      surface: 'image',
+      model: 'vela/t2i-only-image',
+      images: refs.slice(0, 1),
+      output: 'no-edits.png',
+    })).rejects.toThrow(/does not support image editing/);
+
+    await expect(generateMedia({
+      ...baseArgs(),
+      surface: 'image',
+      model: 'vela/single-ref-image',
+      images: refs.slice(0, 2),
+      output: 'too-many-for-model.png',
+    })).rejects.toThrow(/accepts at most 1 input image/);
+    expect(runVelaCommandMock.mock.calls.every(([args]) => args[0] !== 'image')).toBe(true);
+  });
+
+  it('accepts live image models without capabilities.profiles for quality and fetches live image catalogue', async () => {
+    runVelaCommandMock.mockImplementation(async (args: string[]) => {
+      if (args[0] === 'media' && args[1] === 'models') {
+        return JSON.stringify({
+          models: [
+            { model: 'disabled-image', kind: 'image', enabled: false },
+            { model: 'seedream-5.5', kind: 'image', capabilities: { edits: true, max_input_images: 1 } },
+            {
+              model: 't2i-tiered-no-profiles',
+              kind: 'image',
+              capabilities: { edits: false, quality: { values: ['low', 'high'], default: 'low' } },
+            },
+          ],
+        });
+      }
+      const output = valueAfter(args, '--output');
+      tempOutputDirs.push(path.dirname(output));
+      await writeFile(output, IMAGE_BYTES);
+      return JSON.stringify({ asset_id: 'ma_noprof', status: 'ready', kind: 'image', mime_type: 'image/png' });
+    });
+
+    await generateMedia({
+      ...baseArgs(),
+      surface: 'image',
+      model: 'vela/t2i-tiered-no-profiles',
+      quality: 'high',
+      output: 'tiered.png',
+    });
+    expect(valueAfter(imageCall()[0], '--quality')).toBe('high');
+
+    const liveImages = await fetchVelaImageModels('team-ws', runVelaCommandMock as unknown as Parameters<typeof fetchVelaImageModels>[1]);
+    expect(liveImages.map((m) => m.id)).toEqual(['vela/seedream-5.5', 'vela/t2i-tiered-no-profiles']);
+    expect(liveImages[0]?.default).toBe(true);
+    expect(liveImages[1]?.caps).toEqual(['t2i']);
+  });
+
   it.each([
     ['missing', undefined],
     ['empty', []],
@@ -693,6 +881,42 @@ describe('Vela media provider', () => {
       output: 'rejected.mp4',
     })).rejects.toThrow(/catalogue has no usable durations.*no generation was submitted/);
     expect(runVelaCommandMock.mock.calls.some(([args]) => args[0] === 'video' && args[1] === 'gen')).toBe(false);
+  });
+
+  it('uses the registered Seedance 2.5 ID and enforces the workspace catalogue and durations', async () => {
+    const model = 'doubao-seedance-2-5-260628';
+    const lengths = Array.from({ length: 27 }, (_, index) => index + 4);
+    const args = {
+      ...baseArgs(),
+      surface: 'video' as const,
+      model: `vela/${model}`,
+      workspaceId: 'team-ws',
+      output: 'seedance-25.mp4',
+    };
+    runVelaCommandMock.mockResolvedValueOnce(JSON.stringify({ models: [] }));
+    await expect(generateMedia({ ...args, length: 15 })).rejects.toThrow(/unknown or unavailable video model/);
+
+    const catalogue = JSON.stringify({
+      models: [{ model, kind: 'video', capabilities: { durations: { values: lengths, default: 5 } } }],
+    });
+    runVelaCommandMock.mockResolvedValueOnce(catalogue);
+    await expect(generateMedia({ ...args, length: 31 })).rejects.toThrow(
+      `does not support duration 31s; supported: ${lengths.join(', ')}`,
+    );
+    expect(runVelaCommandMock.mock.calls.map(([command]) => command[0])).toEqual(['media', 'media']);
+
+    runVelaCommandMock
+      .mockResolvedValueOnce(catalogue)
+      .mockResolvedValueOnce(JSON.stringify({ task_id: 'mt_seedance25', status: 'queued' }))
+      .mockImplementationOnce(async (command: string[]) => {
+        await writeFile(valueAfter(command, '--output'), VIDEO_BYTES);
+        return JSON.stringify({ task_id: 'mt_seedance25', status: 'succeeded' });
+      });
+    await expect(generateMedia({ ...args, length: 15 })).resolves.toMatchObject({ name: args.output });
+    const submit = runVelaCommandMock.mock.calls[3]![0];
+    expect(submit.slice(0, 2)).toEqual(['video', 'gen']);
+    expect(valueAfter(submit, '--model')).toBe(model);
+    expect(valueAfter(submit, '--duration')).toBe('15');
   });
 
   it('validates video duration dynamically against published capabilities.durations and forwards 15s', async () => {
