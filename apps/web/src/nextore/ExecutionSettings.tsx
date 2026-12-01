@@ -24,6 +24,7 @@ import {
   readStoredNextoreTierForProject,
 } from './tier';
 import { TierToggle } from './TierToggle';
+import { RuntimeCatalogue } from './RuntimeCatalogue';
 import { nextoreSourceReasonText } from './source-reason';
 import styles from './ExecutionSettings.module.css';
 
@@ -346,6 +347,10 @@ export function NextoreExecutionSettings({
           <p id={modelErrorId} className={styles.warning} role="status">{t('nextoreExecution.loadFailed')}</p>
         ) : null}
       </section>
+
+      {/* Administrators need the whole inventory to decide what to grant;
+          members get nothing, because the daemon refuses the read. */}
+      <RuntimeCatalogue />
 
       <p className={styles.note}>{t('nextoreExecution.credentialsNote')}</p>
     </div>

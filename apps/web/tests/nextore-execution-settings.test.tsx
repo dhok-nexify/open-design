@@ -250,6 +250,11 @@ describe('NextoreExecutionSettings', () => {
 
   it('keeps the runtime list in a loading state during the initial probe', () => {
     render(<NextoreExecutionSettings agents={[]} agentsLoading daemonLive />);
-    expect(screen.getByRole('status').textContent).toContain('Scanning...');
+    // The page carries independent async regions (the runtime probe and the
+    // administrator inventory), so the assertion names the one it is about
+    // instead of assuming it is the only live region on screen.
+    expect(screen.getAllByRole('status').some(
+      (region) => (region.textContent ?? '').includes('Scanning'),
+    )).toBe(true);
   });
 });

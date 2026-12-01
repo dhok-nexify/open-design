@@ -25,6 +25,12 @@ export function nextoreSourceReasonText(reason: string | undefined | null): stri
       return 'This source is not offered for the selected agent.';
     case 'source_not_enabled':
       return 'The administrator did not enable this source for the selected agent.';
+    case 'vendor_login_required':
+      return 'This CLI authenticates through its own vendor login, so no platform or external provider can drive it here.';
+    case 'not_granted':
+      return 'Not exposed to members yet. Enable it on the NexTore Designer settings Agent tab.';
+    case 'no_usable_source':
+      return 'Exposed, but no allowed source can serve it yet.';
     default:
       return reason ?? null;
   }
