@@ -25,6 +25,7 @@ import {
 } from './tier';
 import { TierToggle } from './TierToggle';
 import { RuntimeCatalogue } from './RuntimeCatalogue';
+import { loadNextorePreferences, saveNextoreMemberPreference } from './preferences';
 import { nextoreSourceReasonText } from './source-reason';
 import styles from './ExecutionSettings.module.css';
 
@@ -193,6 +194,46 @@ export function NextoreExecutionSettings({
       setTier(first.modelKey);
     }
   }, [persistModel, sources]);
+
+  // The Home-level choice is the member's own, so it is mirrored to the daemon
+  // and follows the person to another device. A project scope stays local: it
+  // is a working decision, not an identity preference.
+  useEffect(() => {
+    if (projectId !== null || !modelKey) return;
+    const parsed = parseNextoreModelSelection(modelKey);
+    if (!parsed) return;
+    void saveNextoreMemberPreference({
+      ...(activeAgentId ? { agentId: activeAgentId } : {}),
+      modelSource: parsed.source,
+      modelKey: parsed.modelKey,
+      ...(parsed.source === 'platform' && isNextoreTier(parsed.modelKey)
+        ? { tier: parsed.modelKey }
+        : {}),
+    });
+  }, [projectId, modelKey, activeAgentId]);
+
+  // Adopt the member default from the daemon when it differs from this
+  // browser's cache. Anything the current runtime cannot honour is then cleared
+  // by the validity check above, which forces an explicit reselect instead of
+  // silently running a stale choice.
+  useEffect(() => {
+    if (projectId !== null) return;
+    let cancelled = false;
+    void (async () => {
+      const bundle = await loadNextorePreferences();
+      if (cancelled) return;
+      const personal = bundle?.personal;
+      if (!personal?.modelSource || !personal.modelKey) return;
+      const incoming = nextoreModelSelectionValue(personal.modelSource, personal.modelKey);
+      if (incoming === readStoredNextoreModelKey()) return;
+      setModelKey(incoming);
+      writeStoredNextoreModelKey(incoming);
+      if (personal.modelSource === 'platform' && isNextoreTier(personal.modelKey)) {
+        setTier(personal.modelKey);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [projectId]);
 
   return (
     <div className={styles.panel} data-testid="nextore-execution">

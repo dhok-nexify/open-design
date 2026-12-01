@@ -2,6 +2,7 @@
 import type { NextoreModelSource } from '@open-design/contracts';
 
 import type { RuntimeAgentDef } from '../../runtimes/types.js';
+import type { DetectedAgent } from '../../runtimes/types.js';
 import type { NextoreAgentPolicy, NextoreAgentProtocol } from './policy.js';
 import {
   nextoreExternalSupport,
@@ -39,14 +40,31 @@ export interface NextoreRuntimeRow {
   capability: Record<NextoreModelSource, NextoreRuntimeSourceSupport>;
   /** Why the runtime is not usable even where a source could be. */
   blockers: string[];
+  /**
+   * `null` until an explicit probe has run. Listing the inventory must not
+   * spawn twenty-seven version checks, so the answer is honestly "unknown"
+   * rather than a guessed "not installed".
+   */
+  installed: boolean | null;
+  version: string | null;
+  /** Pinned package the administrator allows installing, when there is one. */
+  installable: { packageSpec: string } | null;
+}
+
+export interface NextoreRuntimeProbeResult {
+  installed: boolean;
+  version: string | null;
 }
 
 export function nextoreRuntimeRows(
   defs: readonly RuntimeAgentDef[],
   policy: NextoreAgentPolicy,
   envForAgent: (agentId: string) => Record<string, string>,
+  probed?: ReadonlyMap<string, NextoreRuntimeProbeResult>,
 ): NextoreRuntimeRow[] {
   return defs.map((def) => {
+    const probe = probed?.get(def.id);
+    const packageSpec = policy.installables.get(def.id) ?? null;
     const protocol = policy.protocols.get(def.id) ?? null;
     const granted = policy.sources.get(def.id);
     const grantedSources: NextoreModelSource[] = granted ? [...granted] : [];
@@ -86,6 +104,14 @@ export function nextoreRuntimeRows(
       grantedSources,
       capability,
       blockers,
+      installed: probe ? probe.installed : null,
+      version: probe?.version ?? null,
+      installable: packageSpec ? { packageSpec } : null,
     };
   });
+}
+
+/** Reduce a detection result to the two facts the inventory shows. */
+export function nextoreRuntimeProbeFrom(agent: DetectedAgent): NextoreRuntimeProbeResult {
+  return { installed: agent.available === true, version: agent.version ?? null };
 }

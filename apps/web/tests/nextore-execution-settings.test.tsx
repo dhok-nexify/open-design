@@ -257,4 +257,48 @@ describe('NextoreExecutionSettings', () => {
       (region) => (region.textContent ?? '').includes('Scanning'),
     )).toBe(true);
   });
+
+  it('adopts the member default from the daemon and mirrors later changes back', async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = String(init?.method ?? 'GET').toUpperCase();
+      const target = String(url);
+      if (method === 'PUT' && target.includes('/api/nextore/preferences')) {
+        puts.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (target.includes('/api/nextore/preferences')) {
+        return new Response(JSON.stringify({
+          personal: { modelSource: 'platform', modelKey: 'model:42' },
+          workspace: null,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        models: [
+          { modelKey: 'fast', name: 'Fast', source: 'preset', capabilities: [] },
+          { modelKey: 'expert', name: 'Expert', source: 'preset', capabilities: [] },
+          { modelKey: 'model:42', name: 'qwen3:8b', source: 'custom', capabilities: [] },
+        ],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+
+    render(<NextoreExecutionSettings agents={AGENTS} daemonLive />);
+
+    await waitFor(() => expect(
+      (screen.getByTestId('nextore-execution-model') as HTMLSelectElement).value,
+    ).toBe('platform:model:42'));
+
+    // Fast and Expert are the tier control; the dropdown only carries the
+    // concrete catalog models.
+    fireEvent.click(screen.getByTestId('nextore-tier-fast'));
+
+    // Ordering between the adoption write and this one is not the contract;
+    // that the member's own change reaches the daemon is.
+    await waitFor(() => expect(puts.some((body) => (
+      body.scope === 'personal'
+      && (body.preference as Record<string, unknown>).modelSource === 'platform'
+      && (body.preference as Record<string, unknown>).modelKey === 'fast'
+      && (body.preference as Record<string, unknown>).tier === 'fast'
+    ))).toBe(true));
+  });
 });

@@ -67,4 +67,24 @@ describe('nextoreRuntimeRows', () => {
       blockers: [],
     });
   });
+
+  it('separates an unprobed binary from a confirmed missing one', () => {
+    const unprobed = rows().find((row) => row.agentId === 'claude');
+    expect(unprobed?.installed).toBeNull();
+    expect(unprobed?.version).toBeNull();
+
+    const probed = nextoreRuntimeRows(
+      defs,
+      resolveNextoreAgentPolicy({
+        agents: [{ agentId: 'claude', protocol: 'anthropic-messages', supported: true }],
+        installables: [{ agentId: 'claude', packageSpec: '@anthropic-ai/claude-code@2.1.332' }],
+      }),
+      () => ({}),
+      new Map([['claude', { installed: false, version: null }]]),
+    ).find((row) => row.agentId === 'claude');
+    expect(probed).toMatchObject({
+      installed: false,
+      installable: { packageSpec: '@anthropic-ai/claude-code@2.1.332' },
+    });
+  });
 });

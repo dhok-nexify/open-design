@@ -6,6 +6,7 @@ import {
 
 import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
 import { parseEndpointTemplate } from '../models/endpoint-template.js';
+import { parseNextoreInstallables } from './install.js';
 
 /**
  * Agent policy for the NexTore edition.
@@ -80,6 +81,12 @@ export interface NextoreAgentsResponse {
 export interface NextoreAgentPolicySource {
   agents?: readonly NextoreAgentDeclaration[] | null;
   protocolEndpoints?: readonly NextoreProtocolEndpoint[] | null;
+  /**
+   * Pinned packages the administrator allows Designer to install, read from
+   * the module. Anything unpinned is dropped here rather than rejected, so a
+   * loose entry in the settings field cannot become an install target.
+   */
+  installables?: readonly { agentId: string; packageSpec?: string; package?: string }[] | null;
 }
 
 /**
@@ -106,6 +113,8 @@ export interface NextoreAgentPolicy {
   sources: ReadonlyMap<string, ReadonlySet<NextoreModelSource>>;
   /** Usable surface per protocol, already validated and normalized. */
   endpoints: ReadonlyMap<NextoreAgentProtocol, string>;
+  /** agentId -> pinned package spec, for runtimes the administrator allows installing. */
+  installables: ReadonlyMap<string, string>;
   refused: readonly NextoreAgentRefusal[];
 }
 
@@ -193,6 +202,11 @@ export function resolveNextoreAgentPolicy(
   const sources = new Map<string, ReadonlySet<NextoreModelSource>>([
     [DEFAULT_NEXTORE_AGENT_ID, new Set(['platform', 'external'] as const)],
   ]);
+  const installables = new Map<string, string>(
+    parseNextoreInstallables(source.installables).map(
+      (entry) => [entry.agentId, entry.packageSpec] as const,
+    ),
+  );
   const refused: NextoreAgentRefusal[] = [];
 
   for (const entry of source.agents ?? []) {
@@ -224,7 +238,7 @@ export function resolveNextoreAgentPolicy(
     sources.set(agentId, agentSources);
   }
 
-  return { enabled, protocols, sources, endpoints, refused };
+  return { enabled, protocols, sources, endpoints, installables, refused };
 }
 
 const DEFAULT_AGENT_SOURCES: ReadonlySet<NextoreModelSource> = new Set(['platform', 'external']);

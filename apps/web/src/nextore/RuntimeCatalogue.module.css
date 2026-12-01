@@ -10,6 +10,12 @@
   justify-content: space-between;
   gap: 12px;
 }
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
 
 .title {
   margin: 0;
@@ -37,6 +43,20 @@
   font-size: 12px;
   cursor: pointer;
 }
+.secondary {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.secondary:hover:not(:disabled) { background: var(--bg-subtle); }
+.secondary:focus-visible { outline: var(--stroke-thin) solid var(--blue); outline-offset: 2px; }
+.secondary:disabled { opacity: 0.5; cursor: default; }
 
 .refresh:hover:not(:disabled) { background: var(--bg-subtle); }
 .refresh:focus-visible { outline: var(--stroke-thin) solid var(--blue); outline-offset: 2px; }
@@ -98,6 +118,34 @@
   padding: 12px 14px;
   border: 1px dashed var(--border);
   border-radius: var(--radius);
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+/* An install is a host mutation, so it reads as a deliberate action: its own
+   label, the exact pinned package beside it, and no colour-only meaning. */
+.installCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+}
+
+.install {
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 45%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--blue) 8%, var(--bg-panel));
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.install:hover { background: color-mix(in srgb, var(--blue) 14%, var(--bg-panel)); }
+.install:focus-visible { outline: var(--stroke-thin) solid var(--blue); outline-offset: 2px; }
+
+.stateInline {
   color: var(--text-soft);
   font-size: 12px;
 }

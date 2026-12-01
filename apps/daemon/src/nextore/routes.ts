@@ -22,10 +22,22 @@ import { readableModelOptions } from './models/model-options.js';
 import { nextoreExternalAgentEnv } from './models/resolve-run-provider.js';
 import { agentCliEnvForAgent, readAppConfig } from '../app-config.js';
 import { detectAgent } from '../runtimes/detection.js';
+import { detectAgents } from '../runtimes/detection.js';
 import { getAgentDef } from '../runtimes/registry.js';
 import { AGENT_DEFS } from '../runtimes/registry.js';
 import { nextoreRuntimeRows } from './agents/catalogue.js';
+import { nextoreRuntimeProbeFrom } from './agents/catalogue.js';
+import {
+  nextoreInstallJob,
+  startNextoreRuntimeInstall,
+} from './agents/install.js';
 import { nextoreSessionIsAdmin } from './authorization.js';
+import {
+  canManageNextoreWorkspace,
+  readNextorePreferences,
+  writeNextoreMemberPreference,
+  writeNextoreWorkspacePreference,
+} from './preferences.js';
 import { nextoreExternalSupport } from './agents/capabilities.js';
 import {
   DEFAULT_NEXTORE_AGENT_ID,
@@ -429,6 +441,27 @@ export function registerNextoreRoutes(
   });
 
   /**
+   * The runtime inventory is an administrator surface: it names software that
+   * members may not run. The daemon is the authority, so a refusal is the
+   * answer rather than a client-side guess.
+   */
+  const requireRuntimeAdmin = (res: Response): string | null => {
+    const session = (res.locals as {
+      nextoreSession?: { accessToken?: string; rights?: { admin?: unknown } };
+    }).nextoreSession;
+    const accessToken = session?.accessToken?.trim();
+    if (!accessToken) {
+      res.status(401).json({ error: 'SESSION_REQUIRED' });
+      return null;
+    }
+    if (!nextoreSessionIsAdmin(session)) {
+      res.status(403).json({ error: 'ADMIN_REQUIRED' });
+      return null;
+    }
+    return accessToken;
+  };
+
+  /**
    * The administrator's runtime inventory: every upstream CLI with its grant,
    * its brokerable sources, and why it is currently unusable.
    *
@@ -439,24 +472,25 @@ export function registerNextoreRoutes(
    * page already runs.
    */
   app.get('/api/designer/runtimes', async (_req, res) => {
-    const session = (res.locals as {
-      nextoreSession?: { accessToken?: string; rights?: { admin?: unknown } };
-    }).nextoreSession;
-    const accessToken = session?.accessToken?.trim();
-    if (!accessToken) {
-      res.status(401).json({ error: 'SESSION_REQUIRED' });
-      return;
-    }
-    if (!nextoreSessionIsAdmin(session)) {
-      res.status(403).json({ error: 'ADMIN_REQUIRED' });
-      return;
-    }
-
+    const accessToken = requireRuntimeAdmin(res);
+    if (!accessToken) return;
     const appConfig = await readAppConfig(deps.dataDir);
     const policy = await nextoreAgentPolicy(accessToken);
+    // Installed state costs a subprocess per CLI, so it is opt-in: the page
+    // loads instantly and an administrator asks for the inventory when they
+    // actually need to decide about a specific binary.
+    const shouldProbe = _req.query.probe === '1' || _req.query.probe === 'true';
+    let probed: Map<string, { installed: boolean; version: string | null }> | undefined;
+    if (shouldProbe) {
+      const detected = await detectAgents(
+        (appConfig.agentCliEnv ?? {}) as Record<string, Record<string, string>>,
+      ).catch(() => []);
+      probed = new Map(detected.map((agent) => [agent.id, nextoreRuntimeProbeFrom(agent)]));
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       defaultAgentId: DEFAULT_NEXTORE_AGENT_ID,
+      probed: probed !== undefined,
       rows: nextoreRuntimeRows(
         AGENT_DEFS,
         policy,
@@ -464,8 +498,126 @@ export function registerNextoreRoutes(
           agentId,
           agentCliEnvForAgent(appConfig.agentCliEnv, agentId),
         ),
+        probed,
       ),
     });
+  });
+
+  /**
+   * Install a runtime the administrator pinned in the module allowlist.
+   *
+   * The request carries an agent id and nothing else: the package and version
+   * come from policy, so no caller can name software. The install runs in the
+   * background because a package download held open across an HTTP timeout is
+   * a coin flip, and the job is pollable.
+   */
+  app.post('/api/designer/runtimes/:agentId/install', async (req, res) => {
+    const accessToken = requireRuntimeAdmin(res);
+    if (!accessToken) return;
+    const agentId = typeof req.params.agentId === 'string' ? req.params.agentId.trim() : '';
+    const def = agentId ? getAgentDef(agentId) : null;
+    if (!def) {
+      res.status(404).json({ error: 'agent_not_found', agentId });
+      return;
+    }
+    const policy = await nextoreAgentPolicy(accessToken);
+    const packageSpec = policy.installables.get(agentId);
+    if (!packageSpec) {
+      res.status(409).json({
+        error: 'agent_not_installable',
+        message: 'No pinned package is allowed for this runtime. Add it on the NexTore Designer settings Agent tab.',
+      });
+      return;
+    }
+    const job = startNextoreRuntimeInstall({
+      dataDir: deps.dataDir,
+      agentId,
+      packageSpec,
+      binName: def.bin,
+    });
+    res.status(202).json({ job });
+  });
+
+  app.get('/api/designer/runtimes/install/:jobId', (req, res) => {
+    if (!requireRuntimeAdmin(res)) return;
+    const id = typeof req.params.jobId === 'string' ? req.params.jobId.trim() : '';
+    const job = id ? nextoreInstallJob(id) : null;
+    if (!job) {
+      res.status(404).json({ error: 'install_job_not_found' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ job });
+  });
+
+  /**
+   * The caller's execution defaults: their own, and the team default of one
+   * workspace when the caller asked about one.
+   */
+  app.get('/api/nextore/preferences', async (req, res) => {
+    const session = (res.locals as {
+      nextoreSession?: { accessToken?: string; member?: { id?: number } };
+    }).nextoreSession;
+    const accessToken = session?.accessToken?.trim();
+    const memberId = session?.member?.id;
+    if (!accessToken || typeof memberId !== 'number') {
+      res.status(401).json({ error: 'SESSION_REQUIRED' });
+      return;
+    }
+    const workspaceId = Number(req.query.workspaceId);
+    const result = await readNextorePreferences(
+      deps.dataDir,
+      memberId,
+      Number.isInteger(workspaceId) && workspaceId > 0 ? workspaceId : null,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  });
+
+  /**
+   * Save an execution default.
+   *
+   * A member may always write their own. The team default is a different kind
+   * of object: it changes what every member of that workspace starts with, so
+   * NexTore is asked whether this caller manages that workspace before the
+   * write is accepted.
+   */
+  app.put('/api/nextore/preferences', async (req, res) => {
+    const session = (res.locals as {
+      nextoreSession?: { accessToken?: string; member?: { id?: number } };
+    }).nextoreSession;
+    const accessToken = session?.accessToken?.trim();
+    const memberId = session?.member?.id;
+    if (!accessToken || typeof memberId !== 'number') {
+      res.status(401).json({ error: 'SESSION_REQUIRED' });
+      return;
+    }
+
+    const scope = req.body?.scope;
+    const preference = req.body?.preference ?? null;
+    if (scope === 'personal') {
+      await writeNextoreMemberPreference(deps.dataDir, memberId, preference);
+      res.json({ ok: true, scope });
+      return;
+    }
+    if (scope === 'workspace') {
+      const workspaceId = Number(req.body?.workspaceId);
+      if (!Number.isInteger(workspaceId) || workspaceId <= 0) {
+        res.status(400).json({ error: 'workspaceId_required' });
+        return;
+      }
+      if (!await canManageNextoreWorkspace(deps.client, accessToken, workspaceId)) {
+        res.status(403).json({
+          error: 'workspace_manage_required',
+          message: 'Only a manager of this workspace can set its default runtime and model.',
+        });
+        return;
+      }
+      await writeNextoreWorkspacePreference(deps.dataDir, workspaceId, preference);
+      res.json({ ok: true, scope, workspaceId });
+      return;
+    }
+    res.status(400).json({ error: 'scope_invalid' });
   });
 
   /**
