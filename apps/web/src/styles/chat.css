@@ -4087,6 +4087,9 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
    chip uses in this exact slot, so the two editions no longer look like
    different products on the Home composer. */
 .nextore-model-select {
+  /* One height for the runtime, the model and the gear. The Home composer
+     raises it to 36px by re-declaring this property. */
+  --nextore-model-select-block: 28px;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -4097,7 +4100,12 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
-  block-size: 28px;
+  block-size: var(--nextore-model-select-block);
+  /* With `appearance: base-select` the browser draws the label inside its own
+     button, and that button sits at the top of the box — the text rode high
+     while the chevron (a centred background) stayed put. A line box as tall as
+     the control centres the label in every engine. */
+  line-height: var(--nextore-model-select-block);
   min-block-size: 0;
   /* `.control` pins every field to width: 100%, which is what kept the picker
      as wide as its longest option and left a dead gap before the gear.
@@ -4152,7 +4160,7 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  block-size: 28px;
+  block-size: var(--nextore-model-select-block);
   max-inline-size: 118px;
   padding-inline: 2px 4px;
   color: var(--text-muted);
@@ -4181,8 +4189,8 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
 .nextore-model-select__more {
   display: grid;
   place-items: center;
-  inline-size: 28px;
-  block-size: 28px;
+  inline-size: var(--nextore-model-select-block);
+  block-size: var(--nextore-model-select-block);
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
@@ -4209,6 +4217,11 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   .nextore-model-select select,
   .nextore-model-select select::picker(select) {
     appearance: base-select;
+  }
+  /* The UA wraps the label in its own button; centring the box content keeps
+     that button level with the chevron even when the UA ignores line-height. */
+  .nextore-model-select select {
+    align-content: center;
   }
   /* The trigger draws its own chevron in both modes, so the UA icon would be a
      second arrow pointing at the same list. */
