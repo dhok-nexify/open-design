@@ -7,6 +7,12 @@
  * `question-select` / `question-text` child-tag shape already persisted in
  * older conversations. New output must keep using JSON. Example:
  *
+ * A third narrow reader accepts the attribute-list drift a model produces when
+ * it was told to emit JSON but wrote markup instead: a `<questions>` wrapper of
+ * `<question ...>` children whose options ride in an `options` attribute. That
+ * reader is as strict as the other two — any tag outside the question and
+ * description vocabulary still makes the block unrenderable.
+ *
  *   <question-form id="discovery" title="Quick brief">
  *   {
  *     "questions": [
@@ -382,10 +388,17 @@ export function couldCompleteAsQuestionFormBody(tail: string): boolean {
   const body = stripLeadingJsonFence(tail).trim();
   if (body.length === 0) return true;
   if (body.startsWith('{') || body.startsWith('[')) return true;
+  const lower = body.toLowerCase();
+  if (ATTRIBUTED_BODY_PREFIXES.some(
+    (prefix) => lower.startsWith(prefix) || prefix.startsWith(lower),
+  )) return true;
   return couldCompleteAsLegacyQuestionFormBody(body);
 }
 
 const LEGACY_QUESTION_TAGS = ['<question-select', '<question-text'] as const;
+// An attributed form can begin with the wrapper or with its description block,
+// and either can arrive mid-token while the turn is still streaming.
+const ATTRIBUTED_BODY_PREFIXES = ['<question', '<description'] as const;
 
 function couldCompleteAsLegacyQuestionFormBody(body: string): boolean {
   const lower = body.toLowerCase();
@@ -520,8 +533,10 @@ function parseForm(body: string, attrs: Record<string, string>): FormParseResult
     data = JSON.parse(stripped);
   } catch {
     const legacyForm = parseLegacyForm(body, attrs);
-    return legacyForm
-      ? { form: legacyForm }
+    if (legacyForm) return { form: legacyForm };
+    const attributedForm = parseAttributedForm(body, attrs);
+    return attributedForm
+      ? { form: attributedForm }
       : { form: null, reason: 'invalid-json' };
   }
   if (!data || typeof data !== 'object') return { form: null, reason: 'unsupported-payload' };
@@ -624,6 +639,140 @@ function parseLegacyForm(
     title: cleanLegacyText(attrs.title) || 'A few quick questions',
     questions,
   };
+}
+
+/**
+ * Compatibility reader for the attribute-list shape.
+ *
+ * Deliberately as narrow as the legacy reader: every tag must be a question, a
+ * question wrapper, or a description block, and no prose may sit outside a
+ * description. A choice question whose options cannot be read is dropped rather
+ * than rendered as an empty control, so a half-formed form still reports itself
+ * as unrenderable instead of asking the user nothing.
+ */
+function parseAttributedForm(
+  body: string,
+  attrs: Record<string, string>,
+): QuestionForm | null {
+  const tokens = body.match(/<[^>]*>|[^<]+/g);
+  if (!tokens) return null;
+
+  let inDescription = false;
+  let questionCount = 0;
+  for (const token of tokens) {
+    if (!token.startsWith('<')) {
+      if (!inDescription && token.trim().length > 0) return null;
+      continue;
+    }
+    if (!/^<\/?(?:question|questions|description)\b[^>]*>$/i.test(token)) return null;
+    if (/^<description\b/i.test(token)) {
+      if (inDescription) return null;
+      inDescription = true;
+    } else if (/^<\/description\s*>$/i.test(token)) {
+      inDescription = false;
+    } else if (/^<question(?=[\s/>])/i.test(token)) {
+      if (inDescription) return null;
+      questionCount += 1;
+    }
+  }
+  if (questionCount === 0) return null;
+
+  const questions: FormQuestion[] = [];
+  const childRe = /<question(?=[\s/>])([^>]*?)(\/?)>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = childRe.exec(body)) !== null) {
+    const raw = toAttributedRaw(parseAttributedAttrs(match[1] ?? ''));
+    const type = typeof raw.type === 'string' ? raw.type.toLowerCase().trim() : '';
+    const needsOptions = ATTRIBUTED_CHOICE_TYPES.has(type);
+    if (needsOptions && !Array.isArray(raw.options)) continue;
+    const question = mapRawQuestion(raw, questions.length);
+    if (question) questions.push(question);
+  }
+  if (questions.length === 0) return null;
+  return {
+    id: attrs.id?.trim() || 'discovery',
+    title: attrs.title?.trim() || 'A few quick questions',
+    questions,
+  };
+}
+
+const ATTRIBUTED_CHOICE_TYPES = new Set([
+  'radio',
+  'single',
+  'choice',
+  'checkbox',
+  'multi',
+  'multiple',
+  'select',
+  'dropdown',
+]);
+
+/**
+ * Attribute reader that survives an escaped-quote payload.
+ *
+ * `parseAttrs` stops at the first inner quote, which is exactly what a JSON
+ * `options` attribute is made of, so the attributed shape needs its own scan.
+ * A stray comma between attributes is skipped rather than rejected.
+ */
+function parseAttributedAttrs(raw: string): Record<string, string> {
+  const re = /(\w+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"'>]+))/g;
+  const out: Record<string, string> = {};
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(raw)) !== null) {
+    const name = match[1] as string;
+    const value = match[2] ?? match[3] ?? match[4] ?? '';
+    out[name] = unescapeAttributeValue(value);
+  }
+  return out;
+}
+
+function unescapeAttributeValue(value: string): string {
+  return value.replace(
+    /\\u([\da-f]{4})|\\(["'\\/nrtb])/gi,
+    (whole: string, hex: string | undefined, char: string | undefined) => {
+      if (hex) {
+        const code = Number.parseInt(hex, 16);
+        return Number.isNaN(code) ? whole : String.fromCharCode(code);
+      }
+      switch (char) {
+        case 'n': return '\n';
+        case 'r': return '\r';
+        case 't': return '\t';
+        case 'b': return '\b';
+        default: return char ?? whole;
+      }
+    },
+  );
+}
+
+function toAttributedRaw(attrs: Record<string, string>): Record<string, unknown> {
+  const raw: Record<string, unknown> = { ...attrs };
+  const truthy = (value: string | undefined) => /^(true|yes|1|on)$/i.test((value ?? '').trim());
+  if ('required' in attrs) raw.required = truthy(attrs.required);
+  if ('multiple' in attrs) raw.multiple = truthy(attrs.multiple);
+  if ('allowCustom' in attrs) raw.allowCustom = truthy(attrs.allowCustom);
+  if ('options' in attrs) raw.options = parseAttributedOptions(attrs.options);
+  if (attrs.maxSelections) {
+    const capped = Number(attrs.maxSelections);
+    if (Number.isInteger(capped) && capped > 0) raw.maxSelections = capped;
+  }
+  if (!raw.help && attrs.description) raw.help = attrs.description;
+  if (!raw.defaultValue && attrs.default) raw.defaultValue = attrs.default;
+  if (!raw.label && (attrs.prompt || attrs.question)) {
+    raw.label = attrs.prompt ?? attrs.question;
+  }
+  return raw;
+}
+
+function parseAttributedOptions(value: string | undefined): unknown {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function parseLegacyOptions(

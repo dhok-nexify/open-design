@@ -15,6 +15,82 @@ const VALID_BODY = `{
   ]
 }`;
 
+// Verbatim shape a Claude turn produced through the NexTore Messages gateway:
+// it was told to emit JSON and wrote markup instead — unclosed `<question>`
+// children, options as an escaped JSON attribute, a stray comma between two
+// attributes, and a description block ahead of the questions.
+const ATTRIBUTED_BODY = [
+  '<description>先确认几个关键项。</description>',
+  '<questions>',
+  '  <question id="output" type="radio" label="交付形式" required="true" defaultValue="concept"',
+  '    options="[{\\"value\\":\\"concept\\",\\"label\\":\\"只用文字\\"},{\\"value\\":\\"prototype\\",\\"label\\":\\"可演示原型\\"}]">',
+  '  <question id="audience" type="text" label="目标用户是谁？", required="false" defaultValue="个人创作者">',
+  '  <question id="domain" type="select" label="应用主题方向" required="false"',
+  '    options="[{\\"value\\":\\"creator\\",\\"label\\":\\"创作者排期\\",\\"group\\":\\"推荐\\"},{\\"value\\":\\"finance\\",\\"label\\":\\"财务\\"}]">',
+  '</questions>',
+].join('\n');
+
+const ATTRIBUTED_FORM = `<question-form id="app-idea" title="应用创意">\n${ATTRIBUTED_BODY}\n</question-form>`;
+
+describe('attributed child-tag compatibility', () => {
+  it('renders the attribute-list shape a model drifts into', () => {
+    const segments = splitOnQuestionForms(`先确认方向。\n${ATTRIBUTED_FORM}`);
+    const form = segments.find((segment) => segment.kind === 'form');
+    expect(form && form.kind === 'form' ? form.form.id : null).toBe('app-idea');
+    expect(form && form.kind === 'form' ? form.form.title : null).toBe('应用创意');
+    const questions = form && form.kind === 'form' ? form.form.questions : [];
+    expect(questions.map((question) => question.id)).toEqual(['output', 'audience', 'domain']);
+    expect(questions[0]).toMatchObject({
+      type: 'radio',
+      required: true,
+      defaultValue: 'concept',
+      options: [{ label: '只用文字', value: 'concept' }, { label: '可演示原型', value: 'prototype' }],
+    });
+    // The stray comma between attributes must not swallow the next attribute.
+    // `required="false"` is a negative, so it stays off the normalized shape.
+    expect(questions[1]).toMatchObject({ type: 'text', label: '目标用户是谁？' });
+    expect(questions[1]?.required).toBeFalsy();
+    expect(questions[2]?.options?.[0]).toMatchObject({ label: '创作者排期', group: '推荐' });
+  });
+
+  it('keeps arbitrary markup unrenderable', () => {
+    const leaked = '<question-form id="x" title="X">\n<div>hello</div>\n</question-form>';
+    expect(splitOnQuestionForms(leaked)[0]).toMatchObject({ kind: 'text' });
+  });
+
+  it('keeps prose outside a description block unrenderable', () => {
+    const leaked = [
+      '<question-form id="x" title="X">',
+      '<questions>',
+      '  <question id="a" type="text" label="A">',
+      '</questions>',
+      'just some narration',
+      '</question-form>',
+    ].join('\n');
+    expect(splitOnQuestionForms(leaked)[0]).toMatchObject({ kind: 'text' });
+  });
+
+  it('drops a choice question whose options cannot be read', () => {
+    const broken = [
+      '<question-form id="x" title="X">',
+      '<questions>',
+      '  <question id="a" type="radio" label="A" options="not json">',
+      '</questions>',
+      '</question-form>',
+    ].join('\n');
+    expect(splitOnQuestionForms(broken)[0]).toMatchObject({ kind: 'text' });
+  });
+
+  it('treats a partially streamed attributed body as a form still arriving', () => {
+    const streaming = '<question-form id="x" title="X">\n<questions>\n<question id="a" type="radio" label="A"';
+    const stripped = stripTrailingOpenQuestionForm(streaming);
+    expect(stripped.hadOpenForm).toBe(true);
+    // The markup is withheld while it is still arriving; nothing is left to leak.
+    expect(stripped.text).toBe('');
+    expect(hasUnterminatedQuestionForm(streaming)).toBe(true);
+  });
+});
+
 describe('unterminated question-form detection', () => {
   // Production repro (OD Next strategy turn, no clarification needed): the
   // model narrated its decision *into* an open tag instead of emitting a form.
