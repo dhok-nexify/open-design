@@ -14888,6 +14888,7 @@ export function ProjectView({
     <ModelSelect
       value={nextoreModelKey}
       agentId={config.agentId}
+      agentName={agents.find((agent) => agent.id === config.agentId)?.name ?? null}
       onChange={chooseNextoreModel}
       onOpenSettings={() => onOpenSettings('execution')}
     />

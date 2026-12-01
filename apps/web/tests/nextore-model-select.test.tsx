@@ -132,6 +132,67 @@ describe('ModelSelect', () => {
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'external:opus' } });
     expect(onChange).toHaveBeenCalledWith('external:opus');
   });
+
+  it('names the runtime next to the model', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        agentId: 'claude',
+        sources: [
+          {
+            source: 'platform',
+            available: true,
+            models: [{
+              modelKey: 'expert',
+              name: 'Expert',
+              source: 'preset',
+              providerSource: 'platform',
+              capabilities: [],
+              available: true,
+            }],
+          },
+        ],
+        models: [],
+      }),
+    }));
+
+    render(
+      <ModelSelect
+        value="platform:expert"
+        agentId="claude"
+        agentName="Claude Code"
+        onChange={() => undefined}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText('Claude Code')).toBeTruthy());
+    expect(screen.queryByTestId('nextore-model-select-status')).toBeNull();
+  });
+
+  it('flags a selection that cannot run instead of looking selectable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        agentId: 'claude',
+        sources: [
+          { source: 'platform', available: false, reason: 'endpoint_not_configured', models: [] },
+        ],
+        models: [],
+      }),
+    }));
+
+    render(
+      <ModelSelect
+        value="platform:expert"
+        agentId="claude"
+        agentName="Claude Code"
+        onChange={() => undefined}
+      />,
+    );
+
+    const status = await waitFor(() => screen.getByTestId('nextore-model-select-status'));
+    expect(status.textContent).toContain('Anthropic Messages gateway');
+  });
 });
 
 describe('nextore model preference', () => {

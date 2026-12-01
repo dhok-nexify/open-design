@@ -24,32 +24,8 @@ import {
   readStoredNextoreTierForProject,
 } from './tier';
 import { TierToggle } from './TierToggle';
+import { nextoreSourceReasonText } from './source-reason';
 import styles from './ExecutionSettings.module.css';
-
-function sourceReasonText(reason: string | undefined): string | null {
-  switch (reason) {
-    case 'endpoint_not_configured':
-      return 'The Anthropic Messages gateway is not configured for this installation.';
-    case 'external_provider_not_configured':
-      return 'No external provider is configured for this agent.';
-    case 'agent_unavailable':
-      return 'This agent is not installed or not ready.';
-    case 'bridge_unavailable':
-      return 'This agent has no platform bridge yet.';
-    case 'protocol_unsupported':
-      return 'This agent speaks a protocol the platform cannot broker.';
-    case 'agent_model_source_unsupported':
-      return 'This agent has no external provider binding.';
-    case 'catalog_unavailable':
-      return 'The platform catalog is temporarily unavailable; tiers remain available.';
-    case 'not_offered':
-      return 'This source is not offered for the selected agent.';
-    case 'source_not_enabled':
-      return 'The administrator did not enable this source for the selected agent.';
-    default:
-      return reason ?? null;
-  }
-}
 
 export interface NextoreExecutionSettingsProps {
   agents: readonly AgentInfo[];
@@ -68,12 +44,11 @@ export interface NextoreExecutionSettingsProps {
 /**
  * Execution page for the NexTore edition.
  *
- * The upstream page offers three independent axes: where the run executes
- * (local CLI or BYOK API), which provider key signs the call, and which model
- * each agent uses. This edition collapses the provider key onto the signed-in
- * NexTore session, so the page keeps the member-facing tier and model choices
- * plus a runtime choice limited to administrator-approved, ready agents.
- * Nothing here accepts a key, an endpoint or an arbitrary upstream model string.
+ * Runtime comes first because it decides which sources and models exist at all.
+ * The tier stays the everyday choice and a concrete model is only offered when
+ * the platform catalog actually has one to override with, so the page never
+ * asks the member to reconcile two controls over the same decision. Nothing
+ * here accepts a key, an endpoint or an arbitrary upstream model string.
  */
 export function NextoreExecutionSettings({
   agents,
@@ -123,6 +98,8 @@ export function NextoreExecutionSettings({
     setModelKey(next);
     persistModel(next);
     setNeedsReselect(false);
+    // A tier preset and a concrete override are the same decision; picking the
+    // preset moves the tier, picking a model overrides it.
     if (selected.source === 'platform' && isNextoreTier(selected.modelKey)) {
       setTier(selected.modelKey);
     }
@@ -162,8 +139,28 @@ export function NextoreExecutionSettings({
   const sourceModels = visibleModels.filter(
     (model) => (model.providerSource ?? 'platform') === selectedSource,
   );
-  const presets = sourceModels.filter((model) => model.source === 'preset');
   const catalog = sourceModels.filter((model) => model.source !== 'preset');
+  // A source the member can actually run with. The filter only appears when it
+  // adds a decision: two usable sources, or the stored source is dead and
+  // another one exists.
+  const usableSources = sources.filter(
+    (source) => source.available && source.models.length > 0,
+  );
+  const showSourceFilter = usableSources.length > 1
+    || (usableSources.length > 0
+      && !usableSources.some((source) => source.source === selectedSource));
+  const sourceChoices = usableSources.length === 0
+    ? sources
+    : usableSources.some((source) => source.source === selectedSource)
+      ? usableSources
+      : [...usableSources, ...(sourceOption ? [sourceOption] : [])];
+  const sourceReady = sourceOption?.available === true;
+  const showTierToggle = selectedSource === 'platform' && sourceReady;
+  // The dropdown earns its place only when there is something to override
+  // with, or when the current choice has to be shown as unusable.
+  const showModelSelect = catalog.length > 0
+    || selectedSource !== 'platform'
+    || !sourceReady;
   const runtimeLoading = agentsLoading || agentsRefreshing;
 
   // A source or agent change can make the stored model illegal. Clearing the
@@ -201,105 +198,7 @@ export function NextoreExecutionSettings({
       <p className={styles.scope} data-testid="nextore-execution-scope">
         {t(projectId ? 'nextoreExecution.scopeProject' : 'nextoreExecution.scopeDefault')}
       </p>
-      {selectedSource === 'platform' ? (
-        <section className={styles.section}>
-          <div className={styles.head}>
-            <h3 className={styles.title}>{t('nextoreExecution.tierTitle')}</h3>
-            <p className={styles.hint}>
-              {tier === 'fast'
-                ? t('nextoreExecution.tierFastHint')
-                : t('nextoreExecution.tierExpertHint')}
-            </p>
-          </div>
-          <TierToggle value={tier} onChange={chooseTier} />
-        </section>
-      ) : null}
-
-      <section className={styles.section}>
-        <div className={styles.head}>
-          <h3 className={styles.title}>{t('nextoreExecution.modeTitle')}</h3>
-        </div>
-        <Select
-          name="nextoreExecutionSource"
-          className={styles.modelSelect}
-          aria-label={t('nextoreExecution.modeTitle')}
-          value={selectedSource}
-          onChange={(event) => chooseSource(event.target.value)}
-          data-testid="nextore-execution-source"
-        >
-          {sources.map((source) => (
-            <option
-              key={source.source}
-              value={source.source}
-              disabled={!source.available}
-            >
-              {(source.source === 'platform'
-                ? t('nextoreExecution.modePlatform')
-                : 'External provider')
-                + (source.available ? '' : ' — ' + t('nextoreExecution.unavailable'))}
-            </option>
-          ))}
-        </Select>
-        {sourceOption?.reason ? (
-          <p className={styles.warning} role="status">
-            {sourceReasonText(sourceOption.reason)}
-          </p>
-        ) : null}
-        {needsReselect ? (
-          <p className={styles.warning} role="status">
-            The previous model is not available for this agent and source. Select a model.
-          </p>
-        ) : null}
-      </section>
-
-      <section className={styles.section}>
-        <div className={styles.head}>
-          <h3 className={styles.title}>{t('nextoreExecution.modelTitle')}</h3>
-          <p id={modelHintId} className={styles.hint}>{t('nextoreExecution.modelHint')}</p>
-        </div>
-        <Select
-          name="nextoreExecutionModel"
-          className={styles.modelSelect}
-          aria-label={t('nextoreExecution.modelTitle')}
-          aria-describedby={
-            status === 'error'
-              ? modelHintId + ' ' + modelErrorId
-              : modelHintId
-          }
-          value={modelKey}
-          disabled={!sourceOption?.available}
-          onChange={(event) => chooseModel(event.target.value)}
-          data-testid="nextore-execution-model"
-        >
-          {modelKey ? null : <option value="" disabled>Select a model</option>}
-          <optgroup label={t('nextoreExecution.modelPresets')}>
-            {presets.map((model) => (
-              <option
-                key={model.modelKey}
-                value={nextoreModelSelectionValue('platform', model.modelKey)}
-              >
-                {model.name}
-              </option>
-            ))}
-          </optgroup>
-          {catalog.length > 0 ? (
-            <optgroup label={t('nextoreExecution.modelCatalog')}>
-              {catalog.map((model) => (
-                <option
-                  key={model.modelKey}
-                  value={nextoreModelSelectionValue(selectedSource, model.modelKey)}
-                >
-                  {model.name}
-                </option>
-              ))}
-            </optgroup>
-          ) : null}
-        </Select>
-        {status === 'error' ? (
-          <p id={modelErrorId} className={styles.warning} role="status">{t('nextoreExecution.loadFailed')}</p>
-        ) : null}
-      </section>
-
+      {/* Runtime first: it decides which sources and models exist at all. */}
       <section className={styles.section}>
         <div className={styles.head}>
           <div>
@@ -369,6 +268,82 @@ export function NextoreExecutionSettings({
           <p className={styles.warning} role="status">
             {t('nextoreExecution.runtimeUnavailable')}
           </p>
+        ) : null}
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.head}>
+          <h3 className={styles.title}>{t('nextoreExecution.modelTitle')}</h3>
+          <p id={modelHintId} className={styles.hint}>{t('nextoreExecution.modelHint')}</p>
+        </div>
+        {/* The source switch only appears when it is a real decision. */}
+        {showSourceFilter ? (
+          <Select
+            name="nextoreExecutionSource"
+            className={styles.modelSelect}
+            aria-label={t('nextoreExecution.modeTitle')}
+            value={selectedSource}
+            onChange={(event) => chooseSource(event.target.value)}
+            data-testid="nextore-execution-source"
+          >
+            {sourceChoices.map((source) => (
+              <option key={source.source} value={source.source} disabled={!source.available}>
+                {source.source === 'platform'
+                  ? t('nextoreExecution.modePlatform')
+                  : 'External provider'}
+              </option>
+            ))}
+          </Select>
+        ) : null}
+        {showTierToggle ? <TierToggle value={tier} onChange={chooseTier} /> : null}
+        {showModelSelect ? (
+          <Select
+            name="nextoreExecutionModel"
+            className={styles.modelSelect}
+            aria-label={t('nextoreExecution.modelTitle')}
+            aria-describedby={
+              status === 'error'
+                ? modelHintId + ' ' + modelErrorId
+                : modelHintId
+            }
+            value={modelKey}
+            disabled={!sourceReady || sourceModels.length === 0}
+            onChange={(event) => chooseModel(event.target.value)}
+            data-testid="nextore-execution-model"
+          >
+            {modelKey ? null : <option value="" disabled>Select a model</option>}
+            {selectedSource === 'platform' && sourceReady ? (
+              <option value={nextoreModelSelectionValue('platform', tier)}>
+                {'Follow tier · ' + (tier === 'fast' ? 'Fast' : 'Expert')}
+              </option>
+            ) : null}
+            {catalog.length > 0 ? (
+              <optgroup label={t('nextoreExecution.modelCatalog')}>
+                {catalog.map((model) => (
+                  <option
+                    key={model.modelKey}
+                    value={nextoreModelSelectionValue(selectedSource, model.modelKey)}
+                  >
+                    {model.name}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+          </Select>
+        ) : null}
+        {/* One reason line per condition, never a dead control with no exit. */}
+        {sourceOption && !sourceOption.available && sourceOption.reason ? (
+          <p className={styles.warning} role="status">
+            {nextoreSourceReasonText(sourceOption.reason)}
+          </p>
+        ) : null}
+        {needsReselect ? (
+          <p className={styles.warning} role="status">
+            Select a model for this runtime and source.
+          </p>
+        ) : null}
+        {status === 'error' ? (
+          <p id={modelErrorId} className={styles.warning} role="status">{t('nextoreExecution.loadFailed')}</p>
         ) : null}
       </section>
 

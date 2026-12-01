@@ -2326,6 +2326,7 @@ export function EntryShell({
     <ModelSelect
       value={entryNextoreModelKey}
       agentId={config.agentId}
+      agentName={agents.find((agent) => agent.id === config.agentId)?.name ?? null}
       onChange={chooseEntryNextoreModel}
       onOpenSettings={() => onOpenSettings('execution')}
     />

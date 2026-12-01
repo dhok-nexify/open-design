@@ -97,8 +97,31 @@ describe('NextoreExecutionSettings', () => {
 
     // The daemon points every admitted runtime at the platform endpoint, so the
     // model picker stays the single source of truth regardless of runtime.
-    expect((screen.getByTestId('nextore-execution-model') as HTMLSelectElement).disabled).toBe(false);
     await waitFor(() => expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy());
+    expect((screen.getByTestId('nextore-execution-model') as HTMLSelectElement).disabled).toBe(false);
+  });
+
+  it('leaves the tier as the only model control when there is nothing to override', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        models: [
+          { modelKey: 'fast', name: 'Fast', source: 'preset', capabilities: [] },
+          { modelKey: 'expert', name: 'Expert', source: 'preset', capabilities: [] },
+        ],
+      }),
+    }));
+
+    render(
+      <NextoreExecutionSettings
+        agents={AGENTS}
+        daemonLive
+        activeAgentId="byok-opencode"
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('nextore-tier-fast')).toBeTruthy());
+    expect(screen.queryByTestId('nextore-execution-model')).toBeNull();
   });
 
   it('clears the stored model when the selected agent has no usable source', async () => {

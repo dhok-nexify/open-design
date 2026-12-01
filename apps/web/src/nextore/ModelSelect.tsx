@@ -2,26 +2,32 @@
 
 import { useId } from 'react';
 import { Icon } from '../components/Icon';
+import { AgentIcon } from '../components/AgentIcon';
 import { Select, VisuallyHidden } from '@open-design/components';
-import { nextoreModelSelectionValue } from '@open-design/contracts';
+import {
+  nextoreModelSelectionValue,
+  parseNextoreModelSelection,
+} from '@open-design/contracts';
 import { useT } from '../i18n';
 import { useNextoreModelCatalog, withSelectedModel } from './model-catalog';
+import { nextoreSourceReasonText } from './source-reason';
 
 export type { NextoreModelOption } from '@open-design/contracts';
 
 /**
- * Platform-backed model picker for the NexTore edition (P12).
+ * Composer model picker for the NexTore edition (P12).
  *
- * A native select keeps keyboard, touch and screen-reader behavior without a
- * custom listbox. The daemon validates the selected key; this component never
- * edits credentials or endpoints. `onOpenSettings` adds the entry into the
- * Execution page, where the tier, the model and the runtime are explained
- * together instead of being reduced to one dropdown.
+ * The runtime sits in front of the model because it changes the result more
+ * than the model does: a chip that only ever says "Expert" cannot tell the
+ * member which agent is about to run. The native select keeps keyboard, touch
+ * and screen-reader behavior, and a choice that cannot run is flagged in place
+ * instead of looking selectable until the send fails.
  */
 export function ModelSelect({
   value,
   onChange,
   agentId = null,
+  agentName = null,
   disabled = false,
   onOpenSettings,
 }: {
@@ -29,6 +35,8 @@ export function ModelSelect({
   onChange: (modelKey: string) => void;
   /** Agent whose model sources should be offered. */
   agentId?: string | null;
+  /** Display name of that agent; the chip falls back to the id. */
+  agentName?: string | null;
   disabled?: boolean;
   onOpenSettings?: () => void;
 }) {
@@ -45,10 +53,28 @@ export function ModelSelect({
       (model) => (model.providerSource ?? 'platform') === source.source,
     ),
   }));
+  const selected = parseNextoreModelSelection(value);
+  const selectedSource = selected?.source ?? 'platform';
+  const sourceOption = sources.find((source) => source.source === selectedSource);
+  const selectedModel = sourceOption?.models.find(
+    (model) => model.modelKey === selected?.modelKey,
+  );
+  const unavailableReason = !selected
+    ? null
+    : sourceOption && !sourceOption.available
+      ? nextoreSourceReasonText(sourceOption.reason)
+      : selectedModel?.available === false
+        ? t('nextoreExecution.unavailable')
+        : null;
+  const runtimeLabel = agentName || agentId || t('nextoreExecution.runtimeTitle');
   const selectId = useId();
 
   return (
     <span className="nextore-model-select">
+      <span className="nextore-model-select__runtime" title={runtimeLabel}>
+        {agentId ? <AgentIcon id={agentId} size={14} /> : null}
+        <span className="nextore-model-select__runtime-name">{runtimeLabel}</span>
+      </span>
       <VisuallyHidden>
         <label htmlFor={selectId}>{t('nextoreExecution.modelTitle')}</label>
       </VisuallyHidden>
@@ -85,6 +111,17 @@ export function ModelSelect({
           </optgroup>
         ) : null)}
       </Select>
+      {unavailableReason ? (
+        <span
+          className="nextore-model-select__status"
+          role="status"
+          title={unavailableReason}
+          data-testid="nextore-model-select-status"
+        >
+          <Icon name="alert-triangle" size={13} />
+          <VisuallyHidden>{unavailableReason}</VisuallyHidden>
+        </span>
+      ) : null}
       {onOpenSettings ? (
         <button
           type="button"

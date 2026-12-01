@@ -4084,6 +4084,36 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   max-inline-size: 190px;
   border-radius: 999px;
 }
+/* The runtime is the first thing a member needs to see, so it stays visible
+   next to the model instead of hiding behind the settings entry. It truncates
+   rather than wrapping: the composer row must not grow. */
+.nextore-model-select__runtime {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-inline-size: 132px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.nextore-model-select__runtime-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A choice that cannot run is marked in place; the icon carries the color and
+   the hidden text carries the reason, so meaning is never color alone. */
+.nextore-model-select__status {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  color: var(--red);
+}
 /* Entry into the Execution settings page: the dropdown stays a shortcut, the
    page is where tier, model and runtime are explained together. */
 .nextore-model-select__more {

@@ -41,6 +41,9 @@ const ICON_EXT: Record<string, 'svg' | 'png'> = {
 // instead of duplicating identical SVG files under transport-specific ids.
 const ICON_ASSET_ID: Record<string, string> = {
   'deepseek-harness': 'deepseek',
+  // The NexTore edition's platform-backed runtime is the same OpenCode CLI
+  // under a different id, so it carries the same vendor mark.
+  'byok-opencode': 'opencode',
 };
 
 // SVG marks that are single-color silhouettes (no baked brand colors).
