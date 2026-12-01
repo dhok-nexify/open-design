@@ -23,6 +23,9 @@ import { nextoreExternalAgentEnv } from './models/resolve-run-provider.js';
 import { agentCliEnvForAgent, readAppConfig } from '../app-config.js';
 import { detectAgent } from '../runtimes/detection.js';
 import { getAgentDef } from '../runtimes/registry.js';
+import { AGENT_DEFS } from '../runtimes/registry.js';
+import { nextoreRuntimeRows } from './agents/catalogue.js';
+import { nextoreSessionIsAdmin } from './authorization.js';
 import { nextoreExternalSupport } from './agents/capabilities.js';
 import {
   DEFAULT_NEXTORE_AGENT_ID,
@@ -423,6 +426,46 @@ export function registerNextoreRoutes(
     };
     res.setHeader('Cache-Control', 'no-store');
     res.json(response);
+  });
+
+  /**
+   * The administrator's runtime inventory: every upstream CLI with its grant,
+   * its brokerable sources, and why it is currently unusable.
+   *
+   * Members get the filtered `/api/agents`; this is the other question - what
+   * exists and what has been allowed - so it is admin-only, and the client
+   * treats a refusal as "this block does not exist" rather than a permission
+   * prompt. No subprocess is spawned: installed state comes from the probe the
+   * page already runs.
+   */
+  app.get('/api/designer/runtimes', async (_req, res) => {
+    const session = (res.locals as {
+      nextoreSession?: { accessToken?: string; rights?: { admin?: unknown } };
+    }).nextoreSession;
+    const accessToken = session?.accessToken?.trim();
+    if (!accessToken) {
+      res.status(401).json({ error: 'SESSION_REQUIRED' });
+      return;
+    }
+    if (!nextoreSessionIsAdmin(session)) {
+      res.status(403).json({ error: 'ADMIN_REQUIRED' });
+      return;
+    }
+
+    const appConfig = await readAppConfig(deps.dataDir);
+    const policy = await nextoreAgentPolicy(accessToken);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      defaultAgentId: DEFAULT_NEXTORE_AGENT_ID,
+      rows: nextoreRuntimeRows(
+        AGENT_DEFS,
+        policy,
+        (agentId) => nextoreExternalAgentEnv(
+          agentId,
+          agentCliEnvForAgent(appConfig.agentCliEnv, agentId),
+        ),
+      ),
+    });
   });
 
   /**
