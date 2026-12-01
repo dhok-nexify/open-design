@@ -19,17 +19,20 @@ Every file a downstream change touches is either:
 the config. **Budgets only go down.** Raising one is a product decision that needs
 an explicit review, not a convenience for getting a branch merged.
 
-History: the budget moved 488 -> 496 -> 505 -> 522 -> 557 -> 561 -> 572.
-The 496 entry was measured against the pre-commit tree, so it understated
-committed divergence. 505 was the committed count at `05d75ad6be`; six later
-NexTore UI fixes touched 17 additional upstream-owned files, so 522 was the
-count at `5d5c925c88`. Four further NexTore commits touched 35 more files, so
-the 2026-11-19 checkpoint `42f6745cc9` measured 557; the Windows adaptations
-for that merge added 4 files, giving 561. Local NexTore work between the two
-syncs (export and snapshot rendering, layout reservations, polling) touched 11
-more upstream-owned files, so the 2026-11-23 checkpoint `c079f7d790` measured
-572. The two upstream commits merged on 2026-11-23 added no fork divergence;
-the guard fix for the snapshot renderer is fork-owned.
+History: the budget moved 488 -> 496 -> 505 -> 522 -> 557 -> 561 -> 572 ->
+604 -> 609. The 496 entry was measured against the pre-commit tree, so it
+understated committed divergence. 505 was the committed count at `05d75ad6be`;
+six later NexTore UI fixes touched 17 additional upstream-owned files, so 522
+was the count at `5d5c925c88`. Four further NexTore commits touched 35 more
+files, so the 2026-11-19 checkpoint `42f6745cc9` measured 557; the Windows
+adaptations for that merge added 4 files, giving 561. Local work between the
+next two syncs touched 11 files, giving 572 at `c079f7d790`; that merge needed
+no upstream-owned adaptations. Local release sharing, runtime and model
+selection, admin settings, notifications, the nd CLI, and the share page then
+touched 32 more upstream-owned files, so the 2026-12-01 checkpoint
+`35cba5b19d` measured 604. The ten upstream commits merged on 2026-12-01 added
+no fork divergence; the brand-aware prompt tests and the strategy package
+version assertions added 5 files, so 609 is the committed count.
 Payback: upstream the path-separator, stylesheet-segment, `previous.log`,
 POSIX-shell-guard, and HTML-boundary fixes, then drop the entries and lower
 the budget again. Every later commit must re-run `pnpm sync:check`; do not
@@ -79,6 +82,23 @@ The upstream delta was two commits: dynamic Vela video-duration validation and
 removal of the external-link icon from the sign-in reopen link. No manual merge
 resolution was needed. The only integration fix was a pre-existing guard
 failure in the fork-owned snapshot renderer.
+
+### 2026-12-01 snapshot
+
+| Item | Value |
+| --- | --- |
+| Checkpoint tag | `pre-upstream-sync-20261201` (`35cba5b19d`) |
+| Merge commit | `42a9f3cf1e` |
+| Upstream tip merged | `829d4c6386` |
+| Divergence budget | 609 upstream-owned files |
+| Merge conflicts | 3 (content 3) |
+| Modify/delete conflicts | 0 |
+
+The conflicts were `official-system.ts`,
+`packages/contracts/src/prompts/media-contract.ts`, and
+`apps/web/src/media/models.ts`. Each kept the upstream
+logic and re-applied the NexTore brand. The OD Next prompt assets auto-merged,
+including the new paid-resubmission and mock-keychain rules.
 
 ## Commands
 
@@ -225,6 +245,16 @@ Copy this into the sync PR and tick every line:
 | --- | --- | --- | --- |
 | HTML boundary guard | `pnpm guard` failed on `snapshot-renderer.ts` for a text `</head>` replace. | Fork code matched a structural tag by text; an author script string can contain it too. The renderer now uses `findRealTagOffset` with `HTML_TAG_PATTERNS.headClose`, and a regression test pins a `</head>` inside a script. | Use `findRealTagOffset` / `findRealTagEnd` for every structural HTML boundary. |
 | Budget drift between syncs | The document said 561 while the checkpoint measured 572. | Local export, snapshot, layout, and polling work touched 11 upstream-owned files between syncs. | Re-measure at the checkpoint before merging, not only after. |
+
+### Added on 2026-12-01
+
+| Pitfall | Symptom | Root cause and durable fix | Guard |
+| --- | --- | --- | --- |
+| Brand assertion drift | Prompt mirror tests expected "Open Design" while the fork prompt says "NexTore Designer". | The fork brands the product copy, and the matrix test also expected the upstream charter head. The assertions and snapshot now use the fork brand. | Keep exact-copy assertions brand-aware. |
+| Strategy package version lag | The plugin-runtime test expected 3.3.8 and 3.1.9 while the manifest declared 3.3.9 and 3.1.10. | Upstream bumped the package and profile versions in the same merge. | Treat manifest versions as part of the sync inventory. |
+| Guard local scratch | Guard flagged `.specify/*.mjs` and `apps/daemon/bin/nd.mjs`. | `.specify` is ignored local scratch; `nd.mjs` is the intentional NexTore CLI shim. | Keep both in the guard skip and allow lists. |
+| Branded prompt conflicts | Upstream added cloud-catalogue and media guidance next to lines the fork had branded. | The conflict is content, not ownership. Keep upstream logic and replace only the product name. | Resolve prompt conflicts with the brand rule, then run both prompt mirrors. |
+
 
 ## Windows and line endings
 
