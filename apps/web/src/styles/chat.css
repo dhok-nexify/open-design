@@ -4099,16 +4099,24 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   color: var(--text);
   block-size: 28px;
   min-block-size: 0;
+  /* `.control` pins every field to width: 100%, which is what kept the picker
+     as wide as its longest option and left a dead gap before the gear.
+     `field-sizing` sizes the select to the active option instead; browsers
+     without it keep the older intrinsic width, which stays usable because the
+     chevron is restored. */
+  field-sizing: content;
+  inline-size: auto;
   max-inline-size: 150px;
   padding-block: 0;
-  /* 22px of trailing padding keeps the chevron (drawn 10px from the right
-     edge, 12px wide) clear of the label at every model-name length. The old
-     6px let long names run underneath it, which ate the only resting-state
-     sign that this half opens a list. */
-  padding-inline: 8px 22px;
+  /* The chevron is drawn 10px from the right edge and is 12px wide, so it ends
+     22px in; 26px of trailing padding leaves a 4px gap to the longest label. */
+  padding-inline: 8px 26px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: transparent;
+  /* Background-color only: the chevron is a background-image drawn by
+     `.select`, and the old `background` shorthand reset it — the reason the
+     picker showed no arrow at all in the composer. */
+  background-color: transparent;
   text-align: start;
   cursor: pointer;
   transition:
@@ -4116,7 +4124,7 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
     color 120ms var(--ease-out);
 }
 .nextore-model-select select:hover:not(:disabled) {
-  background: var(--bg-subtle);
+  background-color: var(--bg-subtle);
 }
 /* `.control:focus` clears the outline and only recolours a border this select
    does not draw, so keyboard focus used to be invisible here. Ring the pill
@@ -4132,7 +4140,7 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
    it there instead. */
 @media (hover: none) {
   .nextore-model-select select:not(:disabled) {
-    background: var(--bg-subtle);
+    background-color: var(--bg-subtle);
   }
 }
 /* The runtime is the first thing a member needs to see, so it stays visible

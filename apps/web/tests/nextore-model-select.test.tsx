@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { ModelSelect } from '../src/nextore/ModelSelect';
+import { nextoreModelLabel } from '../src/nextore/model-catalog';
 import {
   readStoredNextoreModelKey,
   readStoredNextoreModelKeyForProject,
@@ -271,5 +272,18 @@ describe('nextore model preference', () => {
 
     expect(listener).not.toHaveBeenCalled();
     unsubscribe();
+  });
+});
+
+describe('nextoreModelLabel', () => {
+  it('drops a detail that only repeats the model name', () => {
+    expect(nextoreModelLabel({ name: 'Fast', detail: 'fast' })).toBe('Fast');
+    expect(nextoreModelLabel({ name: 'Fast', detail: ' Fast ' })).toBe('Fast');
+  });
+
+  it('keeps the concrete model a tier resolves to', () => {
+    expect(nextoreModelLabel({ name: 'Fast', detail: 'claude-haiku-4-5' }))
+      .toBe('Fast · claude-haiku-4-5');
+    expect(nextoreModelLabel({ name: 'qwen3:8b' })).toBe('qwen3:8b');
   });
 });

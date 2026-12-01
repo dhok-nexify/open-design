@@ -223,9 +223,15 @@ export function withSelectedModel(
 }
 
 /**
- * Picker label for one entry: its name, plus the model it resolves to when the
- * platform reported one. "Fast" alone cannot tell a member what will run.
+ * Picker label for one entry: its name, plus the concrete model it resolves to
+ * when the platform reported a different one. "Fast" alone cannot tell a member
+ * what will run, but echoing the tier key back ("Fast · fast") adds nothing.
  */
 export function nextoreModelLabel(model: { name: string; detail?: string }): string {
-  return model.detail ? model.name + ' · ' + model.detail : model.name;
+  const name = model.name.trim();
+  const detail = model.detail?.trim() ?? '';
+  // The server reports which concrete model a tier resolves to. When that is
+  // the tier's own key ("Fast" -> "fast"), repeating it is noise, not detail.
+  if (!detail || detail.toLowerCase() === name.toLowerCase()) return name;
+  return name + ' · ' + detail;
 }
