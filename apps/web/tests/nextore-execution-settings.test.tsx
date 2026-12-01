@@ -39,6 +39,18 @@ function stubCatalog(): void {
   }));
 }
 
+// Same catalog, but as a real Response so a test can route several endpoints
+// through one stub without losing the shape the page expects.
+function stubCatalogResponse(): Response {
+  return new Response(JSON.stringify({
+    models: [
+      { modelKey: 'fast', name: 'Fast', source: 'preset', capabilities: [] },
+      { modelKey: 'expert', name: 'Expert', source: 'preset', capabilities: [] },
+      { modelKey: 'model:42', name: 'qwen3:8b', source: 'custom', capabilities: [] },
+    ],
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   stubCatalog();
@@ -300,5 +312,78 @@ describe('NextoreExecutionSettings', () => {
       && (body.preference as Record<string, unknown>).modelKey === 'fast'
       && (body.preference as Record<string, unknown>).tier === 'fast'
     ))).toBe(true));
+  });
+
+  function stubPreferences(bundle: Record<string, unknown>) {
+    const puts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = String(init?.method ?? 'GET').toUpperCase();
+      const target = String(url);
+      if (method === 'PUT' && target.includes('/api/nextore/preferences')) {
+        puts.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (target.includes('/api/nextore/preferences')) {
+        return new Response(JSON.stringify(bundle), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return stubCatalogResponse();
+    }));
+    return puts;
+  }
+
+  it('lets a workspace manager publish the team default', async () => {
+    const puts = stubPreferences({
+      personal: null,
+      workspace: { modelSource: 'platform', modelKey: 'expert' },
+      workspaceId: 41,
+      canManageWorkspace: true,
+      workspaceIsTeam: true,
+    });
+
+    render(
+      <NextoreExecutionSettings
+        agents={AGENTS}
+        daemonLive
+        activeAgentId="byok-opencode"
+        workspaceId={41}
+        workspaceName="Design team"
+      />,
+    );
+
+    const button = await screen.findByTestId('nextore-team-default-save');
+    expect(screen.getByText(/Design team starts new members/)).toBeTruthy();
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(puts.some((body) => (
+      body.scope === 'workspace' && body.workspaceId === 41
+    ))).toBe(true));
+  });
+
+  it('tells a non-manager the team default is read-only', async () => {
+    stubPreferences({
+      personal: null,
+      workspace: { modelSource: 'platform', modelKey: 'expert' },
+      workspaceId: 41,
+      canManageWorkspace: false,
+      workspaceIsTeam: true,
+    });
+
+    render(
+      <NextoreExecutionSettings
+        agents={AGENTS}
+        daemonLive
+        activeAgentId="byok-opencode"
+        workspaceId={41}
+        workspaceName="Design team"
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText('Workspace default')).toBeTruthy());
+    expect(screen.queryByTestId('nextore-team-default-save')).toBeNull();
+    expect(screen.getByText(/Only a manager/)).toBeTruthy();
   });
 });

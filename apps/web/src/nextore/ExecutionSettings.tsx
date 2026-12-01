@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Select } from '@open-design/components';
 import {
   isNextoreTier,
@@ -25,7 +25,12 @@ import {
 } from './tier';
 import { TierToggle } from './TierToggle';
 import { RuntimeCatalogue } from './RuntimeCatalogue';
-import { loadNextorePreferences, saveNextoreMemberPreference } from './preferences';
+import {
+  loadNextorePreferences,
+  saveNextoreMemberPreference,
+  saveNextoreWorkspacePreference,
+  type NextoreRunPreference,
+} from './preferences';
 import { nextoreSourceReasonText } from './source-reason';
 import styles from './ExecutionSettings.module.css';
 
@@ -41,6 +46,13 @@ export interface NextoreExecutionSettingsProps {
   /** Commit a member-selected runtime through the parent Settings draft. */
   onAgentChange?: (agentId: string) => void;
   onRefreshAgents?: () => void;
+  /**
+   * Workspace the Home default would be read for, and its display name. The
+   * caller supplies them: this page stays testable and does not reach into a
+   * global store for an identity it is only showing.
+   */
+  workspaceId?: number | null;
+  workspaceName?: string | null;
 }
 
 /**
@@ -61,6 +73,8 @@ export function NextoreExecutionSettings({
   activeAgentId = null,
   onAgentChange,
   onRefreshAgents,
+  workspaceId = null,
+  workspaceName = null,
 }: NextoreExecutionSettingsProps) {
   const t = useT();
   const { models, sources, status } = useNextoreModelCatalog(activeAgentId);
@@ -75,6 +89,19 @@ export function NextoreExecutionSettings({
   const [tier, setTier] = useState<NextoreTier>(() =>
     projectId ? readStoredNextoreTierForProject(projectId) : readStoredNextoreTier(),
   );
+  // Only a member action pins a personal default. Hydrating from the daemon
+  // must not count, or the first visit would outrank the workspace default for
+  // everyone who has never chosen.
+  const memberTouched = useRef(false);
+  const [workspaceDefault, setWorkspaceDefault] = useState<{
+    exists: boolean;
+    canManage: boolean;
+    isTeam: boolean;
+  }>({ exists: false, canManage: false, isTeam: false });
+  const [teamSave, setTeamSave] = useState<{
+    state: 'idle' | 'saving' | 'saved' | 'failed';
+    message?: string;
+  }>({ state: 'idle' });
 
   // A composer or another settings surface may change the preference while this
   // page is open; follow it so the visible choice is the one the next run uses.
@@ -97,6 +124,7 @@ export function NextoreExecutionSettings({
   const chooseModel = useCallback((next: string) => {
     const selected = parseNextoreModelSelection(next);
     if (!selected) return;
+    memberTouched.current = true;
     setModelKey(next);
     persistModel(next);
     setNeedsReselect(false);
@@ -108,6 +136,7 @@ export function NextoreExecutionSettings({
   }, [persistModel]);
 
   const chooseTier = useCallback((next: NextoreTier) => {
+    memberTouched.current = true;
     setTier(next);
     const value = nextoreModelSelectionValue('platform', next);
     setModelKey(value);
@@ -186,6 +215,7 @@ export function NextoreExecutionSettings({
     if (!source?.available) return;
     const first = source.models.find((model) => model.available !== false);
     if (!first) return;
+    memberTouched.current = true;
     const value = nextoreModelSelectionValue(source.source, first.modelKey);
     setModelKey(value);
     persistModel(value);
@@ -195,45 +225,68 @@ export function NextoreExecutionSettings({
     }
   }, [persistModel, sources]);
 
-  // The Home-level choice is the member's own, so it is mirrored to the daemon
-  // and follows the person to another device. A project scope stays local: it
-  // is a working decision, not an identity preference.
-  useEffect(() => {
-    if (projectId !== null || !modelKey) return;
+  const currentPreference = useCallback((): NextoreRunPreference | null => {
     const parsed = parseNextoreModelSelection(modelKey);
-    if (!parsed) return;
-    void saveNextoreMemberPreference({
+    if (!parsed) return null;
+    return {
       ...(activeAgentId ? { agentId: activeAgentId } : {}),
       modelSource: parsed.source,
       modelKey: parsed.modelKey,
       ...(parsed.source === 'platform' && isNextoreTier(parsed.modelKey)
         ? { tier: parsed.modelKey }
         : {}),
-    });
-  }, [projectId, modelKey, activeAgentId]);
+    };
+  }, [activeAgentId, modelKey]);
 
-  // Adopt the member default from the daemon when it differs from this
-  // browser's cache. Anything the current runtime cannot honour is then cleared
-  // by the validity check above, which forces an explicit reselect instead of
+  // A member choice is mirrored to the daemon so it follows the person to
+  // another device. Only a choice counts: writing on every read would leave the
+  // workspace default with nobody ever inheriting it.
+  useEffect(() => {
+    if (projectId !== null || !memberTouched.current) return;
+    const preference = currentPreference();
+    if (!preference) return;
+    void saveNextoreMemberPreference(preference);
+  }, [projectId, modelKey, currentPreference]);
+
+  // Adopt the member default, or the workspace default when this member has
+  // never chosen. Anything the current runtime cannot honour is then cleared by
+  // the validity check above, which forces an explicit reselect instead of
   // silently running a stale choice.
   useEffect(() => {
     if (projectId !== null) return;
     let cancelled = false;
     void (async () => {
-      const bundle = await loadNextorePreferences();
-      if (cancelled) return;
-      const personal = bundle?.personal;
-      if (!personal?.modelSource || !personal.modelKey) return;
-      const incoming = nextoreModelSelectionValue(personal.modelSource, personal.modelKey);
+      const bundle = await loadNextorePreferences(workspaceId);
+      if (cancelled || !bundle) return;
+      setWorkspaceDefault({
+        exists: Boolean(bundle.workspace?.modelKey),
+        canManage: bundle.canManageWorkspace === true,
+        isTeam: bundle.workspaceIsTeam === true,
+      });
+      const effective = bundle.personal ?? bundle.workspace;
+      if (!effective?.modelSource || !effective.modelKey) return;
+      const incoming = nextoreModelSelectionValue(effective.modelSource, effective.modelKey);
       if (incoming === readStoredNextoreModelKey()) return;
       setModelKey(incoming);
       writeStoredNextoreModelKey(incoming);
-      if (personal.modelSource === 'platform' && isNextoreTier(personal.modelKey)) {
-        setTier(personal.modelKey);
+      if (effective.modelSource === 'platform' && isNextoreTier(effective.modelKey)) {
+        setTier(effective.modelKey);
       }
     })();
     return () => { cancelled = true; };
-  }, [projectId]);
+  }, [projectId, workspaceId]);
+
+  const publishTeamDefault = useCallback(async () => {
+    if (workspaceId === null) return;
+    const preference = currentPreference();
+    if (!preference) return;
+    setTeamSave({ state: 'saving' });
+    const result = await saveNextoreWorkspacePreference(workspaceId, preference);
+    setTeamSave(result.ok
+      ? { state: 'saved' }
+      : { state: 'failed', message: result.message });
+    if (result.ok) setWorkspaceDefault((current) => ({ ...current, exists: true }));
+  }, [currentPreference, workspaceId]);
 
   return (
     <div className={styles.panel} data-testid="nextore-execution">
@@ -388,6 +441,47 @@ export function NextoreExecutionSettings({
           <p id={modelErrorId} className={styles.warning} role="status">{t('nextoreExecution.loadFailed')}</p>
         ) : null}
       </section>
+
+      {/* The team default is a shared object, so it is named as one: whose
+          workspace it is, who may change it, and that a member choice wins over
+          it for that member. */}
+      {projectId === null && workspaceId !== null && workspaceDefault.isTeam ? (
+        <section className={styles.section}>
+          <div className={styles.head}>
+            <h3 className={styles.title}>Workspace default</h3>
+          </div>
+          <p className={styles.hint}>
+            {workspaceDefault.exists
+              ? `${workspaceName ?? 'This workspace'} starts new members on the choice above until they pick their own.`
+              : `No default is set for ${workspaceName ?? 'this workspace'} yet.`}
+          </p>
+          {workspaceDefault.canManage ? (
+            <>
+              <button
+                type="button"
+                className={styles.rescan}
+                onClick={() => void publishTeamDefault()}
+                disabled={teamSave.state === 'saving' || !modelKey}
+                data-testid="nextore-team-default-save"
+              >
+                {teamSave.state === 'saving' ? 'Saving…' : 'Set as this workspace default'}
+              </button>
+              {teamSave.state === 'saved' ? (
+                <p className={styles.hint} role="status">Workspace default saved.</p>
+              ) : null}
+              {teamSave.state === 'failed' ? (
+                <p className={styles.warning} role="status">
+                  {teamSave.message ?? 'The workspace default could not be saved.'}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p className={styles.hint}>
+              Only a manager of this workspace can change its default.
+            </p>
+          )}
+        </section>
+      ) : null}
 
       {/* Administrators need the whole inventory to decide what to grant;
           members get nothing, because the daemon refuses the read. */}

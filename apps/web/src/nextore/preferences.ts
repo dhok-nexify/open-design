@@ -18,6 +18,12 @@ export interface NextoreRunPreference {
 export interface NextorePreferenceBundle {
   personal: NextoreRunPreference | null;
   workspace: NextoreRunPreference | null;
+  /** Workspace the read was about, when one was asked for. */
+  workspaceId?: number | null;
+  /** The caller manages that workspace, so the team default is theirs to set. */
+  canManageWorkspace?: boolean;
+  /** A personal workspace has no team default; the page must not offer one. */
+  workspaceIsTeam?: boolean;
 }
 
 export async function loadNextorePreferences(

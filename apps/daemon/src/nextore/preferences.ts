@@ -132,17 +132,24 @@ function flag(value: Record<string, unknown>, ...names: string[]): boolean {
 }
 
 /**
- * Whether the caller may set the team default for one workspace.
+ * What the caller is allowed to know and do about one workspace's default.
  *
- * The answer comes from NexTore, not from the request: the module reports the
- * caller's own access per workspace, and only `canManage` may change what every
- * member of that workspace gets by default.
+ * Both answers come from NexTore, not from the request and not from a browser
+ * guess. A personal workspace has no team default to speak of, and only a
+ * manager may change what every member of a team workspace starts with, so the
+ * page renders exactly what the platform reports.
  */
-export async function canManageNextoreWorkspace(
+export interface NextoreWorkspaceAccessInfo {
+  canManage: boolean;
+  /** False for the member's own workspace, which has no team default. */
+  team: boolean;
+}
+
+export async function describeNextoreWorkspaceAccess(
   client: NextoreClient,
   accessToken: string,
   workspaceId: number,
-): Promise<boolean> {
+): Promise<NextoreWorkspaceAccessInfo | null> {
   const body = await client.workspaces<{
     workspaces?: unknown;
     items?: unknown;
@@ -151,15 +158,22 @@ export async function canManageNextoreWorkspace(
   const list = [body?.workspaces, body?.items, body?.data].find(Array.isArray) as
     | unknown[]
     | undefined;
-  if (!list) return false;
+  if (!list) return null;
   for (const entry of list) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const workspace = entry as Record<string, unknown>;
     const id = workspace.id ?? workspace.workspaceId ?? workspace.workspace_id;
     if (Number(id) !== workspaceId) continue;
     const access = workspace.access ?? workspace.Access;
-    if (!access || typeof access !== 'object' || Array.isArray(access)) return false;
-    return flag(access as Record<string, unknown>, 'canManage', 'CanManage');
+    const type = String(
+      workspace.workspaceType ?? workspace.workspace_type ?? workspace.type ?? '',
+    ).toLowerCase();
+    return {
+      canManage: access && typeof access === 'object' && !Array.isArray(access)
+        ? flag(access as Record<string, unknown>, 'canManage', 'CanManage')
+        : false,
+      team: type === 'team' || type === 'group',
+    };
   }
-  return false;
+  return null;
 }

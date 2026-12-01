@@ -71,6 +71,7 @@ import { Icon } from './Icon';
 import { LabsSection } from './LabsSection';
 import { NEXTORE_WEB_EDITION, isFeatureEnabled } from '../nextore/features';
 import { NextoreExecutionSettings } from '../nextore/ExecutionSettings';
+import { useNextoreWorkspaceContext } from '../nextore/workspace-context';
 import { LABS_EXPERIMENTS } from './labs-experiments';
 import { defaultAgentModelId, effectiveAgentModelChoice } from './agentModelSelection';
 import {
@@ -1702,6 +1703,9 @@ export function SettingsDialog({
     context: workspaceContext,
     loading: workspaceContextLoading,
   } = useWorkspaceContext();
+  // The NexTore workspace is a different identity from the Cloud workspace
+  // context above: it decides whose team default this page can read and set.
+  const nextoreWorkspace = useNextoreWorkspaceContext();
   // Workspace billing drives both the plan and the money shown beside it. The
   // CLI identity remains account-scoped, but a Team badge must never be paired
   // with that account's personal wallet: the entry chrome and Settings must
@@ -4592,6 +4596,8 @@ export function SettingsDialog({
               daemonLive={daemonLive}
               projectId={nextoreProjectId}
               activeAgentId={typeof cfg.agentId === 'string' ? cfg.agentId : null}
+              workspaceId={nextoreWorkspace?.workspaceId ?? null}
+              workspaceName={nextoreWorkspace?.name ?? null}
               onAgentChange={(agentId) => {
                 setCfg((current) => current.agentId === agentId
                   ? current

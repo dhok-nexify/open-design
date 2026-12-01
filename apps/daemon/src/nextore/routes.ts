@@ -33,7 +33,7 @@ import {
 } from './agents/install.js';
 import { nextoreSessionIsAdmin } from './authorization.js';
 import {
-  canManageNextoreWorkspace,
+  describeNextoreWorkspaceAccess,
   readNextorePreferences,
   writeNextoreMemberPreference,
   writeNextoreWorkspacePreference,
@@ -565,13 +565,20 @@ export function registerNextoreRoutes(
       return;
     }
     const workspaceId = Number(req.query.workspaceId);
-    const result = await readNextorePreferences(
-      deps.dataDir,
-      memberId,
-      Number.isInteger(workspaceId) && workspaceId > 0 ? workspaceId : null,
-    );
+    const askedWorkspace = Number.isInteger(workspaceId) && workspaceId > 0 ? workspaceId : null;
+    const result = await readNextorePreferences(deps.dataDir, memberId, askedWorkspace);
+    // The page needs to know whether a team default even exists here and who
+    // may write it. That is the platform answer, not a browser inference.
+    const access = askedWorkspace === null
+      ? null
+      : await describeNextoreWorkspaceAccess(deps.client, accessToken, askedWorkspace);
     res.setHeader('Cache-Control', 'no-store');
-    res.json(result);
+    res.json({
+      ...result,
+      workspaceId: askedWorkspace,
+      canManageWorkspace: access?.canManage === true,
+      workspaceIsTeam: access?.team === true,
+    });
   });
 
   /**
@@ -606,7 +613,15 @@ export function registerNextoreRoutes(
         res.status(400).json({ error: 'workspaceId_required' });
         return;
       }
-      if (!await canManageNextoreWorkspace(deps.client, accessToken, workspaceId)) {
+      const access = await describeNextoreWorkspaceAccess(deps.client, accessToken, workspaceId);
+      if (!access?.team) {
+        res.status(400).json({
+          error: 'workspace_not_team',
+          message: 'A personal workspace has no team default; save the member default instead.',
+        });
+        return;
+      }
+      if (!access.canManage) {
         res.status(403).json({
           error: 'workspace_manage_required',
           message: 'Only a manager of this workspace can set its default runtime and model.',
