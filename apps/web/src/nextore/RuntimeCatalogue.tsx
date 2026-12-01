@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Icon } from '../components/Icon';
+import { nextoreAgentDisplayName } from '../components/agent-descriptions';
 import { useT } from '../i18n';
 import { nextoreSourceReasonText } from './source-reason';
 import styles from './RuntimeCatalogue.module.css';
@@ -175,92 +176,109 @@ export function RuntimeCatalogue() {
 
   if (state === 'hidden') return null;
 
+  const exposedCount = rows.filter((row) => row.exposed).length;
+  const readyCount = rows.filter(
+    (row) => row.capability.platform.available || row.capability.external.available,
+  ).length;
+
   return (
-    <section className={styles.panel} data-testid="nextore-runtime-catalogue">
-      <div className={styles.head}>
-        <div>
-          <h3 className={styles.title}>Runtime inventory</h3>
-          <p className={styles.hint}>
-            Every CLI this Designer build knows about, with the grant and the source that
-            would serve it. Enabling a runtime happens on the NexTore Designer settings Agent
-            tab; installing is offered only for a package the administrator pinned there.
-          </p>
-        </div>
+    /* Secondary information for the one role that can act on it, folded away
+       so the member's runtime and model choice stays the page's subject. The
+       installed state costs a subprocess per CLI, so it is probed when an
+       administrator opens the block rather than on every page load. */
+    <details
+      className="agent-install-collapse"
+      data-testid="nextore-runtime-catalogue"
+      onToggle={(event) => {
+        if (!event.currentTarget.open || probed || state === 'loading') return;
+        void load(true);
+      }}
+    >
+      <summary className="agent-install-collapse-summary">
+        <span>{t('nextoreExecution.runtimeInventory')}</span>
+        <span className={styles.summaryMeta}>
+          {t('nextoreExecution.runtimeInventoryMeta', {
+            exposed: exposedCount,
+            total: rows.length,
+            ready: readyCount,
+          })}
+        </span>
+      </summary>
+      <div className={styles.body}>
+        <p className={styles.hint}>{t('nextoreExecution.runtimeInventoryHint')}</p>
         <div className={styles.actions}>
           <button
             type="button"
-            className={styles.secondary}
+            className={styles.refresh}
             onClick={() => void load(true)}
             disabled={state === 'loading'}
           >
-            Check installed
-          </button>
-          <button
-            type="button"
-            className={styles.refresh}
-            onClick={() => void load(probed)}
-            disabled={state === 'loading'}
-          >
-            {state === 'loading' ? 'Loading…' : t('settings.rescan')}
+            {state === 'loading'
+              ? t('nextoreExecution.runtimeCheckRunning')
+              : t('nextoreExecution.runtimeCheckInstalled')}
           </button>
         </div>
-      </div>
 
-      {state === 'loading' && rows.length === 0 ? (
-        <p className={styles.state} role="status">Loading the runtime inventory…</p>
-      ) : state === 'error' ? (
-        <p className={styles.state} role="status">{t('nextoreExecution.loadFailed')}</p>
-      ) : (
-        <table className={styles.table} aria-label="Runtime inventory">
-          <thead>
-            <tr>
-              <th scope="col">CLI</th>
-              <th scope="col">Exposed</th>
-              <th scope="col">Platform models</th>
-              <th scope="col">External provider</th>
-              <th scope="col">Installed</th>
-            </tr>
-          </thead>
-          <tbody>
+        {state === 'loading' && rows.length === 0 ? (
+          <p className={styles.state} role="status">{t('common.loading')}</p>
+        ) : state === 'error' ? (
+          <p className={styles.state} role="status">{t('nextoreExecution.loadFailed')}</p>
+        ) : (
+          <ul className={styles.list} role="list">
             {rows.map((row) => (
-              <tr key={row.agentId} data-testid={'nextore-runtime-row-' + row.agentId}>
-                <td>
-                  <div className={styles.runtime}>{row.name}</div>
-                  <div className={styles.runtimeMeta}>
-                    {row.bin}{row.protocol ? ' / ' + row.protocol : ''}
-                  </div>
-                </td>
-                <td>
-                  {row.exposed ? t('nextoreExecution.runtimeInUse') : 'no'}
-                  {!row.exposed && row.blockers.includes('not_granted') ? (
-                    <span className={styles.reason}>{nextoreSourceReasonText('not_granted')}</span>
-                  ) : null}
-                </td>
-                <td><SourceCell support={row.capability.platform} /></td>
-                <td><SourceCell support={row.capability.external} /></td>
-                <td>
+              <li
+                key={row.agentId}
+                className={styles.row}
+                data-testid={'nextore-runtime-row-' + row.agentId}
+              >
+                <span className={styles.identity}>
+                  <span className={styles.runtime}>{nextoreAgentDisplayName({ id: row.agentId, name: row.name })}</span>
+                  <span className={styles.runtimeMeta}>{row.bin}</span>
+                </span>
+                <span className={styles.badges}>
+                  <span
+                    className={styles.badge}
+                    data-tone={row.exposed ? 'on' : 'off'}
+                    title={
+                      row.exposed
+                        ? undefined
+                        : nextoreSourceReasonText('not_granted', t) ?? undefined
+                    }
+                  >
+                    {row.exposed
+                      ? t('nextoreExecution.runtimeExposed')
+                      : t('nextoreExecution.runtimeNotExposed')}
+                  </span>
+                  <SourceBadge support={row.capability.platform} label={t('nextoreExecution.modePlatform')} />
+                  <SourceBadge
+                    support={row.capability.external}
+                    label={t('nextoreExecution.externalProvider')}
+                  />
                   <InstalledCell row={row} job={jobs[row.agentId]} onInstall={() => void install(row)} />
-                </td>
-              </tr>
+                </span>
+              </li>
             ))}
-          </tbody>
-        </table>
-      )}
-    </section>
+          </ul>
+        )}
+      </div>
+    </details>
   );
 }
 
-function SourceCell({ support }: { support: SourceSupport | undefined }) {
+function SourceBadge({ support, label }: { support: SourceSupport | undefined; label: string }) {
+  const t = useT();
   const available = support?.available === true;
-  const reason = support?.reason;
+  const reason = support?.reason
+    ? nextoreSourceReasonText(support.reason, t) ?? undefined
+    : undefined;
   return (
-    <span className={available ? styles.yes : styles.no}>
-      {available ? 'yes' : 'no'}
-      {!available && reason ? (
-        <span className={styles.reason}>
-          <Icon name="alert-triangle" size={11} /> {nextoreSourceReasonText(reason)}
-        </span>
-      ) : null}
+    <span
+      className={styles.badge}
+      data-tone={available ? 'on' : 'off'}
+      title={reason}
+    >
+      {available ? null : <Icon name="minus" size={11} />}
+      {label}
     </span>
   );
 }
@@ -274,37 +292,49 @@ function InstalledCell({
   job: InstallJob | undefined;
   onInstall: () => void;
 }) {
+  const t = useT();
   if (job && job.status === 'running') {
     return <span className={styles.stateInline}>{job.message}</span>;
   }
   if (job && job.status === 'failed') {
     return (
-      <span className={styles.reason}>
-        <Icon name="alert-triangle" size={11} /> {job.message}
+      <span className={styles.badge} data-tone="warn" title={job.message}>
+        <Icon name="alert-triangle" size={11} />
+        {t('nextoreExecution.runtimeInstallFailed')}
       </span>
     );
   }
   if (row.installed === null) {
-    return <span className={styles.no}>unknown — check installed</span>;
+    return (
+      <span className={styles.badge} data-tone="unknown">
+        {t('nextoreExecution.runtimeInstallUnknown')}
+      </span>
+    );
   }
   if (row.installed) {
-    return <span className={styles.yes}>yes{row.version ? ' · ' + row.version : ''}</span>;
+    return (
+      <span className={styles.badge} data-tone="on">
+        {row.version
+          ? t('nextoreExecution.runtimeInstalledVersion', { version: row.version })
+          : t('nextoreExecution.runtimeInstalled')}
+      </span>
+    );
   }
   if (!row.installable) {
     return (
-      <span className={styles.no}>
-        no
-        <span className={styles.reason}>
-          No pinned package is allowed for this runtime. Add one on the NexTore Designer
-          settings Agent tab, or install it on the host.
-        </span>
+      <span
+        className={styles.badge}
+        data-tone="off"
+        title={t('nextoreExecution.runtimeNoPinnedPackage')}
+      >
+        {t('nextoreExecution.runtimeNotInstalled')}
       </span>
     );
   }
   return (
     <span className={styles.installCell}>
       <button type="button" className={styles.install} onClick={onInstall}>
-        Install
+        {t('nextoreExecution.runtimeInstall')}
       </button>
       <span className={styles.runtimeMeta}>{row.installable.packageSpec}</span>
     </span>

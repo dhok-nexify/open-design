@@ -248,4 +248,51 @@ export interface NextoreDict {
   'nextoreExecution.unavailable': string;
   'nextoreExecution.credentialsNote': string;
   'nextoreExecution.loadFailed': string;
+
+  // Copy added by the execution-page rebuild. These stay optional: the three
+  // shipped languages below are translated eagerly and every other overlay
+  // falls back to the English value through `t()`, so adding a string never
+  // blocks a locale the project does not maintain.
+  'nextoreExecution.cardUse'?: string;
+  'nextoreExecution.sourceTitle'?: string;
+  'nextoreExecution.externalProvider'?: string;
+  'nextoreExecution.selectModel'?: string;
+  'nextoreExecution.followTier'?: string;
+  'nextoreExecution.reselect'?: string;
+  'nextoreExecution.workspaceDefaultTitle'?: string;
+  'nextoreExecution.workspaceDefaultBody'?: string;
+  'nextoreExecution.workspaceDefaultNone'?: string;
+  'nextoreExecution.workspaceDefaultSave'?: string;
+  'nextoreExecution.workspaceDefaultSaved'?: string;
+  'nextoreExecution.workspaceDefaultFailed'?: string;
+  'nextoreExecution.workspaceDefaultManagerOnly'?: string;
+  'nextoreExecution.runtimeInventory'?: string;
+  'nextoreExecution.runtimeInventoryMeta'?: string;
+  'nextoreExecution.runtimeInventoryHint'?: string;
+  'nextoreExecution.runtimeCheckInstalled'?: string;
+  'nextoreExecution.runtimeCheckRunning'?: string;
+  'nextoreExecution.runtimeExposed'?: string;
+  'nextoreExecution.runtimeNotExposed'?: string;
+  'nextoreExecution.runtimeInstalled'?: string;
+  'nextoreExecution.runtimeInstalledVersion'?: string;
+  'nextoreExecution.runtimeNotInstalled'?: string;
+  'nextoreExecution.runtimeInstall'?: string;
+  'nextoreExecution.runtimeInstallFailed'?: string;
+  'nextoreExecution.runtimeInstallUnknown'?: string;
+  'nextoreExecution.runtimeNoPinnedPackage'?: string;
+
+  // Source-blocker sentences. Stable daemon codes map to these in
+  // nextore/source-reason.ts; untranslated locales fall back to English.
+  'nextoreSourceReason.endpointNotConfigured'?: string;
+  'nextoreSourceReason.externalProviderNotConfigured'?: string;
+  'nextoreSourceReason.agentUnavailable'?: string;
+  'nextoreSourceReason.bridgeUnavailable'?: string;
+  'nextoreSourceReason.protocolUnsupported'?: string;
+  'nextoreSourceReason.agentModelSourceUnsupported'?: string;
+  'nextoreSourceReason.catalogUnavailable'?: string;
+  'nextoreSourceReason.notOffered'?: string;
+  'nextoreSourceReason.sourceNotEnabled'?: string;
+  'nextoreSourceReason.vendorLoginRequired'?: string;
+  'nextoreSourceReason.notGranted'?: string;
+  'nextoreSourceReason.noUsableSource'?: string;
 }

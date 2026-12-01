@@ -3,6 +3,7 @@
 import { useId } from 'react';
 import { Icon } from '../components/Icon';
 import { AgentIcon } from '../components/AgentIcon';
+import { nextoreAgentDisplayName } from '../components/agent-descriptions';
 import { Select, VisuallyHidden } from '@open-design/components';
 import {
   nextoreModelSelectionValue,
@@ -62,11 +63,13 @@ export function ModelSelect({
   const unavailableReason = !selected
     ? null
     : sourceOption && !sourceOption.available
-      ? nextoreSourceReasonText(sourceOption.reason)
+      ? nextoreSourceReasonText(sourceOption.reason, t)
       : selectedModel?.available === false
         ? t('nextoreExecution.unavailable')
         : null;
-  const runtimeLabel = agentName || agentId || t('nextoreExecution.runtimeTitle');
+  const runtimeLabel = agentId
+    ? nextoreAgentDisplayName({ id: agentId, name: agentName })
+    : t('nextoreExecution.runtimeTitle');
   const selectId = useId();
 
   return (

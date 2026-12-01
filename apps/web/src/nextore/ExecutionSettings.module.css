@@ -18,13 +18,6 @@
   gap: 10px;
 }
 
-.head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .title {
   margin: 0;
   color: var(--text-strong);
@@ -63,61 +56,18 @@
   font-size: 12px;
 }
 
-
-
-/* Execution mode: the segmented switch from the upstream page, reduced to the
-   one mode this edition can honour plus an explicit reason for the other. */
-.modeGroup {
+/* The active card's config strip: source and tier share a row, the model
+   select takes the width it needs underneath. One column on narrow panels so
+   the two controls never squeeze each other. */
+.configRow {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px;
-  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  align-items: end;
 }
 
-.modeOption {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
-  color: var(--text);
-}
-
-.modeOption[data-active='true'] {
-  border-color: color-mix(in srgb, var(--blue) 45%, var(--border));
-  background: color-mix(in srgb, var(--blue) 6%, var(--bg-panel));
-}
-
-.modeName {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.modeMeta {
-  margin: 0;
-  color: var(--text-soft);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.modeOption .badgeInUse {
-  position: absolute;
-  inset-block-start: 10px;
-  inset-inline-end: 12px;
-  margin: 0;
-}
-
-.modelSelect {
-  max-inline-size: 320px;
-}
-
-.runtimeSelect {
-  max-inline-size: 320px;
+.configRow > * {
+  min-inline-size: 0;
 }
 
 .runtimeList {
@@ -171,15 +121,6 @@
 
 .runtimeMeta {
   color: var(--text-soft);
-}
-
-.badgeInUse {
-  margin-inline-start: auto;
-  padding: 1px 8px;
-  border: 1px solid color-mix(in srgb, var(--blue) 40%, var(--border));
-  border-radius: 999px;
-  color: var(--text-strong);
-  font-size: 11px;
 }
 
 .rescan {

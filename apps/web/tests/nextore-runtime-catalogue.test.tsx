@@ -76,8 +76,12 @@ describe('RuntimeCatalogue', () => {
     ).toBeTruthy());
     expect(screen.getByTestId('nextore-runtime-row-byok-opencode').textContent)
       .toContain('opencode-cli');
-    expect(screen.getByTestId('nextore-runtime-row-copilot').textContent)
-      .toContain('vendor login');
+    // Blockers are long sentences, so the row keeps them as the badge's
+    // description instead of stretching every row with an explanation.
+    expect(
+      screen.getByTestId('nextore-runtime-row-copilot')
+        .querySelector('[title*="vendor login"]'),
+    ).toBeTruthy();
   });
 
   it('offers an install only for the pinned package policy allowed', async () => {
@@ -125,7 +129,7 @@ describe('RuntimeCatalogue', () => {
 
     await waitFor(() => expect(screen.getByTestId('nextore-runtime-row-copilot')).toBeTruthy());
     expect(screen.getByTestId('nextore-runtime-row-copilot').textContent)
-      .toContain('unknown');
+      .toContain('Not checked');
   });
 
   it('is absent for a viewer the daemon refuses', async () => {

@@ -4078,10 +4078,15 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
 /* One control, not three: the runtime, the model and the settings entry share a
    single pill so the composer row reads as "how this run executes" instead of a
    strip of unrelated chips pressed against the send button. */
+/* P12: native model picker in the composer footer. */
+/* One control, not three: the runtime, the model and the settings entry share a
+   single pill so the composer row reads as "how this run executes" instead of a
+   strip of unrelated chips pressed against the send button. Hairline dividers
+   carry the three parts, because the labels alone read as one sentence. */
 .nextore-model-select {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   min-inline-size: 0;
   margin-inline-end: 6px;
   padding: 2px;
@@ -4091,27 +4096,34 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
 }
 .nextore-model-select select {
   font-size: 12px;
-  min-height: 26px;
+  font-weight: 600;
+  color: var(--text);
+  block-size: 28px;
+  min-block-size: 0;
   max-inline-size: 150px;
-  padding-inline: 6px;
+  padding-block: 0;
+  padding-inline: 8px 6px;
   border: 0;
   border-radius: 999px;
   background: transparent;
+  text-align: start;
 }
-.nextore-model-select select:hover:not(:disabled) { background: var(--bg-subtle); }
+.nextore-model-select select:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
 /* The runtime is the first thing a member needs to see, so it stays visible
    next to the model instead of hiding behind the settings entry. It truncates
    rather than wrapping: the composer row must not grow. */
 .nextore-model-select__runtime {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  max-inline-size: 132px;
-  padding: 2px 8px;
-  padding-inline-start: 6px;
+  gap: 5px;
+  max-inline-size: 118px;
+  padding: 0 8px;
+  border-inline-end: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 1;
 }
 .nextore-model-select__runtime-name {
   overflow: hidden;
@@ -4130,6 +4142,7 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
 /* Entry into the Execution settings page: the dropdown stays a shortcut, the
    page is where tier, model and runtime are explained together. */
 .nextore-model-select__more {
+  position: relative;
   display: grid;
   place-items: center;
   inline-size: 26px;
@@ -4140,6 +4153,14 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
+}
+.nextore-model-select__more::before {
+  content: '';
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: -3px;
+  inline-size: 1px;
+  background: var(--border);
 }
 .nextore-model-select__more:hover {
   background: var(--bg-subtle);

@@ -187,7 +187,9 @@ describe('NextoreExecutionSettings', () => {
   it('writes the picked model to the Home-level preference', async () => {
     const seen = vi.fn();
     const unsubscribe = subscribeNextoreModelKey(seen);
-    render(<NextoreExecutionSettings agents={AGENTS} daemonLive />);
+    // The model picker lives on the selected runtime's card, so the test names
+    // the runtime whose config it is exercising.
+    render(<NextoreExecutionSettings agents={AGENTS} daemonLive activeAgentId="byok-opencode" />);
 
     await waitFor(() => expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy());
     fireEvent.change(screen.getByTestId('nextore-execution-model'), {
@@ -200,7 +202,14 @@ describe('NextoreExecutionSettings', () => {
   });
 
   it('scopes the preference to the project when one is open', () => {
-    render(<NextoreExecutionSettings agents={AGENTS} daemonLive projectId="project-1" />);
+    render(
+      <NextoreExecutionSettings
+        agents={AGENTS}
+        daemonLive
+        projectId="project-1"
+        activeAgentId="byok-opencode"
+      />,
+    );
 
     fireEvent.click(screen.getByTestId('nextore-tier-fast'));
 
@@ -299,7 +308,7 @@ describe('NextoreExecutionSettings', () => {
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }));
 
-    render(<NextoreExecutionSettings agents={AGENTS} daemonLive />);
+    render(<NextoreExecutionSettings agents={AGENTS} daemonLive activeAgentId="byok-opencode" />);
 
     await waitFor(() => expect(
       (screen.getByTestId('nextore-execution-model') as HTMLSelectElement).value,

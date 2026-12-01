@@ -1,15 +1,18 @@
-.panel {
+.body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  padding-block-start: 10px;
 }
 
-.head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+.summaryMeta {
+  margin-inline-start: auto;
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
 }
+
 .actions {
   display: flex;
   align-items: center;
@@ -17,15 +20,8 @@
   flex: 0 0 auto;
 }
 
-.title {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 13px;
-  font-weight: 600;
-}
-
 .hint {
-  margin: 4px 0 0;
+  margin: 0;
   color: var(--text-soft);
   font-size: 12px;
   line-height: 1.5;
@@ -43,74 +39,102 @@
   font-size: 12px;
   cursor: pointer;
 }
-.secondary {
-  flex: 0 0 auto;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.secondary:hover:not(:disabled) { background: var(--bg-subtle); }
-.secondary:focus-visible { outline: var(--stroke-thin) solid var(--blue); outline-offset: 2px; }
-.secondary:disabled { opacity: 0.5; cursor: default; }
 
 .refresh:hover:not(:disabled) { background: var(--bg-subtle); }
 .refresh:focus-visible { outline: var(--stroke-thin) solid var(--blue); outline-offset: 2px; }
 .refresh:disabled { opacity: 0.5; cursor: default; }
 
-.table {
-  inline-size: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
+/* One CLI per row: identity on the left, state as small badges on the right.
+   Reasons live in the badge's title so a long blocker sentence can never
+   stretch the row or bury the list. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.table th,
-.table td {
-  padding: 7px 8px;
-  border-block-end: 1px solid var(--border);
-  text-align: start;
-  vertical-align: top;
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-panel);
 }
 
-.table th {
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+.identity {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-inline-size: 0;
 }
 
 .runtime {
   color: var(--text-strong);
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .runtimeMeta {
   color: var(--text-soft);
   font-size: 11px;
+  white-space: nowrap;
 }
 
-.yes,
-.no {
+.badges {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
-.yes { color: var(--text-strong); }
-.no { color: var(--text-muted); }
-
-.reason {
-  display: block;
-  margin-block-start: 2px;
-  color: var(--text-soft);
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
   font-size: 11px;
-  line-height: 1.45;
-  max-inline-size: 46ch;
+  white-space: nowrap;
+}
+
+/* Enabled and installed are the positive states; unavailable ones stay quiet
+   so a wall of "no" never reads as an error page. */
+.badge[data-tone='on'] {
+  border-color: var(--green-border);
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.badge[data-tone='off'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-soft);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.badge[data-tone='unknown'] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.badge[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--red) 40%, var(--border));
+  background: color-mix(in srgb, var(--red) 8%, var(--bg-panel));
+  color: var(--red);
 }
 
 .state {
@@ -125,20 +149,20 @@
 /* An install is a host mutation, so it reads as a deliberate action: its own
    label, the exact pinned package beside it, and no colour-only meaning. */
 .installCell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  align-items: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .install {
-  padding: 4px 12px;
+  padding: 3px 10px;
   border: 1px solid color-mix(in srgb, var(--blue) 45%, var(--border));
-  border-radius: var(--radius);
+  border-radius: 999px;
   background: color-mix(in srgb, var(--blue) 8%, var(--bg-panel));
   color: var(--text-strong);
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -147,5 +171,5 @@
 
 .stateInline {
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 11px;
 }

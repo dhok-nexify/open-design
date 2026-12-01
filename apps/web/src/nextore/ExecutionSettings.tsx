@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Select } from '@open-design/components';
 import {
   isNextoreTier,
   nextoreModelSelectionValue,
@@ -12,6 +11,8 @@ import {
 
 import { useT } from '../i18n';
 import { AgentIcon } from '../components/AgentIcon';
+import { Icon } from '../components/Icon';
+import { AGENT_SHORT_DESCRIPTIONS, nextoreAgentDisplayName } from '../components/agent-descriptions';
 import { useNextoreModelCatalog, withSelectedModel } from './model-catalog';
 import {
   readStoredNextoreModelKey,
@@ -82,6 +83,7 @@ export function NextoreExecutionSettings({
   const modelHintId = useId();
   const modelErrorId = useId();
   const runtimeHintId = useId();
+  const runtimeGroupLabelId = useId();
 
   const [modelKey, setModelKey] = useState<string>(() =>
     projectId ? readStoredNextoreModelKeyForProject(projectId) : readStoredNextoreModelKey(),
@@ -296,187 +298,244 @@ export function NextoreExecutionSettings({
         {t(projectId ? 'nextoreExecution.scopeProject' : 'nextoreExecution.scopeDefault')}
       </p>
       {/* Runtime first: it decides which sources and models exist at all. The
-          card grammar is the upstream one, so this page reads as the same
-          product rather than a parallel design that happens to share a shell. */}
+          card grammar is the upstream one and the selected card opens the same
+          model config strip, so this page reads as the same product rather than
+          a parallel design that happens to share a shell. */}
       <section className={styles.section}>
-        <div className="agent-group-head">
-          <h4 className="agent-group-title">
-            {t('settings.agentInstalledGroup', { count: runtimes.length })}
-          </h4>
-          <div className="agent-group-head-actions">
-            {onRefreshAgents ? (
-              <button
-                type="button"
-                className={
-                  'ghost icon-btn settings-rescan-btn agent-group-rescan-btn'
-                  + (agentsRefreshing ? ' loading' : '')
-                }
-                onClick={onRefreshAgents}
-                disabled={!daemonLive || agentsRefreshing}
-              >
-                {agentsRefreshing ? t('settings.rescanRunning') : t('settings.rescan')}
-              </button>
-            ) : null}
-          </div>
-        </div>
-        <p id={runtimeHintId} className={styles.hint}>{t('nextoreExecution.runtimeNote')}</p>
-        {runtimeLoading && runtimes.length === 0 ? (
-          <p className={styles.empty} role="status">{t('settings.rescanRunning')}</p>
-        ) : runtimes.length === 0 ? (
-          <p className={styles.empty}>{t('nextoreExecution.runtimeEmpty')}</p>
-        ) : (
-          <div className="agent-grid agent-grid-installed">
-            {runtimes.map((agent) => {
-              const active = agent.id === activeAgentId;
-              return (
-                <div
-                  key={agent.id}
-                  className={'agent-card agent-card-installed' + (active ? ' active' : '')}
-                  role="group"
-                  aria-label={agent.name || agent.id}
-                  data-testid={'nextore-execution-runtime-' + agent.id}
+        <div className="agent-group">
+          <div className="agent-group-head">
+            <h4 id={runtimeGroupLabelId}>
+              {t('settings.agentInstalledGroup', { count: runtimes.length })}
+            </h4>
+            <div className="agent-group-head-actions">
+              {onRefreshAgents ? (
+                <button
+                  type="button"
+                  className={
+                    'ghost icon-btn settings-rescan-btn agent-group-rescan-btn'
+                    + (agentsRefreshing ? ' loading' : '')
+                  }
+                  onClick={onRefreshAgents}
+                  disabled={!daemonLive || agentsRefreshing}
                 >
-                  <div className="agent-card-main">
-                    <AgentIcon id={agent.id} size={30} />
-                    <div className="agent-card-body">
-                      <div className="agent-card-name">{agent.name || agent.id}</div>
-                      {agent.version ? (
-                        <div className="agent-card-description">{agent.version}</div>
-                      ) : null}
+                  {agentsRefreshing ? t('settings.rescanRunning') : t('settings.rescan')}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <p id={runtimeHintId} className={styles.hint}>{t('nextoreExecution.runtimeNote')}</p>
+          {runtimeLoading && runtimes.length === 0 ? (
+            <p className={styles.empty} role="status">{t('settings.rescanRunning')}</p>
+          ) : runtimes.length === 0 ? (
+            <p className={styles.empty}>{t('nextoreExecution.runtimeEmpty')}</p>
+          ) : (
+            <div
+              className="agent-grid agent-grid-installed"
+              role="group"
+              aria-labelledby={runtimeGroupLabelId}
+              aria-describedby={runtimeHintId}
+            >
+              {runtimes.map((agent) => {
+                const active = agent.id === activeAgentId;
+                const name = nextoreAgentDisplayName(agent);
+                const tagline = AGENT_SHORT_DESCRIPTIONS[agent.id];
+                return (
+                  <div
+                    key={agent.id}
+                    className={'agent-card agent-card-installed' + (active ? ' active' : '')}
+                    role="group"
+                    aria-label={name}
+                    data-testid={'nextore-execution-runtime-' + agent.id}
+                  >
+                    <div className="agent-card-main">
+                      <button
+                        type="button"
+                        className="agent-card-select"
+                        onClick={() => onAgentChange?.(agent.id)}
+                        disabled={!onAgentChange}
+                        aria-pressed={active}
+                        data-testid={'nextore-execution-runtime-select-' + agent.id}
+                      >
+                        <AgentIcon id={agent.id} size={30} />
+                        <div className="agent-card-body">
+                          <div className="agent-card-name">
+                            <span className="agent-card-title">{name}</span>
+                            {tagline ? (
+                              <>
+                                <span className="agent-card-name-divider" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="agent-card-tagline">{tagline}</span>
+                              </>
+                            ) : null}
+                          </div>
+                          {agent.version ? (
+                            <div className="agent-card-meta">{agent.version}</div>
+                          ) : null}
+                        </div>
+                        {/* One control per card: the row itself is the button, so
+                            the affordance is a label, not a nested button. */}
+                        <span
+                          className="agent-card-state"
+                          data-active={active ? 'true' : 'false'}
+                          aria-hidden="true"
+                        >
+                          {active ? t('nextoreExecution.runtimeInUse') : t('nextoreExecution.cardUse')}
+                        </span>
+                      </button>
                     </div>
+                    {active ? (
+                      <div className="agent-card-config">
+                        {showSourceFilter || showTierToggle ? (
+                          <div className={styles.configRow}>
+                            {showSourceFilter ? (
+                              <label className="field">
+                                <span className="field-label">{t('nextoreExecution.sourceTitle')}</span>
+                                <div className="agent-model-select-wrap">
+                                  <select
+                                    value={selectedSource}
+                                    onChange={(event) => chooseSource(event.target.value)}
+                                    data-testid="nextore-execution-source"
+                                  >
+                                    {sourceChoices.map((source) => (
+                                      <option
+                                        key={source.source}
+                                        value={source.source}
+                                        disabled={!source.available}
+                                      >
+                                        {source.source === 'platform'
+                                          ? t('nextoreExecution.modePlatform')
+                                          : t('nextoreExecution.externalProvider')}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <Icon name="chevron-down" size={12} className="agent-model-select-chevron" />
+                                </div>
+                              </label>
+                            ) : null}
+                            {showTierToggle ? (
+                              <div className="field">
+                                <span className="field-label">{t('nextoreExecution.tierTitle')}</span>
+                                <TierToggle value={tier} onChange={chooseTier} />
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        {showModelSelect ? (
+                          <label className="field">
+                            <span className="field-label">
+                              {t('nextoreExecution.modelTitle')}
+                              <span
+                                className={
+                                  'agent-model-source-badge '
+                                  + (selectedSource === 'platform' ? 'live' : 'fallback')
+                                }
+                                aria-hidden="true"
+                              >
+                                {selectedSource === 'platform'
+                                  ? t('nextoreExecution.modePlatform')
+                                  : t('nextoreExecution.externalProvider')}
+                              </span>
+                            </span>
+                            <div className="agent-model-select-wrap">
+                              <select
+                                value={modelKey}
+                                aria-describedby={
+                                  status === 'error'
+                                    ? modelHintId + ' ' + modelErrorId
+                                    : modelHintId
+                                }
+                                disabled={!sourceReady || sourceModels.length === 0}
+                                onChange={(event) => chooseModel(event.target.value)}
+                                data-testid="nextore-execution-model"
+                              >
+                                <option value="" disabled>{t('nextoreExecution.selectModel')}</option>
+                                {selectedSource === 'platform' && sourceReady ? (
+                                  <option value={nextoreModelSelectionValue('platform', tier)}>
+                                    {t('nextoreExecution.followTier', {
+                                      tier: tier === 'fast' ? 'Fast' : 'Expert',
+                                    })}
+                                  </option>
+                                ) : null}
+                                {catalog.length > 0 ? (
+                                  <optgroup label={t('nextoreExecution.modelCatalog')}>
+                                    {catalog.map((model) => (
+                                      <option
+                                        key={model.modelKey}
+                                        value={nextoreModelSelectionValue(selectedSource, model.modelKey)}
+                                      >
+                                        {model.name}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                ) : null}
+                              </select>
+                              <Icon name="chevron-down" size={12} className="agent-model-select-chevron" />
+                            </div>
+                          </label>
+                        ) : null}
+                        <p id={modelHintId} className={styles.hint}>{t('nextoreExecution.modelHint')}</p>
+                        {/* One reason line per condition, never a dead control with no exit. */}
+                        {sourceOption && !sourceOption.available && sourceOption.reason ? (
+                          <p className={styles.warning} role="status">
+                            {nextoreSourceReasonText(sourceOption.reason, t)}
+                          </p>
+                        ) : null}
+                        {needsReselect ? (
+                          <p className={styles.warning} role="status">
+                            {t('nextoreExecution.reselect')}
+                          </p>
+                        ) : null}
+                        {status === 'error' ? (
+                          <p id={modelErrorId} className={styles.warning} role="status">
+                            {t('nextoreExecution.loadFailed')}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
-                  <button
-                    type="button"
-                    className="agent-card-select"
-                    onClick={() => onAgentChange?.(agent.id)}
-                    disabled={!onAgentChange || active}
-                    aria-pressed={active}
-                    data-testid={'nextore-execution-runtime-select-' + agent.id}
-                  >
-                    {active ? t('nextoreExecution.runtimeInUse') : 'Use'}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {/* Declared but not ready runtimes stay reachable, the way upstream
-            keeps them under a collapsed group: an administrator needs to see
-            what is missing, a member should not be offered it. */}
-        {inactiveRuntimes.length > 0 ? (
-          <details className={styles.moreRuntimes}>
-            <summary>
-              {t('settings.agentInstallGroup', { count: inactiveRuntimes.length })}
-            </summary>
-            <ul className={styles.runtimeList} role="list">
-              {inactiveRuntimes.map((agent) => (
-                <li key={agent.id} className={styles.runtimeRow}>
-                  <span className={styles.runtimeName}>{agent.name || agent.id}</span>
-                  <span className={styles.runtimeMeta}>
-                    {agent.diagnostics?.[0]?.message ?? t('nextoreExecution.unavailable')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-        {activeAgentId && !activeRuntimeReady && !runtimeLoading ? (
-          <p className={styles.warning} role="status">
-            {t('nextoreExecution.runtimeUnavailable')}
-          </p>
-        ) : null}
-      </section>
-
-      <section className={styles.section}>
-        <div className={styles.head}>
-          <div>
-            <h3 className={styles.title}>{t('nextoreExecution.modelTitle')}</h3>
-            <p id={modelHintId} className={styles.hint}>{t('nextoreExecution.modelHint')}</p>
-          </div>
-        </div>
-        {/* The source switch only appears when it is a real decision. */}
-        {showSourceFilter ? (
-          <Select
-            name="nextoreExecutionSource"
-            className={styles.modelSelect}
-            aria-label={t('nextoreExecution.modeTitle')}
-            value={selectedSource}
-            onChange={(event) => chooseSource(event.target.value)}
-            data-testid="nextore-execution-source"
-          >
-            {sourceChoices.map((source) => (
-              <option key={source.source} value={source.source} disabled={!source.available}>
-                {source.source === 'platform'
-                  ? t('nextoreExecution.modePlatform')
-                  : 'External provider'}
-              </option>
-            ))}
-          </Select>
-        ) : null}
-        {showTierToggle ? <TierToggle value={tier} onChange={chooseTier} /> : null}
-        {showModelSelect ? (
-          <Select
-            name="nextoreExecutionModel"
-            className={styles.modelSelect}
-            aria-label={t('nextoreExecution.modelTitle')}
-            aria-describedby={
-              status === 'error'
-                ? modelHintId + ' ' + modelErrorId
-                : modelHintId
-            }
-            value={modelKey}
-            disabled={!sourceReady || sourceModels.length === 0}
-            onChange={(event) => chooseModel(event.target.value)}
-            data-testid="nextore-execution-model"
-          >
-            {modelKey ? null : <option value="" disabled>Select a model</option>}
-            {selectedSource === 'platform' && sourceReady ? (
-              <option value={nextoreModelSelectionValue('platform', tier)}>
-                {'Follow tier · ' + (tier === 'fast' ? 'Fast' : 'Expert')}
-              </option>
-            ) : null}
-            {catalog.length > 0 ? (
-              <optgroup label={t('nextoreExecution.modelCatalog')}>
-                {catalog.map((model) => (
-                  <option
-                    key={model.modelKey}
-                    value={nextoreModelSelectionValue(selectedSource, model.modelKey)}
-                  >
-                    {model.name}
-                  </option>
+                );
+              })}
+            </div>
+          )}
+          {/* Declared but not ready runtimes stay reachable, the way upstream
+              keeps them under a collapsed group: an administrator needs to see
+              what is missing, a member should not be offered it. */}
+          {inactiveRuntimes.length > 0 ? (
+            <details className={styles.moreRuntimes}>
+              <summary>
+                {t('settings.agentInstallGroup', { count: inactiveRuntimes.length })}
+              </summary>
+              <ul className={styles.runtimeList} role="list">
+                {inactiveRuntimes.map((agent) => (
+                  <li key={agent.id} className={styles.runtimeRow}>
+                    <span className={styles.runtimeName}>{agent.name || agent.id}</span>
+                    <span className={styles.runtimeMeta}>
+                      {agent.diagnostics?.[0]?.message ?? t('nextoreExecution.unavailable')}
+                    </span>
+                  </li>
                 ))}
-              </optgroup>
-            ) : null}
-          </Select>
-        ) : null}
-        {/* One reason line per condition, never a dead control with no exit. */}
-        {sourceOption && !sourceOption.available && sourceOption.reason ? (
-          <p className={styles.warning} role="status">
-            {nextoreSourceReasonText(sourceOption.reason)}
-          </p>
-        ) : null}
-        {needsReselect ? (
-          <p className={styles.warning} role="status">
-            Select a model for this runtime and source.
-          </p>
-        ) : null}
-        {status === 'error' ? (
-          <p id={modelErrorId} className={styles.warning} role="status">{t('nextoreExecution.loadFailed')}</p>
-        ) : null}
+              </ul>
+            </details>
+          ) : null}
+          {activeAgentId && !activeRuntimeReady && !runtimeLoading ? (
+            <p className={styles.warning} role="status">
+              {t('nextoreExecution.runtimeUnavailable')}
+            </p>
+          ) : null}
+        </div>
       </section>
 
       {/* The team default is a shared object, so it is named as one: whose
           workspace it is, who may change it, and that a member choice wins over
           it for that member. */}
       {projectId === null && workspaceId !== null && workspaceDefault.isTeam ? (
-        <section className={styles.section}>
-          <div className={styles.head}>
-            <h3 className={styles.title}>Workspace default</h3>
-          </div>
+        <section className="settings-section-card">
+          <h3 className={styles.title}>{t('nextoreExecution.workspaceDefaultTitle')}</h3>
           <p className={styles.hint}>
             {workspaceDefault.exists
-              ? `${workspaceName ?? 'This workspace'} starts new members on the choice above until they pick their own.`
-              : `No default is set for ${workspaceName ?? 'this workspace'} yet.`}
+              ? t('nextoreExecution.workspaceDefaultBody', { name: workspaceName ?? '' })
+              : t('nextoreExecution.workspaceDefaultNone', { name: workspaceName ?? '' })}
           </p>
           {workspaceDefault.canManage ? (
             <>
@@ -487,21 +546,23 @@ export function NextoreExecutionSettings({
                 disabled={teamSave.state === 'saving' || !modelKey}
                 data-testid="nextore-team-default-save"
               >
-                {teamSave.state === 'saving' ? 'Saving…' : 'Set as this workspace default'}
+                {teamSave.state === 'saving'
+                  ? t('settings.rescanRunning')
+                  : t('nextoreExecution.workspaceDefaultSave')}
               </button>
               {teamSave.state === 'saved' ? (
-                <p className={styles.hint} role="status">Workspace default saved.</p>
+                <p className={styles.hint} role="status">
+                  {t('nextoreExecution.workspaceDefaultSaved')}
+                </p>
               ) : null}
               {teamSave.state === 'failed' ? (
                 <p className={styles.warning} role="status">
-                  {teamSave.message ?? 'The workspace default could not be saved.'}
+                  {teamSave.message ?? t('nextoreExecution.workspaceDefaultFailed')}
                 </p>
               ) : null}
             </>
           ) : (
-            <p className={styles.hint}>
-              Only a manager of this workspace can change its default.
-            </p>
+            <p className={styles.hint}>{t('nextoreExecution.workspaceDefaultManagerOnly')}</p>
           )}
         </section>
       ) : null}
