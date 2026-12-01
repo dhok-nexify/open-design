@@ -4201,6 +4201,78 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   outline: var(--stroke-thin) solid var(--blue);
   outline-offset: 2px;
 }
+/* Model picker panel. Chrome, Edge and Safari render the option list through
+   the customizable-select API, so rows can carry this page's spacing and
+   states instead of the OS menu's cramped defaults; Firefox keeps the standard
+   dropdown as the documented fallback. */
+@supports (appearance: base-select) {
+  .nextore-model-select select,
+  .nextore-model-select select::picker(select) {
+    appearance: base-select;
+  }
+  /* The trigger draws its own chevron in both modes, so the UA icon would be a
+     second arrow pointing at the same list. */
+  .nextore-model-select select::picker-icon {
+    display: none;
+  }
+  .nextore-model-select select::picker(select) {
+    margin-block-start: 4px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-panel);
+    box-shadow: var(--shadow-md);
+    /* The picker inherits the trigger's width, and the trigger is only as wide
+       as the current model name; size the panel to the list it holds. */
+    inline-size: max-content;
+    min-inline-size: 200px;
+    max-inline-size: 300px;
+    max-block-size: min(320px, calc(100dvh - 96px));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  /* A row is never shorter than the 28px trigger, and matches the 36px one on
+     Home, so the list reads as an extension of the control rather than an OS
+     menu that happens to be nearby. */
+  .nextore-model-select select option {
+    min-block-size: 36px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.35;
+    cursor: pointer;
+  }
+  .nextore-model-select select option:hover,
+  .nextore-model-select select option:focus-visible {
+    background: var(--bg-subtle);
+  }
+  .nextore-model-select select option:checked {
+    background: var(--bg-subtle);
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+  .nextore-model-select select option:disabled {
+    color: var(--text-faint);
+    cursor: default;
+  }
+  .nextore-model-select select option::checkmark {
+    color: var(--text);
+  }
+  .nextore-model-select select optgroup {
+    color: var(--text-soft);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  /* Coarse pointers get the 44px target the touch guidance asks for. */
+  @media (pointer: coarse) {
+    .nextore-model-select select option {
+      min-block-size: 44px;
+      padding: 11px 12px;
+    }
+  }
+}
 
 /* NexTore edition: jump to the site's permission editor from the project header. */
 /* NexTore quarantined project (NXD-D08): the row stays usable, but the
