@@ -68,7 +68,10 @@ describe('NextoreExecutionSettings', () => {
 
     expect(screen.queryByTestId('nextore-execution-mode-platform')).toBeNull();
     expect(screen.queryByTestId('nextore-execution-mode-local')).toBeNull();
-    expect(screen.getByText('Runtime')).toBeTruthy();
+    // Runtimes are cards, the same grammar the upstream page uses, so there is
+    // no parallel "mode" switch and no bare dropdown standing in for one.
+    expect(screen.getByTestId('nextore-execution-runtime-byok-opencode').className)
+      .toContain('agent-card');
   });
 
   it('names the preference scope so Home and project defaults cannot be confused', () => {
@@ -92,7 +95,11 @@ describe('NextoreExecutionSettings', () => {
       />,
     );
 
-    expect((screen.getByTestId('nextore-execution-runtime') as HTMLSelectElement).value).toBe('codex');
+    const activeCard = screen.getByTestId('nextore-execution-runtime-codex');
+    expect(activeCard.className).toContain('active');
+    expect((
+      screen.getByTestId('nextore-execution-runtime-select-codex') as HTMLButtonElement
+    ).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps the platform model available while an approved runtime is active', async () => {
@@ -222,8 +229,7 @@ describe('NextoreExecutionSettings', () => {
       />,
     );
 
-    const select = screen.getByTestId('nextore-execution-runtime');
-    fireEvent.change(select, { target: { value: 'codex' } });
+    fireEvent.click(screen.getByTestId('nextore-execution-runtime-select-codex'));
     expect(onAgentChange).toHaveBeenCalledWith('codex');
   });
 
@@ -255,8 +261,7 @@ describe('NextoreExecutionSettings', () => {
 
     // The daemon brokers the platform credential for approved runtimes, so a
     // CLI's own login status is not a selection blocker in this edition.
-    const select = screen.getByTestId('nextore-execution-runtime');
-    fireEvent.change(select, { target: { value: 'codex' } });
+    fireEvent.click(screen.getByTestId('nextore-execution-runtime-select-codex'));
     expect(onAgentChange).toHaveBeenCalledWith('codex');
   });
 

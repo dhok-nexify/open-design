@@ -4002,6 +4002,9 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   gap: 2px;
   margin: 0;
   min-inline-size: 0;
+  /* The section is a column flex container, which would stretch this to the
+     full panel width and turn a two-choice switch into a banner. */
+  align-self: flex-start;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -4072,18 +4075,30 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
 }
 
 /* P12: native model picker in the composer footer. */
+/* One control, not three: the runtime, the model and the settings entry share a
+   single pill so the composer row reads as "how this run executes" instead of a
+   strip of unrelated chips pressed against the send button. */
 .nextore-model-select {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-inline-size: 96px;
+  gap: 2px;
+  min-inline-size: 0;
+  margin-inline-end: 6px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
 }
 .nextore-model-select select {
   font-size: 12px;
-  min-height: 28px;
-  max-inline-size: 190px;
+  min-height: 26px;
+  max-inline-size: 150px;
+  padding-inline: 6px;
+  border: 0;
   border-radius: 999px;
+  background: transparent;
 }
+.nextore-model-select select:hover:not(:disabled) { background: var(--bg-subtle); }
 /* The runtime is the first thing a member needs to see, so it stays visible
    next to the model instead of hiding behind the settings entry. It truncates
    rather than wrapping: the composer row must not grow. */
@@ -4093,9 +4108,7 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   gap: 4px;
   max-inline-size: 132px;
   padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-subtle);
+  padding-inline-start: 6px;
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.6;
@@ -4122,7 +4135,7 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   inline-size: 26px;
   block-size: 26px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--text-soft);

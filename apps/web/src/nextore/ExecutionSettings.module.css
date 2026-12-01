@@ -129,6 +129,30 @@
   list-style: none;
 }
 
+/* Declared-but-not-ready runtimes are secondary information, so they sit in a
+   disclosure instead of competing with the cards above. */
+.moreRuntimes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.moreRuntimes summary {
+  color: var(--text-strong);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.moreRuntimes summary:focus-visible {
+  outline: var(--stroke-thin) solid var(--blue);
+  outline-offset: 2px;
+}
+
 .runtimeRow {
   display: flex;
   align-items: center;

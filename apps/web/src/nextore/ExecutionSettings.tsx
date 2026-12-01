@@ -11,6 +11,7 @@ import {
 } from '@open-design/contracts';
 
 import { useT } from '../i18n';
+import { AgentIcon } from '../components/AgentIcon';
 import { useNextoreModelCatalog, withSelectedModel } from './model-catalog';
 import {
   readStoredNextoreModelKey,
@@ -153,12 +154,13 @@ export function NextoreExecutionSettings({
     () => agents.filter((agent) => agent.available && agent.id !== 'amr'),
     [agents],
   );
+  const inactiveRuntimes = useMemo(
+    () => agents.filter((agent) => !agent.available && agent.id !== 'amr'),
+    [agents],
+  );
   const activeRuntimeReady = activeAgentId
     ? runtimes.some((agent) => agent.id === activeAgentId)
     : false;
-  const canSelectRuntime = Boolean(onAgentChange)
-    && runtimes.length > 0
-    && (runtimes.length > 1 || (Boolean(activeAgentId) && !activeRuntimeReady));
   const visibleModels = withSelectedModel(
     models,
     modelKey,
@@ -293,72 +295,91 @@ export function NextoreExecutionSettings({
       <p className={styles.scope} data-testid="nextore-execution-scope">
         {t(projectId ? 'nextoreExecution.scopeProject' : 'nextoreExecution.scopeDefault')}
       </p>
-      {/* Runtime first: it decides which sources and models exist at all. */}
+      {/* Runtime first: it decides which sources and models exist at all. The
+          card grammar is the upstream one, so this page reads as the same
+          product rather than a parallel design that happens to share a shell. */}
       <section className={styles.section}>
-        <div className={styles.head}>
-          <div>
-            <h3 className={styles.title}>{t('nextoreExecution.runtimeTitle')}</h3>
-            <p id={runtimeHintId} className={styles.hint}>{t('nextoreExecution.runtimeNote')}</p>
+        <div className="agent-group-head">
+          <h4 className="agent-group-title">
+            {t('settings.agentInstalledGroup', { count: runtimes.length })}
+          </h4>
+          <div className="agent-group-head-actions">
+            {onRefreshAgents ? (
+              <button
+                type="button"
+                className={
+                  'ghost icon-btn settings-rescan-btn agent-group-rescan-btn'
+                  + (agentsRefreshing ? ' loading' : '')
+                }
+                onClick={onRefreshAgents}
+                disabled={!daemonLive || agentsRefreshing}
+              >
+                {agentsRefreshing ? t('settings.rescanRunning') : t('settings.rescan')}
+              </button>
+            ) : null}
           </div>
-          {onRefreshAgents ? (
-            <button
-              type="button"
-              className={styles.rescan}
-              onClick={onRefreshAgents}
-              disabled={!daemonLive || agentsRefreshing}
-            >
-              {agentsRefreshing ? t('settings.rescanRunning') : t('settings.rescan')}
-            </button>
-          ) : null}
         </div>
+        <p id={runtimeHintId} className={styles.hint}>{t('nextoreExecution.runtimeNote')}</p>
         {runtimeLoading && runtimes.length === 0 ? (
           <p className={styles.empty} role="status">{t('settings.rescanRunning')}</p>
         ) : runtimes.length === 0 ? (
           <p className={styles.empty}>{t('nextoreExecution.runtimeEmpty')}</p>
-        ) : canSelectRuntime ? (
-          <Select
-            name="nextoreRuntime"
-            className={styles.runtimeSelect}
-            aria-label={t('nextoreExecution.runtimeTitle')}
-            aria-describedby={runtimeHintId}
-            value={activeAgentId ?? ''}
-            onChange={(event) => onAgentChange?.(event.target.value)}
-            data-testid="nextore-execution-runtime"
-          >
-            {activeAgentId ? null : <option value="" disabled>{t('nextoreExecution.runtimeTitle')}</option>}
-            {activeAgentId && !activeRuntimeReady ? (
-              <option value={activeAgentId} disabled>
-                {activeAgentId + ' — ' + t('nextoreExecution.unavailable')}
-              </option>
-            ) : null}
-            {runtimes.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name || agent.id}
-              </option>
-            ))}
-          </Select>
         ) : (
-          <ul className={styles.runtimeList} role="list">
+          <div className="agent-grid agent-grid-installed">
             {runtimes.map((agent) => {
-              const inUse = activeAgentId ? agent.id === activeAgentId : false;
+              const active = agent.id === activeAgentId;
               return (
-                <li
+                <div
                   key={agent.id}
-                  className={styles.runtimeRow}
+                  className={'agent-card agent-card-installed' + (active ? ' active' : '')}
+                  role="group"
+                  aria-label={agent.name || agent.id}
                   data-testid={'nextore-execution-runtime-' + agent.id}
                 >
-                  <span className={styles.runtimeName}>{agent.name || agent.id}</span>
-                  {agent.version ? (
-                    <span className={styles.runtimeMeta}>{agent.version}</span>
-                  ) : null}
-                  {inUse ? (
-                    <span className={styles.badgeInUse}>{t('nextoreExecution.runtimeInUse')}</span>
-                  ) : null}
-                </li>
+                  <div className="agent-card-main">
+                    <AgentIcon id={agent.id} size={30} />
+                    <div className="agent-card-body">
+                      <div className="agent-card-name">{agent.name || agent.id}</div>
+                      {agent.version ? (
+                        <div className="agent-card-description">{agent.version}</div>
+                      ) : null}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="agent-card-select"
+                    onClick={() => onAgentChange?.(agent.id)}
+                    disabled={!onAgentChange || active}
+                    aria-pressed={active}
+                    data-testid={'nextore-execution-runtime-select-' + agent.id}
+                  >
+                    {active ? t('nextoreExecution.runtimeInUse') : 'Use'}
+                  </button>
+                </div>
               );
             })}
-          </ul>
+          </div>
         )}
+        {/* Declared but not ready runtimes stay reachable, the way upstream
+            keeps them under a collapsed group: an administrator needs to see
+            what is missing, a member should not be offered it. */}
+        {inactiveRuntimes.length > 0 ? (
+          <details className={styles.moreRuntimes}>
+            <summary>
+              {t('settings.agentInstallGroup', { count: inactiveRuntimes.length })}
+            </summary>
+            <ul className={styles.runtimeList} role="list">
+              {inactiveRuntimes.map((agent) => (
+                <li key={agent.id} className={styles.runtimeRow}>
+                  <span className={styles.runtimeName}>{agent.name || agent.id}</span>
+                  <span className={styles.runtimeMeta}>
+                    {agent.diagnostics?.[0]?.message ?? t('nextoreExecution.unavailable')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {activeAgentId && !activeRuntimeReady && !runtimeLoading ? (
           <p className={styles.warning} role="status">
             {t('nextoreExecution.runtimeUnavailable')}
@@ -368,8 +389,10 @@ export function NextoreExecutionSettings({
 
       <section className={styles.section}>
         <div className={styles.head}>
-          <h3 className={styles.title}>{t('nextoreExecution.modelTitle')}</h3>
-          <p id={modelHintId} className={styles.hint}>{t('nextoreExecution.modelHint')}</p>
+          <div>
+            <h3 className={styles.title}>{t('nextoreExecution.modelTitle')}</h3>
+            <p id={modelHintId} className={styles.hint}>{t('nextoreExecution.modelHint')}</p>
+          </div>
         </div>
         {/* The source switch only appears when it is a real decision. */}
         {showSourceFilter ? (
