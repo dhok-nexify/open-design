@@ -67,6 +67,27 @@ describe('ModelSelect', () => {
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
+  it('describes the picker with the runtime it will run on', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ models: [] }),
+    }));
+
+    render(
+      <ModelSelect
+        value="platform:expert"
+        onChange={() => undefined}
+        agentId="claude"
+        agentName="Claude Code"
+      />,
+    );
+
+    const select = screen.getByLabelText('Model');
+    const describedBy = select.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy as string)?.textContent).toBe('Claude Code');
+  });
+
   it('keeps tier presets when the catalog is partial or malformed', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,

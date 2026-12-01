@@ -20,9 +20,12 @@ export type { NextoreModelOption } from '@open-design/contracts';
  *
  * The runtime sits in front of the model because it changes the result more
  * than the model does: a chip that only ever says "Expert" cannot tell the
- * member which agent is about to run. The native select keeps keyboard, touch
- * and screen-reader behavior, and a choice that cannot run is flagged in place
- * instead of looking selectable until the send fails.
+ * member which agent is about to run. It is context, not a control — the
+ * runtime is chosen in Execution settings — so it renders as plain text while
+ * only the model picker and the settings entry carry control affordances.
+ * The native select keeps keyboard, touch and screen-reader behavior, and a
+ * choice that cannot run is flagged in place instead of looking selectable
+ * until the send fails.
  */
 export function ModelSelect({
   value,
@@ -71,10 +74,15 @@ export function ModelSelect({
     ? nextoreAgentDisplayName({ id: agentId, name: agentName })
     : t('nextoreExecution.runtimeTitle');
   const selectId = useId();
+  const runtimeId = useId();
 
   return (
     <span className="nextore-model-select">
-      <span className="nextore-model-select__runtime" title={runtimeLabel}>
+      <span
+        className="nextore-model-select__runtime"
+        id={runtimeId}
+        title={runtimeLabel}
+      >
         {agentId ? <AgentIcon id={agentId} size={14} /> : null}
         <span className="nextore-model-select__runtime-name">{runtimeLabel}</span>
       </span>
@@ -84,6 +92,9 @@ export function ModelSelect({
       <Select
         id={selectId}
         name="modelKey"
+        // The visible runtime is the picker's context, so hand it to screen
+        // readers as the control's description instead of dropping it.
+        aria-describedby={agentId ? runtimeId : undefined}
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}

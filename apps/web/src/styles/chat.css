@@ -1353,6 +1353,9 @@ body:has(.manual-edit-workspace) .chat-composer-fixed-layer {
    every other composer's collapse behavior — untouched. */
 @container (max-width: 430px) {
   .composer-row .inline-switcher__chip { padding: 0 7px 0 5px; gap: 5px; }
+  /* The NexTore switcher keeps the runtime mark at this width and drops the
+     name, the same collapse the upstream chip performs in this row. */
+  .composer-row .nextore-model-select__runtime-name { display: none; }
   /* Hide ONLY the trigger's label — the popover options share this class
      and must keep their labels ("Ask" / "Design") visible. */
   .composer-row .session-mode-toggle__trigger .session-mode-toggle__label { display: none; }
@@ -4074,25 +4077,21 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   opacity: 0.5;
 }
 
-/* P12: native model picker in the composer footer. */
-/* One control, not three: the runtime, the model and the settings entry share a
-   single pill so the composer row reads as "how this run executes" instead of a
-   strip of unrelated chips pressed against the send button. */
-/* P12: native model picker in the composer footer. */
-/* One control, not three: the runtime, the model and the settings entry share a
-   single pill so the composer row reads as "how this run executes" instead of a
-   strip of unrelated chips pressed against the send button. Hairline dividers
-   carry the three parts, because the labels alone read as one sentence. */
+/* NexTore execution switcher: the runtime is context, the model and the gear
+   are the only two things a member can act on. The old wrapper drew a bordered
+   capsule with hairline dividers — the visual grammar of a segmented control —
+   so the plain-text runtime read as a third, clickable segment. It is a plain
+   row now: the runtime sits on the composer surface as text, and the model and
+   the gear use the row's own ghost-button language (transparent at rest,
+   surface on hover or focus). That is the same treatment the upstream switcher
+   chip uses in this exact slot, so the two editions no longer look like
+   different products on the Home composer. */
 .nextore-model-select {
   display: inline-flex;
   align-items: center;
-  gap: 0;
+  gap: 2px;
   min-inline-size: 0;
   margin-inline-end: 6px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-panel);
 }
 .nextore-model-select select {
   font-size: 12px;
@@ -4102,31 +4101,56 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   min-block-size: 0;
   max-inline-size: 150px;
   padding-block: 0;
-  padding-inline: 8px 6px;
+  /* 22px of trailing padding keeps the chevron (drawn 10px from the right
+     edge, 12px wide) clear of the label at every model-name length. The old
+     6px let long names run underneath it, which ate the only resting-state
+     sign that this half opens a list. */
+  padding-inline: 8px 22px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   text-align: start;
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
 }
 .nextore-model-select select:hover:not(:disabled) {
   background: var(--bg-subtle);
 }
+/* `.control:focus` clears the outline and only recolours a border this select
+   does not draw, so keyboard focus used to be invisible here. Ring the pill
+   itself, matching the gear beside it. */
+.nextore-model-select select:focus-visible {
+  outline: var(--stroke-thin) solid var(--blue);
+  outline-offset: 2px;
+}
+.nextore-model-select select:disabled {
+  cursor: default;
+}
+/* Touch has no hover state to reveal the surface, so the resting state carries
+   it there instead. */
+@media (hover: none) {
+  .nextore-model-select select:not(:disabled) {
+    background: var(--bg-subtle);
+  }
+}
 /* The runtime is the first thing a member needs to see, so it stays visible
    next to the model instead of hiding behind the settings entry. It truncates
-   rather than wrapping: the composer row must not grow. */
+   rather than wrapping: the composer row must not grow. It is context, not a
+   control — no border, no hover surface, no pointer cursor — because the old
+   bordered half made the plain-text runtime read as a clickable segment. */
 .nextore-model-select__runtime {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   block-size: 28px;
   max-inline-size: 118px;
-  padding: 0 9px;
-  /* Full-height divider: the two halves must read as one pill with two parts,
-     not as a label followed by a control. */
-  border-inline-end: 1px solid var(--border);
+  padding-inline: 2px 4px;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1;
+  cursor: default;
 }
 .nextore-model-select__runtime-name {
   overflow: hidden;
@@ -4143,27 +4167,23 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   color: var(--red);
 }
 /* Entry into the Execution settings page: the dropdown stays a shortcut, the
-   page is where tier, model and runtime are explained together. */
+   page is where tier, model and runtime are explained together. Same ghost
+   button as the model beside it — no divider, because a divider between two
+   controls is what made the non-control between them look clickable. */
 .nextore-model-select__more {
-  position: relative;
   display: grid;
   place-items: center;
   inline-size: 28px;
   block-size: 28px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
-}
-.nextore-model-select__more::before {
-  content: '';
-  position: absolute;
-  inset-block: 5px;
-  inset-inline-start: -3px;
-  inline-size: 1px;
-  background: var(--border);
+  transition:
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
 }
 .nextore-model-select__more:hover {
   background: var(--bg-subtle);

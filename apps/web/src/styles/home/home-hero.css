@@ -1607,6 +1607,25 @@
   border-radius: var(--radius-pill);
   box-shadow: none;
 }
+/* The NexTore edition swaps its own switcher into this slot. Every control in
+   this row is 36px tall (same as the send mark); a 28px control floated short
+   beside them, so match the slot instead of the chat composer's tighter row. */
+.home-hero__execution-switcher .nextore-model-select {
+  margin-inline-end: 0;
+}
+.home-hero__execution-switcher .nextore-model-select select {
+  /* The upstream chip in this slot may grow to 220px; give the model name the
+     same room instead of keeping the chat composer's tighter 150px cap. */
+  max-inline-size: 220px;
+  block-size: 36px;
+}
+.home-hero__execution-switcher .nextore-model-select__runtime {
+  block-size: 36px;
+}
+.home-hero__execution-switcher .nextore-model-select__more {
+  inline-size: 36px;
+  block-size: 36px;
+}
 .home-hero__execution-switcher .inline-switcher__chip:hover,
 .home-hero__execution-switcher .inline-switcher__chip[aria-expanded='true'] {
   border-color: transparent;
