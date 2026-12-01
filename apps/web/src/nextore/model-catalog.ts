@@ -66,6 +66,10 @@ function normalizeCatalogModels(
       capabilities: Array.isArray(candidate.capabilities)
         ? candidate.capabilities.filter((item): item is string => typeof item === 'string')
         : [],
+      ...(typeof (candidate as { detail?: unknown }).detail === 'string'
+        && (candidate as { detail: string }).detail.trim()
+        ? { detail: (candidate as { detail: string }).detail.trim() }
+        : {}),
       ...(candidate.available === false
         ? {
             available: false,
@@ -84,8 +88,11 @@ function withPlatformPresets(options: NextoreModelOption[]): NextoreModelOption[
   // proxy or an older daemon returns only concrete catalog entries.
   for (const preset of [...NEXTORE_PRESET_MODELS].reverse()) {
     const existingIndex = options.findIndex((option) => option.modelKey === preset.modelKey);
+    // The preset is the product contract, but the server is the only one that
+    // knows which model it resolves to, so keep that part of its answer.
+    const detail = existingIndex >= 0 ? options[existingIndex]?.detail : undefined;
     if (existingIndex >= 0) options.splice(existingIndex, 1);
-    options.unshift(preset);
+    options.unshift(detail ? { ...preset, detail } : preset);
   }
   return options;
 }
@@ -213,4 +220,12 @@ export function withSelectedModel(
       available: false,
     },
   ];
+}
+
+/**
+ * Picker label for one entry: its name, plus the model it resolves to when the
+ * platform reported one. "Fast" alone cannot tell a member what will run.
+ */
+export function nextoreModelLabel(model: { name: string; detail?: string }): string {
+  return model.detail ? model.name + ' · ' + model.detail : model.name;
 }

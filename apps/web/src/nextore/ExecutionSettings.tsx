@@ -17,7 +17,7 @@ import {
   cleanAgentVersionLabel,
   nextoreAgentDisplayName,
 } from '../components/agent-descriptions';
-import { useNextoreModelCatalog, withSelectedModel } from './model-catalog';
+import { nextoreModelLabel, useNextoreModelCatalog, withSelectedModel } from './model-catalog';
 import {
   readStoredNextoreModelKey,
   readStoredNextoreModelKeyForProject,
@@ -201,6 +201,18 @@ export function NextoreExecutionSettings({
     || selectedSource !== 'platform'
     || !sourceReady;
   const runtimeLoading = agentsLoading || agentsRefreshing;
+  // What the two presets actually run on this installation. The server resolves
+  // a tier to its configured model, so the page can name it instead of leaving
+  // "Fast" as an unverifiable promise.
+  const resolvedTiers = (() => {
+    const fast = models.find((model) => model.modelKey === 'fast' && model.detail);
+    const expert = models.find((model) => model.modelKey === 'expert' && model.detail);
+    if (!fast && !expert) return null;
+    return [fast, expert]
+      .filter((model): model is NonNullable<typeof model> => Boolean(model))
+      .map((model) => model.name + ' · ' + model.detail)
+      .join('  ·  ');
+  })();
 
   // A source or agent change can make the stored model illegal. Clearing the
   // value forces an explicit reselect instead of silently billing another model.
@@ -479,7 +491,7 @@ export function NextoreExecutionSettings({
                                         key={model.modelKey}
                                         value={nextoreModelSelectionValue(selectedSource, model.modelKey)}
                                       >
-                                        {model.name}
+                                        {nextoreModelLabel(model)}
                                       </option>
                                     ))}
                                   </optgroup>
@@ -488,6 +500,11 @@ export function NextoreExecutionSettings({
                               <Icon name="chevron-down" size={12} className="agent-model-select-chevron" />
                             </div>
                           </label>
+                        ) : null}
+                        {resolvedTiers ? (
+                          <p className={styles.hint}>
+                            {t('nextoreExecution.resolvedTiers', { tiers: resolvedTiers })}
+                          </p>
                         ) : null}
                         <p id={modelHintId} className={styles.hint}>{t('nextoreExecution.modelHint')}</p>
                         {/* One reason line per condition, never a dead control with no exit. */}

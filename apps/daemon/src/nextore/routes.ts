@@ -138,6 +138,30 @@ async function platformModelSource(
     },
   ];
 
+  // A tier is a promise about a model. Resolve it once here so the picker can
+  // say which model "Fast" actually runs instead of leaving the member to
+  // guess. A failed probe only costs the label; the tier stays selectable.
+  await Promise.all(
+    (['fast', 'expert'] as const).map(async (tier) => {
+      if (!client.tierModels) return;
+      try {
+        const body = await client.tierModels<{ data?: Array<{ id?: string | number; name?: string }> }>(
+          accessToken,
+          tier,
+        );
+        const first = Array.isArray(body?.data) ? body.data[0] : undefined;
+        const id = first?.id === undefined || first?.id === null ? '' : String(first.id).trim();
+        const label = typeof first?.name === 'string' ? first.name.trim() : '';
+        const detail = id || label;
+        if (!detail) return;
+        const preset = presets.find((entry) => entry.modelKey === tier);
+        if (preset) preset.detail = detail;
+      } catch {
+        // Leave the tier unlabelled rather than failing the whole catalog.
+      }
+    }),
+  );
+
   let reason: string | undefined;
   let models = presets;
   if (!client.readableModels) {

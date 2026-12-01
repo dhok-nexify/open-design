@@ -44,6 +44,12 @@ export interface NextoreModelOption {
   /** Credential source this entry belongs to. Defaults to `platform` when omitted. */
   providerSource?: NextoreModelSource;
   capabilities: string[];
+  /**
+   * What this entry actually resolves to on the platform, when the platform can
+   * say. A tier preset is the everyday choice, so "Fast" alone never tells a
+   * member which model is about to run; the resolved id does.
+   */
+  detail?: string;
   /** False when the source is known but currently unusable (for example no gateway). */
   available?: boolean;
   /** Stable lower-snake reason when `available` is false. */

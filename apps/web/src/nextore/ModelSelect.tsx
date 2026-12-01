@@ -10,7 +10,7 @@ import {
   parseNextoreModelSelection,
 } from '@open-design/contracts';
 import { useT } from '../i18n';
-import { useNextoreModelCatalog, withSelectedModel } from './model-catalog';
+import { nextoreModelLabel, useNextoreModelCatalog, withSelectedModel } from './model-catalog';
 import { nextoreSourceReasonText } from './source-reason';
 
 export type { NextoreModelOption } from '@open-design/contracts';
@@ -108,7 +108,7 @@ export function ModelSelect({
                 value={nextoreModelSelectionValue(source.source, model.modelKey)}
                 disabled={!source.available || model.available === false}
               >
-                {model.name}
+                {nextoreModelLabel(model)}
               </option>
             ))}
           </optgroup>

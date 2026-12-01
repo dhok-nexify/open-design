@@ -36,6 +36,7 @@ export const enOverlay: LocaleOverlay = {
   "nextoreExecution.selectModel": "Select a model",
   "nextoreExecution.followTier": "Follow tier · {tier}",
   "nextoreExecution.reselect": "Pick a model for this runtime and source.",
+  "nextoreExecution.resolvedTiers": "Tiers resolve to: {tiers}",
   "nextoreExecution.workspaceDefaultTitle": "Workspace default",
   "nextoreExecution.workspaceDefaultBody": "{name} starts new members on the choice above until they pick their own.",
   "nextoreExecution.workspaceDefaultNone": "No default is set for {name} yet.",

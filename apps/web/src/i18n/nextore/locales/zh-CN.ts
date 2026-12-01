@@ -36,6 +36,7 @@ export const zhCNOverlay: LocaleOverlay = {
   "nextoreExecution.selectModel": "选择模型",
   "nextoreExecution.followTier": "跟随档位 · {tier}",
   "nextoreExecution.reselect": "请为该运行时和来源选择模型。",
+  "nextoreExecution.resolvedTiers": "档位实际使用：{tiers}",
   "nextoreExecution.workspaceDefaultTitle": "工作空间默认值",
   "nextoreExecution.workspaceDefaultBody": "{name} 的新成员会先使用上面的选择，直到他们自己选择。",
   "nextoreExecution.workspaceDefaultNone": "{name} 还没有设置默认值。",
