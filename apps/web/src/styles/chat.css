@@ -4089,7 +4089,7 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   gap: 0;
   min-inline-size: 0;
   margin-inline-end: 6px;
-  padding: 2px;
+  padding: 3px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg-panel);
@@ -4118,8 +4118,11 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  block-size: 28px;
   max-inline-size: 118px;
-  padding: 0 8px;
+  padding: 0 9px;
+  /* Full-height divider: the two halves must read as one pill with two parts,
+     not as a label followed by a control. */
   border-inline-end: 1px solid var(--border);
   color: var(--text-muted);
   font-size: 12px;
@@ -4145,8 +4148,8 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   position: relative;
   display: grid;
   place-items: center;
-  inline-size: 26px;
-  block-size: 26px;
+  inline-size: 28px;
+  block-size: 28px;
   padding: 0;
   border: 0;
   border-radius: 999px;

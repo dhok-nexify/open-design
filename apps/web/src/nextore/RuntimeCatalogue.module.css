@@ -61,9 +61,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: var(--bg-panel);
+  padding: 7px 2px;
+}
+
+/* Hairlines instead of fills: the disclosure is already one surface, and a
+   second card tone inside it would read as a nested panel. */
+.row + .row {
+  border-block-start: 1px solid var(--border);
 }
 
 .identity {
@@ -122,8 +126,6 @@
   border-color: transparent;
   background: transparent;
   color: var(--text-soft);
-  text-decoration: line-through;
-  text-decoration-thickness: 1px;
 }
 
 .badge[data-tone='unknown'] {

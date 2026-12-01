@@ -2774,6 +2774,17 @@ button.agent-group-rescan-btn:hover:not(:disabled) {
   font-size: 12px;
   font-weight: 600;
 }
+.agent-card-config .nextore-tier-toggle {
+  /* Match the model select's control height, so the two fields on a config row
+     keep their labels on one line instead of stepping. */
+  min-block-size: 36px;
+  padding: 4px;
+}
+
+.agent-card-config .nextore-tier-option {
+  padding-inline: 12px;
+}
+
 .agent-card-config .field,
 .agent-model-row .field { gap: 4px; }
 .agent-card-config .field-label,
