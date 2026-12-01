@@ -221,6 +221,60 @@ export function installNextoreSessionRedirect(
   // stray navigation would replace the document with the NexTore sign-in page.
   if (isPublicShareRoute()) return;
 
+  /**
+   * One identity handshake per browser tab.
+   *
+   * This daemon's session cookie and the site's SSO cookie live on different
+   * origins, so the daemon cannot see that the person at the keyboard is now
+   * someone else. Without this probe a stale session keeps answering with the
+   * previous member until the one-hour silent reauth — the shared-machine case
+   * where one person signs in at the site and the next one opens the app URL.
+   * Re-running the handshake on the first load of a tab makes the IdP answer
+   * for whoever is actually signed in; the marker keeps it to one extra
+   * redirect per tab, and a failed probe leaves the current session alone.
+   */
+  const IDENTITY_PROBE_KEY = 'nxd:identity-probe';
+
+  function identityProbeNeeded(): boolean {
+    try {
+      return window.sessionStorage.getItem(IDENTITY_PROBE_KEY) !== '1';
+    } catch {
+      // No storage (private mode): behave like the pre-probe build rather than
+      // risking a redirect on every load.
+      return false;
+    }
+  }
+
+  function markIdentityProbe(): void {
+    try {
+      window.sessionStorage.setItem(IDENTITY_PROBE_KEY, '1');
+    } catch {
+      // See identityProbeNeeded.
+    }
+  }
+
+  function verifyIdentityOnce(): void {
+    if (!identityProbeNeeded()) return;
+    if (isSignedOut()) return;
+    // Mark before navigating so an interrupted redirect cannot loop.
+    markIdentityProbe();
+    const here = window.location.pathname + window.location.search + window.location.hash;
+    void fetchImpl('/auth/me', { cache: 'no-store', headers: { accept: 'application/json' } })
+      .then((response) => {
+        if (response.status === 401) {
+          goToSignIn();
+          return;
+        }
+        if (!response.ok) return;
+        navigate(silentReauthUrl(here || '/'));
+      })
+      .catch(() => {
+        // A transient daemon/network failure must not sign the user out.
+      });
+  }
+
+  verifyIdentityOnce();
+
   heartbeatTimer = window.setInterval(() => checkSession(true), SESSION_HEARTBEAT_MS);
 
   // null, not 0: the injected clock in tests may start at a small value, and

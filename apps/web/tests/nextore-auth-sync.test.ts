@@ -96,6 +96,10 @@ beforeEach(() => {
   FakeBroadcastChannel.reset();
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
   window.sessionStorage.clear();
+  // These cases exercise revocation and visibility on a tab that already
+  // completed its one-time identity handshake; the first-load probe has its
+  // own test in session-identity-probe.test.ts.
+  window.sessionStorage.setItem('nxd:identity-probe', '1');
 });
 
 afterEach(() => {
