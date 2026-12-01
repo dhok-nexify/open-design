@@ -22,9 +22,22 @@ function renderDialog(onClose = vi.fn()) {
 
 describe('ArtifactShareDialog', () => {
   it('creates a NexTore link with the chosen options and shows the URL', async () => {
-    const calls: Array<{ url: string; body: unknown }> = [];
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null });
+      const method = String(init?.method ?? 'GET').toUpperCase();
+      calls.push({
+        url: String(url),
+        method,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      // The form reads the existing link before it offers to mint one, so the
+      // first call is a describe that reports "nothing shared yet".
+      if (method === 'GET') {
+        return new Response(JSON.stringify({ shared: false }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
       return new Response(JSON.stringify({
         url: 'https://share.test/s/abc',
         representation: 'snapshot',
@@ -36,11 +49,12 @@ describe('ArtifactShareDialog', () => {
     }));
 
     renderDialog();
-    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create file link' }));
 
     await waitFor(() => expect(screen.getByDisplayValue('https://share.test/s/abc')).toBeTruthy());
-    expect(calls[0]!.url).toBe('/api/nextore/projects/p1/artifacts/a1/share');
-    expect(calls[0]!.body).toMatchObject({ representation: 'snapshot', previewOnly: true });
+    const created = calls.find((call) => call.method === 'POST');
+    expect(created?.url).toBe('/api/nextore/projects/p1/artifacts/a1/share');
+    expect(created?.body).toMatchObject({ representation: 'snapshot', previewOnly: true });
   });
 
   it('tells the user pinned links are unavailable', () => {
@@ -91,7 +105,7 @@ describe('ArtifactShareDialog', () => {
     }), { status: 200, headers: { 'content-type': 'application/json' } })));
 
     renderDialog();
-    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create file link' }));
 
     const field = await screen.findByDisplayValue('https://share.test/s/xyz');
     expect(field.getAttribute('readonly')).not.toBeNull();
