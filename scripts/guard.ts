@@ -59,6 +59,7 @@ const residualSkippedDirectories = new Set([
   ".opencode",
   // Local agent deepwork/worktree scratch (git-ignored; not product source).
   ".slim",
+  ".specify",
   ".task",
   ".tmp",
   ".vite",
@@ -88,6 +89,7 @@ const residualAllowedExactPaths = new Set([
   "scripts/postinstall.mjs",
   // Checked-in bin shim so pnpm can link `od` before daemon dist output exists.
   "apps/daemon/bin/od.mjs",
+  "apps/daemon/bin/nd.mjs",
   "apps/packaged/esbuild.config.mjs",
   // Browser service workers must be served as JavaScript files.
   "apps/web/public/od-notifications-sw.js",

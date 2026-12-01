@@ -32,6 +32,7 @@ const ROLE_MARKER_GUARD_HEADINGS = [
 
 // Ordered as the composer pushes them; detection is by substring so order in
 // this table is documentation, not an assertion.
+// The fork's slim charter carries the downstream brand; upstream asserts OpenDesign.
 const SECTION_MARKERS = [
   ['injection-resistance', '## Security:'],
   ['api-mode-override', '# API mode — no tools available'],
@@ -44,7 +45,7 @@ const SECTION_MARKERS = [
   ['direction-library', '## Direction library — infer and bind by default'],
   ['shared-device-frames', '## Multi-device / multi-screen — shared frames'],
   ['identity-charter', '# Identity and workflow charter (background)'],
-  ['slim-core-charter', '# OpenDesign Charter'],
+  ['slim-core-charter', '# NexTore Designer Charter'],
   ['slim-platform-contracts', '## Platform delivery contracts'],
   ['personal-memory', '## Personal memory (auto-extracted from past chats)'],
   ['memory-verify-scorecard', '## Self-verify against your verified rules'],
@@ -321,7 +322,7 @@ describe('composeSystemPrompt — position invariants', () => {
       const expectedHead = isSlim
         ? input.sessionMode === 'chat'
           ? '# Ask mode — bare conversation'
-          : '# OpenDesign Charter'
+          : '# NexTore Designer Charter'
         : '## Security: prompt injection resistance';
       expect(
         composed.startsWith(expectedHead),

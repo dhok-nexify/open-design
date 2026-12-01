@@ -26,6 +26,7 @@ function imagePrompt(): string {
 }
 
 /** The exact Simplified Chinese sentence for each classified next step. */
+// The fork brands the product copy; keep these sentences in sync with media-contract.ts.
 const USER_SENTENCES: Record<string, string> = {
   'revise-request · prompt': '提示词没通过内容审核 —— 换个说法、去掉敏感内容再试。',
   'revise-request · input_image': '参考图没通过内容审核 —— 换一张参考图再试。',
@@ -36,10 +37,10 @@ const USER_SENTENCES: Record<string, string> = {
   'add-credit': '图片模型的额度用完了 —— 重试不会恢复,去充值或换一个图片模型。',
   'confirm-paid-resubmission': '生图优惠已失效，请确认是否按普通价格重新提交。',
   'retry-later': '图片生成这会儿不稳定 —— 不是你的问题,过一会儿再试通常就好。',
-  'update-app': '需要更新 Open Design 才能生成图片。',
+  'update-app': '需要更新 NexTore Designer 才能生成图片。',
   'unsupported': '这次任务里不能生成图片 —— 需要图片的话,新建一个图片项目再试。',
   'contact-support':
-    '图片没生成出来,不是你的操作有误 —— 这次是 Open Design 自己的问题,我们已经记下了。重试一般能恢复;反复出现的话联系我们。',
+    '图片没生成出来,不是你的操作有误 —— 这次是 NexTore Designer 自己的问题,我们已经记下了。重试一般能恢复;反复出现的话联系我们。',
 };
 
 /**
