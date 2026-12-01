@@ -204,14 +204,16 @@ export function NextoreExecutionSettings({
   // What the two presets actually run on this installation. The server resolves
   // a tier to its configured model, so the page can name it instead of leaving
   // "Fast" as an unverifiable promise.
+  // The line only earns its place when the platform can name a model the tier
+  // resolves to. While the catalog only echoes the tier key back ("Fast ·
+  // fast"), printing it would restate the label the member just read.
   const resolvedTiers = (() => {
-    const fast = models.find((model) => model.modelKey === 'fast' && model.detail);
-    const expert = models.find((model) => model.modelKey === 'expert' && model.detail);
-    if (!fast && !expert) return null;
-    return [fast, expert]
-      .filter((model): model is NonNullable<typeof model> => Boolean(model))
-      .map((model) => model.name + ' · ' + model.detail)
-      .join('  ·  ');
+    const named = models
+      .filter((model) => model.modelKey === 'fast' || model.modelKey === 'expert')
+      .map((model) => ({ model, label: nextoreModelLabel(model) }))
+      .filter(({ model, label }) => label !== model.name.trim());
+    if (named.length === 0) return null;
+    return named.map(({ label }) => label).join('  ·  ');
   })();
 
   // A source or agent change can make the stored model illegal. Clearing the

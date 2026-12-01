@@ -8,6 +8,8 @@ import { Select, VisuallyHidden } from '@open-design/components';
 import {
   nextoreModelSelectionValue,
   parseNextoreModelSelection,
+  type NextoreModelOption,
+  type NextoreModelSource,
 } from '@open-design/contracts';
 import { useT } from '../i18n';
 import { nextoreModelLabel, useNextoreModelCatalog, withSelectedModel } from './model-catalog';
@@ -51,12 +53,48 @@ export function ModelSelect({
     value,
     t('nextoreExecution.unavailable'),
   );
-  const grouped = sources.map((source) => ({
-    ...source,
-    models: visible.filter(
+  // The platform answers with one list, but it holds two different products:
+  // the Fast/Expert promise (the platform decides which model runs) and the
+  // administrator-allowlisted catalog (the member picks a concrete model, which
+  // runs under Expert limits). Rendering them in one group made an allowlisted
+  // model look like a third tier, so they are split here.
+  type ModelGroup = {
+    key: string;
+    label: string;
+    available: boolean;
+    providerSource: NextoreModelSource;
+    models: NextoreModelOption[];
+  };
+  const grouped = sources.flatMap<ModelGroup>((source) => {
+    const models = visible.filter(
       (model) => (model.providerSource ?? 'platform') === source.source,
-    ),
-  }));
+    );
+    if (source.source === 'external') {
+      return [{
+        key: 'external',
+        label: t('nextoreExecution.externalProvider'),
+        available: source.available,
+        providerSource: source.source,
+        models,
+      }];
+    }
+    return [
+      {
+        key: 'platform-tiers',
+        label: t('nextoreExecution.tierTitle'),
+        available: source.available,
+        providerSource: source.source,
+        models: models.filter((model) => model.source === 'preset'),
+      },
+      {
+        key: 'platform-models',
+        label: t('nextoreExecution.advancedModels'),
+        available: source.available,
+        providerSource: source.source,
+        models: models.filter((model) => model.source !== 'preset'),
+      },
+    ];
+  });
   const selected = parseNextoreModelSelection(value);
   const selectedSource = selected?.source ?? 'platform';
   const sourceOption = sources.find((source) => source.source === selectedSource);
@@ -100,24 +138,22 @@ export function ModelSelect({
         onChange={(event) => onChange(event.target.value)}
         data-testid="nextore-model-select"
       >
-        {grouped.map((source) => source.models.length > 0 ? (
+        {grouped.map((group) => group.models.length > 0 ? (
           <optgroup
-            key={source.source}
-            label={source.source === 'platform'
-              ? t('nextoreExecution.modePlatform')
-              : 'External provider'}
-            disabled={!source.available}
+            key={group.key}
+            label={group.label}
+            disabled={!group.available}
           >
-            {!source.available ? (
+            {!group.available ? (
               <option value="" disabled>
                 {t('nextoreExecution.runtimeUnavailable')}
               </option>
             ) : null}
-            {source.models.map((model) => (
+            {group.models.map((model) => (
               <option
-                key={source.source + ':' + model.modelKey}
-                value={nextoreModelSelectionValue(source.source, model.modelKey)}
-                disabled={!source.available || model.available === false}
+                key={group.key + ':' + model.modelKey}
+                value={nextoreModelSelectionValue(group.providerSource, model.modelKey)}
+                disabled={!group.available || model.available === false}
               >
                 {nextoreModelLabel(model)}
               </option>

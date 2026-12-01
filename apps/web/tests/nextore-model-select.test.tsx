@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { ModelSelect } from '../src/nextore/ModelSelect';
 import { nextoreModelLabel } from '../src/nextore/model-catalog';
@@ -107,6 +107,39 @@ describe('ModelSelect', () => {
     expect(screen.getByRole('option', { name: 'Expert' })).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('option', { name: 'qwen3:8b' })).toBeTruthy());
     expect(screen.getByRole('option', { name: 'model:999 — Unavailable' })).toBeTruthy();
+  });
+
+  it('separates the tiers from the allowlisted platform catalog', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        agentId: 'claude',
+        sources: [
+          {
+            source: 'platform',
+            available: true,
+            models: [
+              { modelKey: 'fast', name: 'Fast', source: 'preset', providerSource: 'platform', capabilities: [], available: true },
+              { modelKey: 'expert', name: 'Expert', source: 'preset', providerSource: 'platform', capabilities: [], available: true },
+              { modelKey: 'model:42', name: 'qwen3:8b', source: 'standard', providerSource: 'platform', capabilities: [], available: true },
+            ],
+          },
+        ],
+        models: [],
+      }),
+    }));
+
+    render(<ModelSelect value="platform:fast" agentId="claude" onChange={() => undefined} />);
+
+    // A tier is a product promise; an allowlisted model is an escape hatch.
+    // Mixing them in one group made the catalog model read as a third tier.
+    const tiers = await screen.findByRole('group', { name: 'Tier' });
+    expect(within(tiers).getByRole('option', { name: 'Fast' })).toBeTruthy();
+    expect(within(tiers).queryByRole('option', { name: 'qwen3:8b' })).toBeNull();
+
+    const advanced = screen.getByRole('group', { name: /More models/ });
+    expect(within(advanced).getByRole('option', { name: 'qwen3:8b' })).toBeTruthy();
+    expect(within(advanced).queryByRole('option', { name: 'Fast' })).toBeNull();
   });
 
   it('groups sources and offers the agent own models when the platform is unavailable', async () => {

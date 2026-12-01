@@ -26,6 +26,7 @@ export const zhTWOverlay: LocaleOverlay = {
   "nextoreExecution.modelHint": "Fast 與 Expert 跟隨站台設定的模型；選擇具體模型會為本專案覆寫等級。",
   "nextoreExecution.modelPresets": "等級",
   "nextoreExecution.modelCatalog": "平台模型目錄",
+  "nextoreExecution.advancedModels": "更多模型 · 依 Expert 參數執行",
   "nextoreExecution.runtimeTitle": "執行環境",
   "nextoreExecution.runtimeInUse": "使用中",  "nextoreExecution.runtimeNote": "執行環境可用範圍由管理員控制；這裡只提供已啟用且在本機就緒的執行環境。",
   "nextoreExecution.credentialsNote": "憑證與存取位址由 NexTore 管理，本頁面不會儲存任何 API 金鑰。",

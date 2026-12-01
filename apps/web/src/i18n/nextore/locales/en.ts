@@ -26,6 +26,7 @@ export const enOverlay: LocaleOverlay = {
   "nextoreExecution.modelHint": "Fast and Expert follow the model configured on the site. Picking a specific model overrides the tier for this project.",
   "nextoreExecution.modelPresets": "Tiers",
   "nextoreExecution.modelCatalog": "Platform catalog",
+  "nextoreExecution.advancedModels": "More models · Expert limits",
   "nextoreExecution.runtimeTitle": "Runtime",
   "nextoreExecution.runtimeInUse": "In use",  "nextoreExecution.runtimeNote": "Administrators control which runtimes are available. This page only offers runtimes that are enabled and ready on this machine.",
   "nextoreExecution.credentialsNote": "Credentials and endpoints are managed in NexTore. This page never stores an API key.",

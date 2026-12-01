@@ -26,6 +26,7 @@ export const zhCNOverlay: LocaleOverlay = {
   "nextoreExecution.modelHint": "Fast 与 Expert 跟随站点配置的模型；选择具体模型会为本项目覆盖档位。",
   "nextoreExecution.modelPresets": "档位",
   "nextoreExecution.modelCatalog": "平台模型目录",
+  "nextoreExecution.advancedModels": "更多模型 · 按 Expert 参数运行",
   "nextoreExecution.runtimeTitle": "运行时",
   "nextoreExecution.runtimeInUse": "使用中",  "nextoreExecution.runtimeNote": "运行时可用范围由管理员控制；这里只提供已启用且在本机就绪的运行时。",
   "nextoreExecution.credentialsNote": "凭证与接入地址由 NexTore 管理，本页面不会保存任何 API 密钥。",

@@ -260,6 +260,7 @@ export interface NextoreDict {
   'nextoreExecution.followTier'?: string;
   'nextoreExecution.reselect'?: string;
   'nextoreExecution.resolvedTiers'?: string;
+  'nextoreExecution.advancedModels'?: string;
   'nextoreExecution.workspaceDefaultTitle'?: string;
   'nextoreExecution.workspaceDefaultBody'?: string;
   'nextoreExecution.workspaceDefaultNone'?: string;
