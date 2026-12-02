@@ -236,36 +236,47 @@ export function NextoreArtifactDialog({
 
               {releases.length > 0 ? (
                 <div className={styles.downloads}>
-                  <span className={styles.downloadLabel}>Stable releases</span>
+                  <span className={styles.downloadLabel}>{t('nextore.artifact.releases.title')}</span>
                   {releaseError ? <p role="alert">{releaseError}</p> : null}
-                  <ul>
+                  <ul className={styles.releaseList}>
                     {releases.map((release) => (
-                      <li key={release.releaseId}>
-                        <span>
-                          v{release.version} · {release.files.length} files
-                          {release.status !== 'ready' ? ' · ' + release.status : ''}
-                        </span>
-                        <button
-                          type="button"
-                          className={styles.download}
-                          disabled={release.status !== 'ready'}
-                          onClick={() => window.location.assign(
-                            releaseDownloadUrl(projectId, release.releaseId),
-                          )}
-                        >
-                          <Icon name="download" size={14} aria-hidden="true" />
-                          <span>Download ZIP</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.download}
-                          disabled={release.status !== 'ready' || preparingReleaseId !== null}
-                          onClick={() => void shareRelease(release)}
-                        >
-                          <span>
-                            {preparingReleaseId === release.releaseId ? 'Preparing…' : 'Share…'}
+                      <li key={release.releaseId} className={styles.releaseItem}>
+                        <span className={styles.releaseMeta}>
+                          <span className={styles.releaseVersion}>
+                            {t('nextore.artifact.releases.summary', {
+                              version: String(release.version),
+                              count: String(release.files.length),
+                            })}
                           </span>
-                        </button>
+                          {release.status !== 'ready' ? (
+                            <span className={styles.releaseState}>{release.status}</span>
+                          ) : null}
+                        </span>
+                        <span className={styles.releaseActions}>
+                          <button
+                            type="button"
+                            className={styles.download}
+                            disabled={release.status !== 'ready'}
+                            onClick={() => window.location.assign(
+                              releaseDownloadUrl(projectId, release.releaseId),
+                            )}
+                          >
+                            <Icon name="download" size={14} aria-hidden="true" />
+                            <span>{t('nextore.artifact.releases.download')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.download}
+                            disabled={release.status !== 'ready' || preparingReleaseId !== null}
+                            onClick={() => void shareRelease(release)}
+                          >
+                            <span>
+                              {preparingReleaseId === release.releaseId
+                                ? t('nextore.artifact.releases.preparing')
+                                : t('nextore.artifact.releases.share')}
+                            </span>
+                          </button>
+                        </span>
                       </li>
                     ))}
                   </ul>

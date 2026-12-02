@@ -12,8 +12,8 @@
   max-height: calc(100vh - 64px);
   overflow: auto;
   border-radius: 12px;
-  background: var(--surface, #fff);
-  color: var(--text-primary, inherit);
+  background: var(--bg-panel);
+  color: var(--text);
   box-shadow: var(--shadow-lg, 0 12px 40px rgba(0, 0, 0, 0.28));
 }
 
@@ -23,7 +23,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.1));
+  border-bottom: 1px solid var(--border);
 }
 
 .header h2 {
@@ -46,7 +46,7 @@
 .field select:focus-visible,
 .field input:focus-visible,
 .checkbox input:focus-visible {
-  outline: 2px solid var(--focus-ring, #0b5fff);
+  outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -67,8 +67,8 @@
   font: inherit;
   padding: 7px 9px;
   border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.18));
-  background: var(--surface, #fff);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
   color: inherit;
 }
 
@@ -101,8 +101,8 @@
   font: inherit;
   padding: 7px 14px;
   border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.18));
-  background: var(--surface-muted, rgba(0, 0, 0, 0.04));
+  border: 1px solid var(--border);
+  background: var(--bg-fill-tertiary);
   color: inherit;
   cursor: pointer;
 }

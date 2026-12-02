@@ -29,9 +29,9 @@
   align-items: center;
   min-height: 40px;
   padding: 8px 10px;
-  border-radius: var(--radius-sm, 8px);
-  border: 1px dashed var(--border-subtle, rgba(0, 0, 0, 0.18));
-  background: var(--surface-muted, rgba(0, 0, 0, 0.03));
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border);
+  background: var(--bg-fill-tertiary);
   font-weight: 400;
 }
 
@@ -41,26 +41,44 @@
   width: 100%;
   min-height: 40px;
   padding: 8px 10px;
-  border-radius: var(--radius-sm, 8px);
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.18));
-  background: var(--surface, #fff);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
   color: inherit;
   font: inherit;
   font-weight: 400;
 }
 
+/* A filled grey box reads as disabled. This is a live toggle, so it stays on
+   the panel surface and answers hover, checked and focus. */
 .checkbox {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.14));
-  border-radius: var(--radius-sm, 8px);
-  background: var(--surface-muted, rgba(0, 0, 0, 0.03));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--text);
   font-size: 13px;
   line-height: 1.45;
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out);
+}
+
+.checkbox:hover {
+  background: var(--bg-subtle);
+}
+
+.checkbox:has(input:checked) {
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
+}
+
+.checkbox:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .checkbox input {
@@ -72,7 +90,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  accent-color: var(--accent, #0b5fff);
+  accent-color: var(--accent);
 }
 
 .note {
@@ -89,7 +107,7 @@
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--status-danger-border, #b4342b);
-  border-radius: var(--radius-sm, 8px);
+  border-radius: var(--radius-md);
   background: var(--status-danger-surface, rgba(180, 52, 43, 0.06));
   font-size: 13px;
   line-height: 1.45;
@@ -111,9 +129,9 @@
 .actions button {
   min-height: 40px;
   padding: 8px 14px;
-  border-radius: var(--radius-sm, 8px);
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.18));
-  background: var(--surface-muted, rgba(0, 0, 0, 0.04));
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-fill-tertiary);
   color: inherit;
   font: inherit;
   font-weight: 600;
@@ -122,7 +140,7 @@
 
 .actions .primary {
   border-color: transparent;
-  background: var(--accent, #111);
+  background: var(--accent);
   color: var(--accent-contrast, #fff);
 }
 
@@ -146,7 +164,7 @@
 .field select:focus-visible,
 .field input:focus-visible,
 .checkbox input:focus-visible {
-  outline: 2px solid var(--focus-ring, #0b5fff);
+  outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 
