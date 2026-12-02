@@ -1615,11 +1615,6 @@
   --nextore-model-select-block: 36px;
   margin-inline-end: 0;
 }
-.home-hero__execution-switcher .nextore-model-select select {
-  /* The upstream chip in this slot may grow to 220px; give the model name the
-     same room instead of keeping the chat composer's tighter 150px cap. */
-  max-inline-size: 220px;
-}
 .home-hero__execution-switcher .inline-switcher__chip:hover,
 .home-hero__execution-switcher .inline-switcher__chip[aria-expanded='true'] {
   border-color: transparent;

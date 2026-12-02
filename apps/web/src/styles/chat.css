@@ -4114,7 +4114,16 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
      chevron is restored. */
   field-sizing: content;
   inline-size: auto;
-  max-inline-size: 150px;
+  /* A long model name ("qwen3.8-flash-next-iq2_xs") used to wrap inside the
+     base-select trigger and spill a second line under the composer row. Keep
+     the label on one line and let it ellipsize; the full name is still in the
+     picker and in the accessible name. `min-inline-size: 0` lets the flex row
+     take the space back when the pane is narrow. */
+  min-inline-size: 0;
+  max-inline-size: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding-block: 0;
   /* The chevron is drawn 10px from the right edge and is 12px wide, so it ends
      22px in; 26px of trailing padding leaves a 4px gap to the longest label. */
