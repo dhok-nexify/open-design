@@ -137,6 +137,17 @@ export interface AppConfigPrefs {
   // `metadata.linkedDirs` (read-only `--add-dir` awareness, no Design Files
   // import). Stored most-recent-first; capped at RECENT_LINKED_DIRS_MAX.
   recentLinkedDirs?: string[];
+  /**
+   * Daemon-side copies of the two HMAC secrets shared with the NexTore module.
+   * The module Settings page is the writer once the installation is paired: it
+   * pushes a rotated value over the signed host-config channel, so rotating a
+   * secret never requires editing designer.env and redeploying. The matching
+   * environment variables remain the seed used while this file has no value.
+   * An explicit null means "the administrator cleared it" and outranks the seed.
+   */
+  eventSecret?: string | null;
+  eventSecretPrevious?: string | null;
+  notificationSecret?: string | null;
 }
 
 // Cap on how many recent working directories we remember. Keeps the picker's
@@ -163,6 +174,9 @@ const ALLOWED_KEYS: ReadonlySet<keyof AppConfigPrefs> = new Set([
   'defaultProjectLocationId',
   'odNextStrategyMode',
   'recentLinkedDirs',
+  'eventSecret',
+  'eventSecretPrevious',
+  'notificationSecret',
 ] as const);
 
 function configFile(dataDir: string): string {
@@ -580,11 +594,40 @@ function inferAgentCliEnvIntentForExplicitEnvWrite(prefs: AppConfigPrefs): AppCo
   return { ...prefs, agentCliEnvIntent: nextAgentCliEnvIntent };
 }
 
+/**
+ * HMAC secrets arrive from the module over the signed channel. They must stay
+ * single-line header-safe text: a pasted newline would produce a different
+ * signing key on one side only and every signature would fail afterwards.
+ * An invalid write is refused instead of silently dropped.
+ */
+function normalizeHostSecretValue(
+  key: 'eventSecret' | 'eventSecretPrevious' | 'notificationSecret',
+  value: unknown,
+): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string') {
+    throw new InvalidAppConfigValueError(key, 'secret must be a string');
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!/^[\x21-\x7e]{8,512}$/u.test(trimmed)) {
+    throw new InvalidAppConfigValueError(
+      key,
+      'secret must be 8-512 printable characters without whitespace',
+    );
+  }
+  return trimmed;
+}
+
 function applyConfigValue(
   target: Record<string, unknown>,
   key: keyof AppConfigPrefs,
   value: unknown,
 ): void {
+  if (key === 'eventSecret' || key === 'eventSecretPrevious' || key === 'notificationSecret') {
+    target[key] = normalizeHostSecretValue(key, value);
+    return;
+  }
   if (key === 'onboardingCompleted') {
     if (typeof value === 'boolean') target[key] = value;
     return;

@@ -3511,19 +3511,54 @@ export async function startServer({
   // `res.ok` and the export continues without the evidence.
   app.use(CHAT_SCROLL_FORENSICS_PATH, chatScrollForensicsBodyParser);
   // NXD-P03: raw-body event push must be registered before the JSON parser.
+  // The module Settings page owns these HMAC secrets after pairing, so the
+  // install-time environment is only a seed; a value pushed by the page lives
+  // in app-config and outranks it (including an explicit clear).
+  const nextoreSecretState = {
+    event: (process.env.NEXTORE_EVENT_SECRET ?? '').trim(),
+    previous: (process.env.NEXTORE_EVENT_SECRET_PREVIOUS ?? '').trim(),
+    notification: (process.env.NEXTORE_NOTIFICATION_SECRET ?? '').trim(),
+  };
+  let commentNotifyDepsLive: CommentNotifyDeps | null = null;
   if (edition === 'nextore') {
-    const eventSecrets = () => [
-      process.env.NEXTORE_EVENT_SECRET ?? '',
-      process.env.NEXTORE_EVENT_SECRET_PREVIOUS ?? '',
-    ].filter(Boolean);
+    const eventSecrets = () => [nextoreSecretState.event, nextoreSecretState.previous].filter(Boolean);
     registerNextoreHostConfigRoutes(app, {
-      secrets: () => [
-        process.env.NEXTORE_EVENT_SECRET ?? '',
-        process.env.NEXTORE_EVENT_SECRET_PREVIOUS ?? '',
-      ].filter(Boolean),
+      secrets: eventSecrets,
       dataDir: RUNTIME_DATA_DIR,
-      notificationSecret: () => process.env.NEXTORE_NOTIFICATION_SECRET ?? '',
+      notificationSecret: () => nextoreSecretState.notification,
+      applySecrets: (next) => {
+        if (typeof next.eventSecret === 'string') nextoreSecretState.event = next.eventSecret;
+        if (typeof next.eventSecretPrevious === 'string') {
+          nextoreSecretState.previous = next.eventSecretPrevious;
+        }
+        if (typeof next.notificationSecret === 'string') {
+          nextoreSecretState.notification = next.notificationSecret;
+          if (commentNotifyDepsLive) {
+            commentNotifyDepsLive.notificationSecret = next.notificationSecret || null;
+          }
+        }
+      },
     });
+    void readAppConfig(RUNTIME_DATA_DIR)
+      .then((config) => {
+        if (Object.prototype.hasOwnProperty.call(config, 'eventSecret')) {
+          nextoreSecretState.event = typeof config.eventSecret === 'string' ? config.eventSecret : '';
+        }
+        if (Object.prototype.hasOwnProperty.call(config, 'eventSecretPrevious')) {
+          nextoreSecretState.previous = typeof config.eventSecretPrevious === 'string'
+            ? config.eventSecretPrevious
+            : '';
+        }
+        if (Object.prototype.hasOwnProperty.call(config, 'notificationSecret')) {
+          nextoreSecretState.notification = typeof config.notificationSecret === 'string'
+            ? config.notificationSecret
+            : '';
+          if (commentNotifyDepsLive) {
+            commentNotifyDepsLive.notificationSecret = nextoreSecretState.notification || null;
+          }
+        }
+      })
+      .catch(() => {});
     registerNextoreEventRoutes(app, {
       db: () => db,
       secrets: eventSecrets,
@@ -3931,7 +3966,7 @@ export async function startServer({
       if (!nextoreConfig || !nextoreSecrets) return;
       const sender = createSunsetSender({
         moduleBaseUrl: nextoreConfig.baseUrl,
-        notificationSecret: process.env.NEXTORE_NOTIFICATION_SECRET?.trim() || null,
+        notificationSecret: nextoreSecretState.notification || null,
         resolveToken: (ownerMemberId) => resolveMemberAccessToken(ownerMemberId, {
           store: createNextoreSessionStore(() => db, nextoreSecrets),
           config: nextoreConfig,
@@ -9819,7 +9854,7 @@ export async function startServer({
   });
   const commentNotifyDeps: CommentNotifyDeps = {
     moduleBaseUrl: nextoreConfig?.baseUrl ?? null,
-    notificationSecret: process.env.NEXTORE_NOTIFICATION_SECRET?.trim() || null,
+    notificationSecret: nextoreSecretState.notification || null,
     log: (message: string) => console.warn(message),
     resolveMemberToken: nextoreConfig && nextoreSecrets
       ? (memberId: number) => resolveMemberAccessToken(memberId, {
@@ -9828,6 +9863,7 @@ export async function startServer({
         })
       : async () => null,
   };
+  commentNotifyDepsLive = commentNotifyDeps;
   const notificationOutboxDelivery = createNotificationOutboxDelivery({
     db,
     notify: (notice) => notifyCommentSafely(commentNotifyDeps, notice),

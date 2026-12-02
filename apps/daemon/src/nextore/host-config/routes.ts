@@ -30,10 +30,19 @@ export interface NextoreHostConfigRouteDeps {
   secrets: () => string[];
   dataDir: string;
   /**
-   * The daemon's copy of the notification secret. Read only by the equality
-   * probe below; it is never returned, written, or logged.
+   * The daemon's copy of the notification secret. It is never returned to a
+   * caller; the equality probe and the outbound signer are its only readers.
    */
   notificationSecret?: () => string;
+  /**
+   * Applies a secret the module pushed. The route persists it first; this hook
+   * updates the live signers so a rotation takes effect without a restart.
+   */
+  applySecrets?: (next: {
+    eventSecret?: string;
+    eventSecretPrevious?: string;
+    notificationSecret?: string;
+  }) => void;
   /** Injected for tests so no socket is opened. */
   probe?: ProbeFn;
 }
@@ -424,4 +433,63 @@ export function registerNextoreHostConfigRoutes(
         : 'mismatch',
     });
   }));
+
+  /**
+   * Rotation endpoints for the two shared HMAC secrets.
+   *
+   * The module Settings page owns both values after pairing: it pushes the new
+   * value here over the channel the event secret already authenticates, and the
+   * daemon persists it in app-config so a restart keeps the rotated value. That
+   * removes the "edit designer.env and reinstall" step from a rotation.
+   */
+  app.put('/api/nextore/internal/event-secret', rawJson, guard(async (_req, res, body) => {
+    if (!Object.prototype.hasOwnProperty.call(body, 'secret')) {
+      sendError(res, 400, 'secret_required');
+      return;
+    }
+    const secret = readSecret(body.secret);
+    const previous = readSecret(body.previous);
+    if (!secret.ok || !previous.ok) {
+      sendError(res, 400, 'secret_invalid');
+      return;
+    }
+    await writeAppConfig(deps.dataDir, {
+      eventSecret: secret.value.length > 0 ? secret.value : null,
+      eventSecretPrevious: previous.value.length > 0 ? previous.value : null,
+    });
+    deps.applySecrets?.({
+      eventSecret: secret.value,
+      eventSecretPrevious: previous.value,
+    });
+    res.json({ ok: true, configured: secret.value.length > 0 });
+  }));
+
+  app.put('/api/nextore/internal/notification-secret', rawJson, guard(async (_req, res, body) => {
+    if (!Object.prototype.hasOwnProperty.call(body, 'secret')) {
+      sendError(res, 400, 'secret_required');
+      return;
+    }
+    const secret = readSecret(body.secret);
+    if (!secret.ok) {
+      sendError(res, 400, 'secret_invalid');
+      return;
+    }
+    await writeAppConfig(deps.dataDir, {
+      notificationSecret: secret.value.length > 0 ? secret.value : null,
+    });
+    deps.applySecrets?.({ notificationSecret: secret.value });
+    res.json({ ok: true, configured: secret.value.length > 0 });
+  }));
+}
+
+/**
+ * A missing or empty value means "clear"; anything else must be a single-line
+ * printable secret, because both sides feed it to HMAC as UTF-8 bytes.
+ */
+function readSecret(value: unknown): { ok: true; value: string } | { ok: false } {
+  if (value === undefined || value === null || value === '') return { ok: true, value: '' };
+  if (typeof value !== 'string') return { ok: false };
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: '' };
+  return /^[\x21-\x7e]{8,512}$/u.test(trimmed) ? { ok: true, value: trimmed } : { ok: false };
 }
