@@ -35,6 +35,50 @@ export function nextoreSessionIsAdmin(session: unknown): boolean {
 }
 
 /** Which host-authority keys an incoming app-config payload tries to change. */
+const SECRET_ENV_KEY = /(?:^|_)(?:API_KEY|AUTH_TOKEN|TOKEN|SECRET|PASSWORD|PASSWD)(?:_|$)/iu;
+
+/**
+ * Merge a browser-originated `agentCliEnv` write over what the host already has.
+ *
+ * Provider credentials are write-only and installation-level, so a browser may
+ * never set one, and omitting a key must never delete it: the settings client
+ * echoes whatever it received, and it no longer receives keys at all.
+ */
+export function mergeBrowserAgentCliEnv(
+  current: unknown,
+  incoming: unknown,
+): Record<string, Record<string, string>> | undefined {
+  const merged: Record<string, Record<string, string>> = {};
+  const copyInto = (source: unknown) => {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return;
+    for (const [agentId, env] of Object.entries(source as Record<string, unknown>)) {
+      if (!env || typeof env !== 'object' || Array.isArray(env)) continue;
+      const target = merged[agentId] ?? {};
+      for (const [key, value] of Object.entries(env as Record<string, unknown>)) {
+        if (typeof value !== 'string') continue;
+        target[key] = value;
+      }
+      merged[agentId] = target;
+    }
+  };
+  copyInto(current);
+  if (incoming && typeof incoming === 'object' && !Array.isArray(incoming)) {
+    for (const [agentId, env] of Object.entries(incoming as Record<string, unknown>)) {
+      if (!env || typeof env !== 'object' || Array.isArray(env)) continue;
+      const target = merged[agentId] ?? {};
+      for (const [key, value] of Object.entries(env as Record<string, unknown>)) {
+        if (typeof value !== 'string') continue;
+        if (SECRET_ENV_KEY.test(key)) continue;
+        if (!value.trim()) continue;
+        target[key] = value;
+      }
+      merged[agentId] = target;
+    }
+  }
+  const kept = Object.fromEntries(Object.entries(merged).filter(([, env]) => Object.keys(env).length > 0));
+  return Object.keys(kept).length > 0 ? kept : undefined;
+}
+
 export function nextoreHostConfigKeysIn(payload: unknown): NextoreHostConfigKey[] {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
   return NEXTORE_HOST_CONFIG_KEYS.filter(

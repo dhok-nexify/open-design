@@ -5,6 +5,7 @@ import {
   type StockSearchRequest,
 } from '@open-design/contracts';
 import {
+  mergeBrowserAgentCliEnv,
   nextoreHostConfigKeysIn,
   nextoreSessionIsAdmin,
   withoutNextoreHostConfig,
@@ -847,13 +848,18 @@ export function registerMediaRoutes(app: Express, ctx: RegisterMediaRoutesDeps) 
     }
     try {
       const config = await readAppConfig(RUNTIME_DATA_DIR);
-      // NEXTORE: agent provider settings are installation-wide and carry
-      // credentials, so a member's browser never receives them. The keys are
-      // omitted rather than blanked because the PUT merges per key.
-      const hostConfigVisible = resolveEdition(process.env.OD_EDITION) !== 'nextore'
-        || nextoreSessionIsAdmin((res.locals as { nextoreSession?: unknown }).nextoreSession);
+      // NEXTORE: provider credentials are write-only. No browser receives
+      // them, administrator sessions included, so a key can never reach
+      // history, an extension, or a screenshot. The settings page reads and
+      // writes provider state through the module channel instead. Model
+      // preferences stay readable because they carry no secret.
+      if (resolveEdition(process.env.OD_EDITION) !== 'nextore') {
+        res.json({ config });
+        return;
+      }
+      const redacted = withoutNextoreHostConfig(config) as Record<string, unknown>;
       res.json({
-        config: hostConfigVisible ? config : withoutNextoreHostConfig(config),
+        config: config.agentModels ? { ...redacted, agentModels: config.agentModels } : redacted,
       });
     } catch (err: any) {
       res
@@ -876,6 +882,17 @@ export function registerMediaRoutes(app: Express, ctx: RegisterMediaRoutesDeps) 
       && !nextoreSessionIsAdmin((res.locals as { nextoreSession?: unknown }).nextoreSession)
       && nextoreHostConfigKeysIn(req.body).length > 0) {
       req.body = withoutNextoreHostConfig(req.body);
+    }
+    // NEXTORE: an administrator's browser no longer receives provider
+    // credentials, so an echoed `agentCliEnv` payload is only ever a partial
+    // view. Merge it over the stored values, and never accept a secret key
+    // from HTTP at all — the module channel is the only writer.
+    if (resolveEdition(process.env.OD_EDITION) === 'nextore'
+      && Object.prototype.hasOwnProperty.call(req.body ?? {}, 'agentCliEnv')) {
+      const stored = await readAppConfig(RUNTIME_DATA_DIR);
+      const merged = mergeBrowserAgentCliEnv(stored.agentCliEnv, req.body.agentCliEnv);
+      if (merged) req.body.agentCliEnv = merged;
+      else delete req.body.agentCliEnv;
     }
     try {
       const currentConfig = await readAppConfig(RUNTIME_DATA_DIR);

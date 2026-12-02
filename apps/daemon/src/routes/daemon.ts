@@ -77,6 +77,8 @@ export function registerDaemonRoutes(app: Express, deps: RegisterDaemonRoutesDep
         piPlatformKeyBareName: 1,
         dshBindHomeChecked: 1,
         dshPatchReloadStartup: 1,
+        nextoreHostConfigApi: 1,
+        agentProviderRedacted: 1,
         commentNotifyRecipients: 1,
         sandboxModelProxy: 1,
         dshCompanionAdminInstall: 1,

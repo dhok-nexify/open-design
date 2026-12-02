@@ -459,6 +459,7 @@ import { createRecipientCache, resolveProjectManageRecipients } from './nextore/
 import { notifyCommentSafely, type CommentNotifyDeps } from './nextore/comment-notify.js';
 import { createNotificationOutboxDelivery } from './nextore/notification-outbox.js';
 import { registerNextoreEventRoutes } from './nextore/events/routes.js';
+import { registerNextoreHostConfigRoutes } from './nextore/host-config/routes.js';
 import {
   nextoreRuntimeEndpoint,
   nextoreRuntimeEnv,
@@ -3515,6 +3516,13 @@ export async function startServer({
       process.env.NEXTORE_EVENT_SECRET ?? '',
       process.env.NEXTORE_EVENT_SECRET_PREVIOUS ?? '',
     ].filter(Boolean);
+    registerNextoreHostConfigRoutes(app, {
+      secrets: () => [
+        process.env.NEXTORE_EVENT_SECRET ?? '',
+        process.env.NEXTORE_EVENT_SECRET_PREVIOUS ?? '',
+      ].filter(Boolean),
+      dataDir: RUNTIME_DATA_DIR,
+    });
     registerNextoreEventRoutes(app, {
       db: () => db,
       secrets: eventSecrets,
