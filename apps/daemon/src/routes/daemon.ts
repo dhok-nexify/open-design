@@ -67,6 +67,14 @@ export function registerDaemonRoutes(app: Express, deps: RegisterDaemonRoutesDep
     res.json({
       ok: true,
       version: versionInfo.version,
+      // Cheap deployment fingerprint: each entry names a behaviour a deploy
+      // must contain. Bumping one is how a roll-out can be checked without
+      // reading the installed tree.
+      features: {
+        sandboxWritableDirectories: 1,
+        piPlatformBridge: 2,
+        dshCompanionAdminInstall: 1,
+      },
       bindHost: host,
       port: deps.getResolvedPort(),
       dataDir: paths.RUNTIME_DATA_DIR,

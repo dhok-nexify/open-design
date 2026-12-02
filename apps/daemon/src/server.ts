@@ -15895,8 +15895,13 @@ export async function startServer({
       // The sandbox gives the child a throwaway HOME, so the Harness profile is
       // only reachable when DSH_HOME names the host directory explicitly. This
       // applies to external-provider runs too, not just the platform bridge.
-      const nextoreDshHome = edition === 'nextore' && def.id === 'deepseek-harness'
-        ? resolveDshRuntimeHome({ ...agentSpawnEnv, ...(mmdRouteLaunchEnv || {}) })
+      const nextoreDshEnv = { ...agentSpawnEnv, ...(mmdRouteLaunchEnv || {}) };
+      // Only bind a profile that exists: bubblewrap cannot bind a missing
+      // source, and an unconfigured Harness should report its own error.
+      const nextoreDshHome = edition === 'nextore'
+        && def.id === 'deepseek-harness'
+        && hasOpenDesignProfile(nextoreDshEnv)
+        ? resolveDshRuntimeHome(nextoreDshEnv)
         : null;
       const nextoreSandboxWritable = [
         ...(nextoreProfileBridge?.writableDirectories ?? []),
