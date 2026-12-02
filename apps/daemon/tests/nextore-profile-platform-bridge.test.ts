@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
@@ -137,6 +137,8 @@ describe('pi platform bridge', () => {
       apiKey: `$${NEXTORE_PLATFORM_KEY_ENV}`,
       models: [{ id: 'fast', name: 'fast' }],
     });
+    // pi creates <agentDir>/sessions/<slug> without recursion.
+    expect((await stat(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'sessions'))).isDirectory()).toBe(true);
     expect(bridge.env[NEXTORE_PLATFORM_KEY_ENV]).toBe('member-token');
     expect(JSON.parse(await readFile(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'mcp.json'), 'utf8')))
       .toEqual({ servers: { local: {} } });

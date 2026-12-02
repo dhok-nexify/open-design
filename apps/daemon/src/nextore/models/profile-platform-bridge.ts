@@ -97,6 +97,10 @@ async function preparePiBridge(
   );
   try {
     await mkdir(runDir, { recursive: true, mode: 0o700 });
+    // pi resolves its session directory as <agentDir>/sessions/<project slug>
+    // and creates the slug without recursion, so the parent must already exist
+    // or the first prompt dies with ENOENT before the model is ever called.
+    await mkdir(path.join(runDir, 'sessions'), { recursive: true, mode: 0o700 });
     // Preserve the administrator's own files (MCP servers, settings, auth) so a
     // platform run keeps the tools the host configured. Only top-level files
     // are copied; session state lives in the project's `.pi` directory.
