@@ -234,12 +234,18 @@ export function NextoreArtifactDialog({
                 )}
               </div>
 
-              {releases.length > 0 ? (
+              {/* A one-file release is the file already offered above: a ZIP of it
+                  and its own Share… would repeat the two actions this dialog
+                  already has. Only a release with more than one file adds
+                  something here. */}
+              {releases.some((release) => release.files.length > 1) ? (
                 <div className={styles.downloads}>
                   <span className={styles.downloadLabel}>{t('nextore.artifact.releases.title')}</span>
                   {releaseError ? <p role="alert">{releaseError}</p> : null}
                   <ul className={styles.releaseList}>
-                    {releases.map((release) => (
+                    {releases
+                      .filter((release) => release.files.length > 1)
+                      .map((release) => (
                       <li key={release.releaseId} className={styles.releaseItem}>
                         <span className={styles.releaseMeta}>
                           <span className={styles.releaseVersion}>

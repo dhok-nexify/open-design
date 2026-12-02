@@ -479,7 +479,9 @@ export function PublicSharePage() {
         {view.status === 'error' ? (
           <div className={styles.sheet}>
             <div className={styles.state} role="alert">
-              <span className={styles.stateIcon} aria-hidden="true">!</span>
+              {view.code === 'share_needs_password' ? null : (
+                <span className={styles.stateIcon} aria-hidden="true">!</span>
+              )}
               <h1 className={styles.stateTitle}>
                 {view.code === 'share_expired'
                   ? copy.expiredTitle
@@ -529,12 +531,12 @@ export function PublicSharePage() {
                     >
                       {passwordBusy ? copy.passwordBusy : copy.passwordSubmit}
                     </button>
-                    {view.fallbackUrl ? (
-                      <a className={styles.secondaryAction} href={view.fallbackUrl} rel="noreferrer noopener">
-                        {copy.openInNextore}
-                      </a>
-                    ) : null}
                   </div>
+                  {view.fallbackUrl ? (
+                    <a className={styles.fallbackLink} href={view.fallbackUrl} rel="noreferrer noopener">
+                      {copy.openInNextore}
+                    </a>
+                  ) : null}
                 </form>
               ) : (
               <div className={styles.stateActions}>

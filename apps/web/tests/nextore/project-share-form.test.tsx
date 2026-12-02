@@ -46,23 +46,27 @@ describe('ProjectShareForm', () => {
 
   it('shows the link the daemon returns and keeps it after the dialog reopens', async () => {
     const sharedUrl = 'https://designer.test/share?key=abc';
+    // The key is host-independent; the form pins the link to this deployment so
+    // a recipient never lands on another host first.
+    const expectedUrl = window.location.origin + '/share?key=abc';
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ shared: true, url: sharedUrl })));
 
     renderForm();
-    const first = await screen.findByDisplayValue(sharedUrl);
-    expect((first as HTMLInputElement).value).toBe(sharedUrl);
+    const first = await screen.findByDisplayValue(expectedUrl);
+    expect((first as HTMLInputElement).value).toBe(expectedUrl);
 
     // Reopening mounts a fresh form. The read must render the identical string;
     // a project (folder) link must never fall back to the platform URL, which
     // renders an empty document viewer.
     cleanup();
     renderForm();
-    const second = await screen.findByDisplayValue(sharedUrl);
-    expect((second as HTMLInputElement).value).toBe(sharedUrl);
+    const second = await screen.findByDisplayValue(expectedUrl);
+    expect((second as HTMLInputElement).value).toBe(expectedUrl);
   });
 
-  it('renders the created link exactly as the create call returned it', async () => {
+  it('renders the created link pinned to this deployment', async () => {
     const sharedUrl = 'https://designer.test/share?key=created';
+    const expectedUrl = window.location.origin + '/share?key=created';
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
         return jsonResponse({
@@ -79,7 +83,7 @@ describe('ProjectShareForm', () => {
     renderForm();
     fireEvent.click(await screen.findByRole('button', { name: 'Create project link' }));
 
-    const input = await screen.findByDisplayValue(sharedUrl);
-    expect((input as HTMLInputElement).value).toBe(sharedUrl);
+    const input = await screen.findByDisplayValue(expectedUrl);
+    expect((input as HTMLInputElement).value).toBe(expectedUrl);
   });
 });

@@ -243,6 +243,27 @@
   outline-offset: 2px;
 }
 
+/* The NexTore fallback is an escape hatch, not a second choice: a quiet text
+   link keeps the primary action unambiguous. */
+.fallbackLink {
+  justify-self: center;
+  margin-block-start: 4px;
+  color: var(--text-soft);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fallbackLink:hover {
+  color: var(--text);
+}
+
+.fallbackLink:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
 .passwordError {
   margin: 0;
   font-size: 13px;
