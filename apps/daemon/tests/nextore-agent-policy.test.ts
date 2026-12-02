@@ -132,6 +132,22 @@ describe('resolveEnabledAgentIds', () => {
     ]);
   });
 
+  it('admits a runtime that brings its own provider even without a platform bridge', () => {
+    // pi and deepseek-harness speak ACP: the platform cannot broker them, but
+    // they reach models through their own configuration. Refusing them would
+    // hide a runtime the administrator explicitly exposed.
+    const enabled = resolveEnabledAgentIds([
+      { agentId: 'pi', protocol: 'acp', sources: ['external'] },
+      { agentId: 'deepseek-harness', protocol: 'acp' },
+      { agentId: 'devin', protocol: 'acp' },
+    ]);
+
+    expect(enabled.has('pi')).toBe(true);
+    expect(enabled.has('deepseek-harness')).toBe(true);
+    // A vendor-login runtime still has no external path, so it stays refused.
+    expect(enabled.has('devin')).toBe(false);
+  });
+
   it('records the built-in runtime protocol so callers never special-case it', () => {
     const policy = resolveNextoreAgentPolicy([]);
     expect(policy.protocols.get(DEFAULT_NEXTORE_AGENT_ID)).toBe('openai-chat');

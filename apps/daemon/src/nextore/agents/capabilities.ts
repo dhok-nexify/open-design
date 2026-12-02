@@ -3,6 +3,7 @@ import type { ByokChatProviderConfig, NextoreModelSource } from '@open-design/co
 
 import { agentCliGatewayKeys } from '../../app-config.js';
 import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
+import { PROFILE_BACKED_AGENT_IDS } from './profile-backed.js';
 import { nextoreProtocolRefusal, type NextoreAgentProtocol } from './policy.js';
 
 /**
@@ -21,9 +22,6 @@ import { nextoreProtocolRefusal, type NextoreAgentProtocol } from './policy.js';
  *   edition does not offer, and says so instead of presenting a control that
  *   would fail.
  */
-
-/** Runtimes whose provider config lives in a daemon-provisioned profile. */
-const PROFILE_BACKED_AGENT_IDS = new Set(['deepseek-harness', 'pi']);
 
 export interface NextoreRuntimeSourceSupport {
   available: boolean;

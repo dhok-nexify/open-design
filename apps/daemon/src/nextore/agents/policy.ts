@@ -7,6 +7,7 @@ import {
 import { BYOK_OPENCODE_AGENT_ID } from '../../runtimes/byok-opencode.js';
 import { parseEndpointTemplate } from '../models/endpoint-template.js';
 import { parseNextoreInstallables } from './install.js';
+import { nextoreRuntimeBringsOwnProvider } from './profile-backed.js';
 
 /**
  * Agent policy for the NexTore edition.
@@ -226,7 +227,14 @@ export function resolveNextoreAgentPolicy(
         // catalog will mark platform unavailable instead of hiding the agent.
         : protocolRefusal === 'endpoint_not_configured' && agentSources.has('external')
           ? null
-          : protocolRefusal;
+            // An ACP runtime has no platform bridge, but one that carries its own
+            // provider configuration (pi, deepseek-harness) is still runnable through
+            // the external source. Refusing it here would hide a runtime the
+            // administrator explicitly exposed; the catalog marks platform
+            // unavailable instead, so the member sees the reason next to the switch.
+            : protocolRefusal === 'bridge_unavailable' && nextoreRuntimeBringsOwnProvider(agentId)
+              ? null
+              : protocolRefusal;
     if (refusal !== null) {
       refused.push({ agentId, protocol: protocol ?? entry.protocol ?? '', reason: refusal });
       continue;
