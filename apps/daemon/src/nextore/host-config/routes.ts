@@ -29,6 +29,11 @@ export interface NextoreHostConfigRouteDeps {
   /** Shared secret(s); the previous value stays valid during rotation. */
   secrets: () => string[];
   dataDir: string;
+  /**
+   * The daemon's copy of the notification secret. Read only by the equality
+   * probe below; it is never returned, written, or logged.
+   */
+  notificationSecret?: () => string;
   /** Injected for tests so no socket is opened. */
   probe?: ProbeFn;
 }
@@ -390,5 +395,33 @@ export function registerNextoreHostConfigRoutes(
       apiKey,
     });
     res.status(200).json({ ok: outcome.ok, outcome });
+  }));
+
+  /**
+   * Proves both sides hold the same notification secret without either one
+   * sending it. The module submits HMAC(its secret, nonce) and the daemon answers
+   * whether that equals HMAC(its own secret, nonce), so only a single bit crosses
+   * the wire and the value never leaves its owner.
+   */
+  app.post('/api/nextore/internal/notification-secret-check', rawJson, guard(async (_req, res, body) => {
+    const nonce = typeof body.nonce === 'string' ? body.nonce.trim() : '';
+    const digest = typeof body.digest === 'string' ? body.digest.trim().toLowerCase() : '';
+    if (!nonce || nonce.length > 128 || !/^[0-9a-f]{64}$/u.test(digest)) {
+      sendError(res, 400, 'challenge_invalid');
+      return;
+    }
+    const secret = (deps.notificationSecret?.() ?? '').trim();
+    if (!secret) {
+      res.json({ ok: true, state: 'not_configured' });
+      return;
+    }
+    const expected = createHmac('sha256', secret).update(nonce, 'utf8').digest();
+    const provided = Buffer.from(digest, 'hex');
+    res.json({
+      ok: true,
+      state: provided.length === expected.length && timingSafeEqual(provided, expected)
+        ? 'consistent'
+        : 'mismatch',
+    });
   }));
 }

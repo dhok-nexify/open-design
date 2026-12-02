@@ -3522,6 +3522,7 @@ export async function startServer({
         process.env.NEXTORE_EVENT_SECRET_PREVIOUS ?? '',
       ].filter(Boolean),
       dataDir: RUNTIME_DATA_DIR,
+      notificationSecret: () => process.env.NEXTORE_NOTIFICATION_SECRET ?? '',
     });
     registerNextoreEventRoutes(app, {
       db: () => db,

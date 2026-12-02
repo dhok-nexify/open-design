@@ -32,12 +32,13 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function start(probe?: ProbeFn): Promise<string> {
+async function start(probe?: ProbeFn, notificationSecret?: string): Promise<string> {
   const app = express();
   registerNextoreHostConfigRoutes(app, {
     secrets: () => [SECRET],
     dataDir: dataDir(),
     ...(probe ? { probe } : {}),
+    ...(notificationSecret === undefined ? {} : { notificationSecret: () => notificationSecret }),
   });
   const server = http.createServer(app);
   servers.push(server);
@@ -121,6 +122,59 @@ describe('browser env writes', () => {
   it('keeps every stored key when the client echoes an empty object', () => {
     const stored = { opencode: { OPENAI_BASE_URL: 'https://api.deepseek.com/v1', OPENAI_API_KEY: 'sk-stored' } };
     expect(mergeBrowserAgentCliEnv(stored, {})).toEqual(stored);
+  });
+});
+
+describe('notification secret probe', () => {
+  const NONCE = 'nonce-123';
+
+  function digest(secret: string): string {
+    return createHmac('sha256', secret).update(NONCE, 'utf8').digest('hex');
+  }
+
+  it('reports consistent when both sides hold the same value', async () => {
+    const base = await start(undefined, 'notify-secret');
+    const result = await call(base, 'POST', '/api/nextore/internal/notification-secret-check', {
+      nonce: NONCE,
+      digest: digest('notify-secret'),
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.state).toBe('consistent');
+  });
+
+  it('reports mismatch without revealing either value', async () => {
+    const base = await start(undefined, 'notify-secret');
+    const result = await call(base, 'POST', '/api/nextore/internal/notification-secret-check', {
+      nonce: NONCE,
+      digest: digest('other-secret'),
+    });
+    expect(result.body.state).toBe('mismatch');
+    expect(JSON.stringify(result.body)).not.toContain('notify-secret');
+  });
+
+  it('reports not_configured when the daemon has no notification secret', async () => {
+    const base = await start();
+    const result = await call(base, 'POST', '/api/nextore/internal/notification-secret-check', {
+      nonce: NONCE,
+      digest: digest('anything'),
+    });
+    expect(result.body.state).toBe('not_configured');
+  });
+
+  it('rejects a malformed challenge and an unsigned request', async () => {
+    const base = await start(undefined, 'notify-secret');
+    const bad = await call(base, 'POST', '/api/nextore/internal/notification-secret-check', {
+      nonce: NONCE,
+      digest: 'not-hex',
+    });
+    expect(bad.status).toBe(400);
+
+    const unsigned = await fetch(base + '/api/nextore/internal/notification-secret-check', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ nonce: NONCE, digest: digest('notify-secret') }),
+    });
+    expect(unsigned.status).toBe(401);
   });
 });
 
