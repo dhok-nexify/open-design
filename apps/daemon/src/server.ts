@@ -3414,6 +3414,10 @@ export async function startServer({
         return {
           agents: response.agents ?? [],
           protocolEndpoints: response.protocolEndpoints ?? [],
+          // The module publishes the pinned packages an administrator allows
+          // Designer to install. Dropping this field made the install button
+          // unreachable no matter what the settings page said.
+          installables: response.installables ?? [],
         };
       },
       // Fallback only, for a module version that does not publish surfaces yet.

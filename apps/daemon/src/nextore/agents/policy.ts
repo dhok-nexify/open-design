@@ -76,6 +76,8 @@ export interface NextoreAgentsResponse {
   supportedProtocols?: string[];
   /** Surfaces published on the administrator's Agent page, read live. */
   protocolEndpoints?: NextoreProtocolEndpoint[];
+  /** Pinned packages the administrator allows Designer to install. */
+  installables?: { agentId: string; packageSpec?: string; package?: string }[];
 }
 
 /** Everything the module answers about the capability, in one read. */

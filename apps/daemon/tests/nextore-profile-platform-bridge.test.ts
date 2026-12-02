@@ -10,6 +10,7 @@ import {
   parseNextoreProfilePlatformModel,
 } from '../src/nextore/agents/profile-backed.js';
 import { resolveNextoreRunProvider } from '../src/nextore/models/resolve-run-provider.js';
+import { resolveNextoreAgentPolicy } from '../src/nextore/agents/policy.js';
 import {
   NEXTORE_PLATFORM_KEY_ENV,
   prepareNextoreProfilePlatformBridge,
@@ -52,6 +53,18 @@ describe('profile-backed platform selection', () => {
       modelId: 'fast',
     });
     expect(parseNextoreProfilePlatformModel('sonnet')).toBeNull();
+  });
+
+  it('carries pinned install packages from the module response', () => {
+    const policy = resolveNextoreAgentPolicy({
+      agents: [],
+      installables: [
+        { agentId: 'deepseek-harness', packageSpec: '@deepseek-ai/dsh@0.1.2-rc.1' },
+        { agentId: 'pi', packageSpec: '@mariozechner/pi-coding-agent@0.73.1' },
+      ],
+    });
+    expect(policy.installables.get('deepseek-harness')).toBe('@deepseek-ai/dsh@0.1.2-rc.1');
+    expect(policy.installables.get('pi')).toBe('@mariozechner/pi-coding-agent@0.73.1');
   });
 
   it('marks the platform source available for profile-backed runtimes', () => {
