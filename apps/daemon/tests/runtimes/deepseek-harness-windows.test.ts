@@ -27,6 +27,15 @@ import {
 
 const require = createRequire(import.meta.url);
 
+/**
+ * Tree reaping needs OS process enumeration. A sandboxed or locked-down host
+ * can deny `Get-CimInstance Win32_Process`; the case then has nothing to prove
+ * and says so instead of failing on a cleanup it never reached.
+ */
+const processEnumerationAvailable = await listProcessSnapshots()
+  .then((rows) => rows.some((row) => row.pid === process.pid))
+  .catch(() => false);
+
 function writeFakeDshCarrier(dir: string): string {
   const fixture = path.resolve('tests/fixtures/dsh-profile/fake-dsh.ts');
   const tsxLoader = pathToFileURL(require.resolve('tsx')).href;
@@ -185,9 +194,13 @@ describe('DeepSeek Harness Windows carrier', () => {
     }
   });
 
-  it.runIf(process.platform === 'win32')(
+  it(
     'reaps the cmd shim and its carrier child as one bounded process tree',
-    async () => {
+    async (context) => {
+      if (process.platform !== 'win32') context.skip('Windows-only carrier shim');
+      if (!processEnumerationAvailable) {
+        context.skip('Windows process enumeration is unavailable on this host');
+      }
       const dir = mkdtempSync(path.join(tmpdir(), 'od-dsh-tree-'));
       let child: ReturnType<typeof spawn> | undefined;
       try {
@@ -220,12 +233,29 @@ describe('DeepSeek Harness Windows carrier', () => {
         expect(tree.filter((pid) => live.has(pid))).toEqual([]);
       } finally {
         if (child && child.exitCode === null) child.kill();
-        rmSync(dir, { recursive: true, force: true });
+        await removeTempDir(dir);
       }
     },
     15_000,
   );
 });
+
+/**
+ * Windows keeps a directory busy while any process still has it as its working
+ * directory, and that handle can outlive a kill by a moment. Retry briefly so a
+ * real assertion failure is not masked by EPERM from the teardown.
+ */
+async function removeTempDir(directory: string): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      rmSync(directory, { recursive: true, force: true });
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  rmSync(directory, { recursive: true, force: true });
+}
 
 async function waitFor(predicate: () => boolean): Promise<void> {
   const deadline = Date.now() + 10_000;
