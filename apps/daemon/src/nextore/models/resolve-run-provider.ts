@@ -14,6 +14,10 @@ import {
   nextoreExternalProvider,
   nextoreExternalSupport,
 } from '../agents/capabilities.js';
+import {
+  nextoreProfilePlatformSelection,
+  nextoreRuntimeBringsOwnProvider,
+} from '../agents/profile-backed.js';
 import type { NextoreAgentProtocol } from '../agents/policy.js';
 
 /**
@@ -179,6 +183,14 @@ export function resolveNextoreRunProvider(input: NextoreRunProviderInput): Nexto
   // the model, so the CLI does not need a platform catalog key in `--model`.
   const anthropic = protocol === 'anthropic-messages';
 
+  // pi and DeepSeek Harness read their provider from their own configuration,
+  // which the daemon writes for this run (see profile-platform-bridge). They
+  // still address the same module endpoint; the provider-qualified model name
+  // is what those CLIs need in order to pick the injected provider.
+  const profileSelection = !anthropic && nextoreRuntimeBringsOwnProvider(agentId)
+    ? nextoreProfilePlatformSelection(agentId, modelKey)
+    : null;
+
   return {
     ok: true,
     source,
@@ -186,7 +198,11 @@ export function resolveNextoreRunProvider(input: NextoreRunProviderInput): Nexto
     // An OpenAI-shaped runtime still needs a model string; use the catalog key
     // so diagnostics record what the user actually selected. Claude omits
     // `--model` and lets the gateway route from the endpoint template.
-    model: anthropic ? 'default' : modelKey,
+    model: anthropic
+      ? 'default'
+      : profileSelection
+        ? profileSelection.model
+        : modelKey,
     modelKey,
     byokProvider: anthropic
       ? { protocol: 'anthropic', apiKey: accessToken }

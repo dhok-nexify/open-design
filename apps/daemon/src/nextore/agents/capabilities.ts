@@ -80,7 +80,12 @@ export function nextoreExternalProvider(
 export function nextorePlatformSupport(
   protocol: NextoreAgentProtocol | null,
   endpoints: ReadonlyMap<NextoreAgentProtocol, string>,
+  agentId?: string | null,
 ): NextoreRuntimeSourceSupport {
+  // A profile-backed runtime is bridged by writing its own provider config
+  // (see profile-platform-bridge), so the module's protocol verdict does not
+  // apply: it reaches the same platform gateway Claude and OpenCode use.
+  if (agentId && PROFILE_BACKED_AGENT_IDS.has(agentId)) return { available: true };
   if (!protocol) return { available: false, reason: 'protocol_unsupported' };
   const refusal = nextoreProtocolRefusal(protocol, endpoints);
   return refusal ? { available: false, reason: refusal } : { available: true };
@@ -93,7 +98,7 @@ export function nextoreRuntimeSourceMap(
   endpoints: ReadonlyMap<NextoreAgentProtocol, string>,
 ): NextoreRuntimeSourceMap {
   return {
-    platform: nextorePlatformSupport(protocol, endpoints),
+    platform: nextorePlatformSupport(protocol, endpoints, agentId),
     external: nextoreExternalSupport(agentId, env),
   };
 }

@@ -1,0 +1,235 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { nextorePlatformSupport } from '../src/nextore/agents/capabilities.js';
+import {
+  nextoreProfilePlatformSelection,
+  parseNextoreProfilePlatformModel,
+} from '../src/nextore/agents/profile-backed.js';
+import { resolveNextoreRunProvider } from '../src/nextore/models/resolve-run-provider.js';
+import {
+  NEXTORE_PLATFORM_KEY_ENV,
+  prepareNextoreProfilePlatformBridge,
+} from '../src/nextore/models/profile-platform-bridge.js';
+
+const directories: string[] = [];
+
+async function scratch(): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'od-nextore-profile-'));
+  directories.push(directory);
+  return directory;
+}
+
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+});
+
+const GATEWAY = 'https://site.example.com/api/designer/llm/fast/v1';
+
+describe('profile-backed platform selection', () => {
+  it('maps tier and catalog keys onto provider-qualified model names', () => {
+    expect(nextoreProfilePlatformSelection('pi', 'fast')).toEqual({
+      providerId: 'nextore',
+      modelId: 'fast',
+      model: 'nextore/fast',
+    });
+    expect(nextoreProfilePlatformSelection('deepseek-harness', 'expert')).toEqual({
+      providerId: 'nextore-expert',
+      modelId: 'expert',
+      model: 'nextore-expert/expert',
+    });
+    expect(nextoreProfilePlatformSelection('pi', 'model:42')).toEqual({
+      providerId: 'nextore',
+      modelId: 'model-42',
+      model: 'nextore/model-42',
+    });
+    expect(nextoreProfilePlatformSelection('claude', 'fast')).toBeNull();
+    expect(parseNextoreProfilePlatformModel('nextore-fast/fast')).toEqual({
+      providerId: 'nextore-fast',
+      modelId: 'fast',
+    });
+    expect(parseNextoreProfilePlatformModel('sonnet')).toBeNull();
+  });
+
+  it('marks the platform source available for profile-backed runtimes', () => {
+    expect(nextorePlatformSupport('acp', new Map(), 'pi')).toEqual({ available: true });
+    expect(nextorePlatformSupport('acp', new Map(), 'deepseek-harness')).toEqual({ available: true });
+    expect(nextorePlatformSupport('acp', new Map(), 'devin')).toEqual({
+      available: false,
+      reason: 'bridge_unavailable',
+    });
+  });
+
+  it('resolves the run provider to the injected provider name', () => {
+    const config = {
+      baseUrl: 'https://site.example.com',
+      oauthClientId: 'client',
+      designerBaseUrl: 'https://site.example.com/designer',
+      secretFile: '/tmp/secret',
+      trustProxy: null,
+      anthropicBaseUrl: null,
+    };
+    const base = {
+      config,
+      session: { accessToken: 'member-token' },
+      tier: 'fast',
+      modelKey: 'fast',
+    };
+    const pi = resolveNextoreRunProvider({ ...base, agentId: 'pi', protocol: 'acp' });
+    const dsh = resolveNextoreRunProvider({ ...base, agentId: 'deepseek-harness', protocol: 'acp' });
+
+    expect(pi.ok).toBe(true);
+    if (!pi.ok) throw new Error('expected pi provider');
+    expect(pi.model).toBe('nextore/fast');
+    expect(pi.byokProvider.baseUrl).toBe(GATEWAY);
+    expect(pi.byokProvider.apiKey).toBe('member-token');
+
+    expect(dsh.ok).toBe(true);
+    if (!dsh.ok) throw new Error('expected dsh provider');
+    expect(dsh.model).toBe('nextore-fast/fast');
+  });
+});
+
+describe('pi platform bridge', () => {
+  it('copies the host agent files and adds a run-scoped provider', async () => {
+    const root = await scratch();
+    const hostDir = path.join(root, 'pi-agent');
+    await mkdir(hostDir, { recursive: true });
+    await writeFile(path.join(hostDir, 'models.json'), JSON.stringify({
+      providers: { anthropic: { baseUrl: 'https://api.anthropic.com', api: 'anthropic-messages' } },
+    }));
+    await writeFile(path.join(hostDir, 'mcp.json'), JSON.stringify({ servers: { local: {} } }));
+
+    const bridge = await prepareNextoreProfilePlatformBridge({
+      agentId: 'pi',
+      providerId: 'nextore',
+      modelId: 'fast',
+      gatewayBaseUrl: GATEWAY,
+      apiKey: 'member-token',
+      dataDir: root,
+      runId: 'run-1',
+      env: { PI_CODING_AGENT_DIR: hostDir },
+    });
+    expect(bridge).not.toBeNull();
+    if (!bridge) return;
+
+    const models = JSON.parse(await readFile(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'models.json'), 'utf8'));
+    expect(models.providers.anthropic).toBeTruthy();
+    expect(models.providers.nextore).toEqual({
+      baseUrl: GATEWAY,
+      api: 'openai-completions',
+      apiKey: `$${NEXTORE_PLATFORM_KEY_ENV}`,
+      models: [{ id: 'fast', name: 'fast' }],
+    });
+    expect(bridge.env[NEXTORE_PLATFORM_KEY_ENV]).toBe('member-token');
+    expect(JSON.parse(await readFile(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'mcp.json'), 'utf8')))
+      .toEqual({ servers: { local: {} } });
+    expect(await readFile(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'models.json'), 'utf8'))
+      .not.toContain('member-token');
+
+    await bridge.cleanup();
+    await expect(readFile(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'models.json'), 'utf8'))
+      .rejects.toThrow();
+  });
+});
+
+describe('deepseek harness platform bridge', () => {
+  async function profile(root: string, patch: string): Promise<{ env: NodeJS.ProcessEnv; file: string }> {
+    const home = path.join(root, 'dsh-home');
+    const directory = path.join(home, 'profiles', 'open-design');
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, 'package.json'), JSON.stringify({ name: 'open-design-profile' }));
+    const file = path.join(directory, 'cordis.patch.yml');
+    if (patch) await writeFile(file, patch);
+    return { env: { DSH_HOME: home }, file };
+  }
+
+  it('merges a provider into the existing llm-pi-ai entry without losing the host provider', async () => {
+    const root = await scratch();
+    const { env, file } = await profile(root, `- id: system-prompt
+  config:
+    persona: test
+
+- id: llm-pi-ai
+  config:
+    providers:
+      deepseek:
+        apiKeyEnv: DEEPSEEK_API_KEY
+        api: openai-completions
+        baseURL: https://api.deepseek.com/v1
+        models:
+          - id: deepseek-chat
+`);
+
+    const bridge = await prepareNextoreProfilePlatformBridge({
+      agentId: 'deepseek-harness',
+      providerId: 'nextore-fast',
+      modelId: 'fast',
+      gatewayBaseUrl: GATEWAY,
+      apiKey: 'member-token',
+      dataDir: root,
+      runId: 'run-2',
+      env,
+    });
+    expect(bridge?.env[NEXTORE_PLATFORM_KEY_ENV]).toBe('member-token');
+
+    const parsed = parseYaml(await readFile(file, 'utf8')) as Array<Record<string, unknown>>;
+    const llm = parsed.find((entry) => entry.id === 'llm-pi-ai') as {
+      config: { providers: Record<string, Record<string, unknown>> };
+    };
+    expect(llm.config.providers.deepseek?.baseURL).toBe('https://api.deepseek.com/v1');
+    expect(llm.config.providers['nextore-fast']).toEqual({
+      apiKeyEnv: NEXTORE_PLATFORM_KEY_ENV,
+      api: 'openai-completions',
+      baseURL: GATEWAY,
+      models: [{ id: 'fast', name: 'fast' }],
+    });
+
+    const first = await readFile(file, 'utf8');
+    await prepareNextoreProfilePlatformBridge({
+      agentId: 'deepseek-harness',
+      providerId: 'nextore-fast',
+      modelId: 'fast',
+      gatewayBaseUrl: GATEWAY,
+      apiKey: 'member-token',
+      dataDir: root,
+      runId: 'run-3',
+      env,
+    });
+    expect(await readFile(file, 'utf8')).toBe(first);
+  });
+
+  it('refuses to touch an unreadable patch and explains why', async () => {
+    const root = await scratch();
+    const { env, file } = await profile(root, 'this: [is: not a list');
+    const before = await readFile(file, 'utf8');
+    await expect(prepareNextoreProfilePlatformBridge({
+      agentId: 'deepseek-harness',
+      providerId: 'nextore-fast',
+      modelId: 'fast',
+      gatewayBaseUrl: GATEWAY,
+      apiKey: 'member-token',
+      dataDir: root,
+      runId: 'run-4',
+      env,
+    })).rejects.toThrow(/not valid YAML/);
+    expect(await readFile(file, 'utf8')).toBe(before);
+  });
+
+  it('reports a missing profile instead of creating one', async () => {
+    const root = await scratch();
+    await expect(prepareNextoreProfilePlatformBridge({
+      agentId: 'deepseek-harness',
+      providerId: 'nextore-fast',
+      modelId: 'fast',
+      gatewayBaseUrl: GATEWAY,
+      apiKey: 'member-token',
+      dataDir: root,
+      runId: 'run-5',
+      env: { DSH_HOME: path.join(root, 'absent') },
+    })).rejects.toThrow(/no open-design profile/);
+  });
+});

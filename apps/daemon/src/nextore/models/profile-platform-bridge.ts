@@ -1,0 +1,271 @@
+/** @module nextore/models/profile-platform-bridge */
+import { existsSync } from 'node:fs';
+import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+
+import { resolveOpenDesignProfileDir } from '../../runtimes/defs/deepseek-harness.js';
+import { expandHomePath } from '../../runtimes/paths.js';
+
+/**
+ * Run-scoped platform provider injection for profile-backed runtimes.
+ *
+ * pi and DeepSeek Harness read their provider from their own configuration, so
+ * the environment contract that works for Claude (base URL + key in the child
+ * env) cannot reach them. This module writes the endpoint into the shape each
+ * runtime actually reads, immediately before its process is spawned:
+ *
+ * - pi gets a private agent directory for the run. The administrator's own
+ *   `models.json`, `auth.json` and `mcp.json` are copied in, then one
+ *   `nextore` provider is added whose key is a `$ENV` reference, so the member
+ *   token lives in the child environment and never on disk.
+ * - DeepSeek Harness gets one provider per endpoint merged into the
+ *   `llm-pi-ai` entry of the profile's `cordis.patch.yml`. The provider reads
+ *   its key through `apiKeyEnv`, so the same applies.
+ *
+ * Neither runtime is mutated globally by a single member's run: pi uses a
+ * throwaway directory, and the Harness patch only ever gains a provider whose
+ * credential is supplied per spawn.
+ */
+
+export const NEXTORE_PLATFORM_KEY_ENV = 'NEXTORE_PLATFORM_API_KEY';
+
+const PI_PROVIDER_ID = 'nextore';
+
+export interface NextoreProfilePlatformBridgeInput {
+  /** `pi` or `deepseek-harness`. */
+  agentId: string;
+  /** Provider id the run's model argument names. */
+  providerId: string;
+  /** Model id that provider advertises. */
+  modelId: string;
+  /** OpenAI-compatible module endpoint this run resolved. */
+  gatewayBaseUrl: string;
+  /** Member session token; passed to the child, never written to disk. */
+  apiKey: string;
+  /** Daemon data root; per-run pi directories live under it. */
+  dataDir: string;
+  runId: string;
+  /** Spawn environment, used to find the administrator's pi/DSH configuration. */
+  env: NodeJS.ProcessEnv;
+}
+
+export interface NextoreProfilePlatformBridge {
+  env: Record<string, string>;
+  cleanup: () => Promise<void>;
+}
+
+export class NextoreProfilePlatformError extends Error {
+  readonly code: 'pi_profile_failed' | 'dsh_profile_missing' | 'dsh_profile_invalid';
+
+  constructor(code: NextoreProfilePlatformError['code'], message: string) {
+    super(message);
+    this.name = 'NextoreProfilePlatformError';
+    this.code = code;
+  }
+}
+
+export async function prepareNextoreProfilePlatformBridge(
+  input: NextoreProfilePlatformBridgeInput,
+): Promise<NextoreProfilePlatformBridge | null> {
+  if (input.agentId === 'pi') return preparePiBridge(input);
+  if (input.agentId === 'deepseek-harness') return prepareDeepSeekHarnessBridge(input);
+  return null;
+}
+
+/** pi's own config-directory override, with the same ~ expansion as spawnEnvForAgent. */
+export function resolvePiAgentDir(env: NodeJS.ProcessEnv): string {
+  const configured = env.PI_CODING_AGENT_DIR?.trim();
+  return configured
+    ? path.resolve(expandHomePath(configured))
+    : path.join(homedir(), '.pi', 'agent');
+}
+
+function safeRunSegment(runId: string): string {
+  return runId.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80) || 'run';
+}
+
+async function preparePiBridge(
+  input: NextoreProfilePlatformBridgeInput,
+): Promise<NextoreProfilePlatformBridge> {
+  const runDir = path.join(
+    input.dataDir,
+    'nextore-profiles',
+    'pi',
+    safeRunSegment(input.runId),
+  );
+  try {
+    await mkdir(runDir, { recursive: true, mode: 0o700 });
+    // Preserve the administrator's own files (MCP servers, settings, auth) so a
+    // platform run keeps the tools the host configured. Only top-level files
+    // are copied; session state lives in the project's `.pi` directory.
+    await copyAgentFiles(resolvePiAgentDir(input.env), runDir);
+
+    const modelsPath = path.join(runDir, 'models.json');
+    const document = await readJsonObject(modelsPath);
+    const providers = isRecord(document.providers) ? document.providers : {};
+    providers[PI_PROVIDER_ID] = {
+      baseUrl: input.gatewayBaseUrl,
+      api: 'openai-completions',
+      // pi expands a leading $ as an environment reference, which keeps the
+      // member token out of the file.
+      apiKey: `$${NEXTORE_PLATFORM_KEY_ENV}`,
+      models: [{ id: input.modelId, name: input.modelId }],
+    };
+    document.providers = providers;
+    await writeFile(modelsPath, `${JSON.stringify(document, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+  } catch (error) {
+    await rm(runDir, { recursive: true, force: true }).catch(() => {});
+    throw new NextoreProfilePlatformError(
+      'pi_profile_failed',
+      `Designer could not prepare the pi provider for this run: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  return {
+    env: {
+      PI_CODING_AGENT_DIR: runDir,
+      [NEXTORE_PLATFORM_KEY_ENV]: input.apiKey,
+    },
+    cleanup: () => rm(runDir, { recursive: true, force: true }),
+  };
+}
+
+async function copyAgentFiles(fromDir: string, toDir: string): Promise<void> {
+  let entries;
+  try {
+    entries = await readdir(fromDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const target = path.join(toDir, entry.name);
+    try {
+      await copyFile(path.join(fromDir, entry.name), target);
+      // auth.json holds the administrator's own credentials; keep it private.
+      await chmod(target, 0o600).catch(() => {});
+    } catch {
+      // A file we cannot copy must not take the run down; the platform
+      // provider is the only one this run needs.
+    }
+  }
+}
+
+async function readJsonObject(file: string): Promise<Record<string, unknown>> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(file, 'utf8'));
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+async function prepareDeepSeekHarnessBridge(
+  input: NextoreProfilePlatformBridgeInput,
+): Promise<NextoreProfilePlatformBridge> {
+  const profileDir = resolveOpenDesignProfileDir(input.env);
+  const patchPath = path.join(profileDir, 'cordis.patch.yml');
+  if (!existsSync(path.join(profileDir, 'package.json'))) {
+    throw new NextoreProfilePlatformError(
+      'dsh_profile_missing',
+      'DeepSeek Harness has no open-design profile on this host. Install the official dsh CLI and let Designer add its connection component, then retry.',
+    );
+  }
+  await enqueueDshPatchWrite(() => ensureDshProvider(patchPath, input));
+  return {
+    env: { [NEXTORE_PLATFORM_KEY_ENV]: input.apiKey },
+    cleanup: async () => {},
+  };
+}
+
+let dshPatchWriteQueue: Promise<unknown> = Promise.resolve();
+
+/** Serialize patch edits; two concurrent runs must not lose each other's provider. */
+function enqueueDshPatchWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = dshPatchWriteQueue.then(task, task);
+  dshPatchWriteQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+/**
+ * Merge one provider into the profile's `llm-pi-ai` entry.
+ *
+ * The entry is shared with every provider the administrator configured, so it
+ * is read, merged and written whole. An unreadable file is never overwritten:
+ * a bad patch already breaks the runtime, and replacing it with a partial one
+ * would hide the cause.
+ */
+async function ensureDshProvider(
+  patchPath: string,
+  input: NextoreProfilePlatformBridgeInput,
+): Promise<void> {
+  let raw = '';
+  try {
+    raw = await readFile(patchPath, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new NextoreProfilePlatformError(
+        'dsh_profile_invalid',
+        `Designer could not read the DeepSeek Harness profile: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  let entries: unknown;
+  try {
+    entries = raw.trim() ? parseYaml(raw) : [];
+  } catch (error) {
+    throw new NextoreProfilePlatformError(
+      'dsh_profile_invalid',
+      `The DeepSeek Harness profile patch is not valid YAML, so Designer left it untouched: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (entries === null || entries === undefined) entries = [];
+  if (!Array.isArray(entries)) {
+    throw new NextoreProfilePlatformError(
+      'dsh_profile_invalid',
+      'The DeepSeek Harness profile patch is not a list, so Designer left it untouched.',
+    );
+  }
+
+  let entry = entries.find(
+    (candidate) => isRecord(candidate) && candidate.id === 'llm-pi-ai',
+  ) as Record<string, unknown> | undefined;
+  if (!entry) {
+    entry = { id: 'llm-pi-ai', config: {} };
+    entries.push(entry);
+  }
+  const config = isRecord(entry.config) ? entry.config : {};
+  const providers = isRecord(config.providers) ? config.providers : {};
+  providers[input.providerId] = {
+    apiKeyEnv: NEXTORE_PLATFORM_KEY_ENV,
+    api: 'openai-completions',
+    baseURL: input.gatewayBaseUrl,
+    models: [{ id: input.modelId, name: input.modelId }],
+  };
+  config.providers = providers;
+  entry.config = config;
+
+  const serialized = stringifyYaml(entries, { indent: 2, lineWidth: 0 });
+  if (serialized === raw) return;
+
+  const backup = `${patchPath}.nextore-backup`;
+  if (!existsSync(backup) && raw) {
+    await copyFile(patchPath, backup).catch(() => {});
+  }
+  const temporary = `${patchPath}.nextore-${process.pid}-tmp`;
+  await writeFile(temporary, serialized, { encoding: 'utf8', mode: 0o600 });
+  await rename(temporary, patchPath);
+}

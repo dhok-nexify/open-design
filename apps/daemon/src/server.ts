@@ -460,6 +460,13 @@ import {
   nextoreRuntimeEndpoint,
   nextoreRuntimeEnv,
 } from './nextore/models/platform-runtime-env.js';
+import {
+  prepareNextoreProfilePlatformBridge,
+} from './nextore/models/profile-platform-bridge.js';
+import {
+  isProfileBackedAgent,
+  parseNextoreProfilePlatformModel,
+} from './nextore/agents/profile-backed.js';
 import { invalidateAllProjectAccess } from './nextore/acl/invalidation.js';
 import { nextoreHealthMetadata } from './nextore/routes.js';
 import {
@@ -15009,8 +15016,13 @@ export async function startServer({
         ? path.join(os.tmpdir(), `od-agy-${run.id}.log`)
         : undefined;
     const promptFile = await preparePromptFileForAgent(def, composed, run.id);
+    // Set once a profile-backed runtime gets a run-scoped provider directory.
+    // The prompt cleanup is the one path every exit already calls, so the
+    // throwaway directory is removed with it.
+    let cleanupNextoreProfileBridge = () => {};
     const cleanupPromptFile = () => {
       if (promptFile) promptFile.cleanup().catch(() => {});
+      cleanupNextoreProfileBridge();
     };
 
     // Codex CLI parses config.toml before processing any -c overrides. An
@@ -15844,12 +15856,44 @@ export async function startServer({
             }
           : undefined,
       );
+      // pi and DeepSeek Harness read their provider from their own config
+      // files, so a platform run must write the resolved endpoint into the
+      // shape each CLI reads. The bridge returns a throwaway directory (pi) or
+      // just the credential variable (DSH), never a shared secret file.
+      const nextoreProfileModel = edition === 'nextore'
+        && isProfileBackedAgent(def.id)
+        ? parseNextoreProfilePlatformModel(safeModel)
+        : null;
+      const nextorePlatformKey = typeof byokProvider?.apiKey === 'string'
+        ? byokProvider.apiKey.trim()
+        : '';
+      const nextorePlatformUrl = typeof byokProvider?.baseUrl === 'string'
+        ? byokProvider.baseUrl.trim()
+        : '';
+      const nextoreProfileBridge = nextoreProfileModel && nextorePlatformKey && nextorePlatformUrl
+        ? await prepareNextoreProfilePlatformBridge({
+            agentId: def.id,
+            providerId: nextoreProfileModel.providerId,
+            modelId: nextoreProfileModel.modelId,
+            gatewayBaseUrl: nextorePlatformUrl,
+            apiKey: nextorePlatformKey,
+            dataDir: RUNTIME_DATA_DIR,
+            runId: run.id,
+            env: { ...agentSpawnEnv, ...(mmdRouteLaunchEnv || {}) },
+          })
+        : null;
+      if (nextoreProfileBridge) {
+        cleanupNextoreProfileBridge = () => {
+          nextoreProfileBridge.cleanup().catch(() => {});
+        };
+      }
       const env = applyAgentLaunchEnv({
         ...agentSpawnEnv,
         ...(mmdRouteLaunchEnv || {}),
         ...odMediaEnv,
         ...(byokOpenCodeProvider ? byokOpenCodeProvider.env : {}),
         ...nextoreRuntimeEnvForRun,
+        ...(nextoreProfileBridge ? nextoreProfileBridge.env : {}),
         ...await openDesignAmrTraceEnvForRun({
           agentId: def.id,
           runId: run.id,

@@ -40,6 +40,10 @@ import {
 } from './preferences.js';
 import { nextoreExternalSupport } from './agents/capabilities.js';
 import {
+  isNextorePlatformProviderId,
+  nextoreRuntimeBringsOwnProvider,
+} from './agents/profile-backed.js';
+import {
   DEFAULT_NEXTORE_AGENT_ID,
   nextoreProtocolRefusal,
   type NextoreAgentProtocol,
@@ -107,14 +111,20 @@ async function platformModelSource(
   protocol: NextoreAgentProtocol | null,
   endpoints: ReadonlyMap<NextoreAgentProtocol, string>,
   allowed: boolean,
+  agentId?: string | null,
 ): Promise<NextoreModelSourceOption> {
   if (!allowed) {
     return { source: 'platform', available: false, reason: 'source_not_enabled', models: [] };
   }
-  if (!protocol) {
+  // pi / DeepSeek Harness are bridged by a run-scoped provider file, so an
+  // ACP declaration no longer means "platform unavailable" for them.
+  const profileBacked = Boolean(agentId && nextoreRuntimeBringsOwnProvider(agentId));
+  if (!protocol && !profileBacked) {
     return { source: 'platform', available: false, reason: 'protocol_unsupported', models: [] };
   }
-  const refusal = nextoreProtocolRefusal(protocol, endpoints);
+  const refusal = profileBacked || !protocol
+    ? null
+    : nextoreProtocolRefusal(protocol, endpoints);
   if (refusal) {
     return { source: 'platform', available: false, reason: refusal, models: [] };
   }
@@ -212,10 +222,19 @@ function externalModelSource(
   const availability = allowed
     ? externalAvailability(agentId, env, detected)
     : { available: false, reason: 'source_not_enabled' };
+  // A DeepSeek Harness platform run leaves its provider in the shared
+  // profile, and `--models` reads that profile back. Those ids are not
+  // runnable through the external source, so hide them there.
+  const visibleModels = agentId === 'deepseek-harness'
+    ? (detected.models ?? []).filter((model) => {
+        const provider = typeof model.id === 'string' ? model.id.split('/')[0] ?? '' : '';
+        return !isNextorePlatformProviderId(provider);
+      })
+    : (detected.models ?? []);
   return {
     source: 'external',
     ...availability,
-    models: (detected.models ?? []).map((model) => ({
+    models: visibleModels.map((model) => ({
       modelKey: model.id,
       name: model.label || model.id,
       source: 'external' as const,
@@ -445,6 +464,7 @@ export function registerNextoreRoutes(
       protocol,
       policy.endpoints,
       allowedSources.has('platform'),
+      agentId,
     );
     const external = externalModelSource(
       agentId,

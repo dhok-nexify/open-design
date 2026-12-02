@@ -81,7 +81,7 @@ export function nextoreRuntimeRows(
         : support
     );
     const capability = {
-      platform: gate('platform', nextorePlatformSupport(protocol, policy.endpoints)),
+      platform: gate('platform', nextorePlatformSupport(protocol, policy.endpoints, def.id)),
       external: gate('external', nextoreExternalSupport(def.id, envForAgent(def.id))),
     };
 
