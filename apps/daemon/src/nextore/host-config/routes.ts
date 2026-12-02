@@ -68,6 +68,11 @@ export type ProbeFn = (input: {
   apiKey: string;
 }) => Promise<ProbeOutcome>;
 
+/**
+ * The module signs `timestamp.body` and sends `X-NXD-Timestamp` /
+ * `X-NXD-Signature: v1=<hex>`; this verifier matches that contract exactly.
+ */
+
 /** Lower-case, strip a trailing dot, and normalise IDN labels to punycode. */
 export function normalizeHost(raw: string): string {
   const host = (raw ?? '').trim().toLowerCase().replace(/\.+$/u, '');
@@ -134,7 +139,7 @@ export function keyFingerprint(apiKey: string): string {
 function signatureFor(secret: string, timestamp: string, rawBody: Buffer): string {
   return createHmac('sha256', secret)
     .update(timestamp, 'utf8')
-    .update('\n', 'utf8')
+    .update('.', 'utf8')
     .update(rawBody)
     .digest('hex');
 }
@@ -150,7 +155,7 @@ function verifySignature(
   rawBody: Buffer,
 ): boolean {
   const timestamp = headers.timestamp?.trim() ?? '';
-  const provided = (headers.signature ?? '').trim().replace(/^sha256=/u, '');
+  const provided = (headers.signature ?? '').trim().replace(/^v1=/u, '').replace(/^sha256=/u, '');
   if (!timestamp || !provided) return false;
   const seconds = Number(timestamp);
   if (!Number.isFinite(seconds)) return false;
@@ -289,8 +294,8 @@ export function registerNextoreHostConfigRoutes(
       const ok = verifySignature(
         deps.secrets(),
         {
-          timestamp: req.get('x-od-timestamp') ?? undefined,
-          signature: req.get('x-od-signature') ?? undefined,
+          timestamp: req.get('x-nxd-timestamp') ?? req.get('x-od-timestamp') ?? undefined,
+          signature: req.get('x-nxd-signature') ?? req.get('x-od-signature') ?? undefined,
         },
         raw,
       );

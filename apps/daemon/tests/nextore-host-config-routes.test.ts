@@ -50,13 +50,13 @@ async function start(probe?: ProbeFn): Promise<string> {
 function signedHeaders(raw: string, secret = SECRET, timestamp = Math.floor(Date.now() / 1000)) {
   const signature = createHmac('sha256', secret)
     .update(String(timestamp), 'utf8')
-    .update('\n', 'utf8')
+    .update('.', 'utf8')
     .update(raw, 'utf8')
     .digest('hex');
   return {
     'content-type': 'application/json',
-    'x-od-timestamp': String(timestamp),
-    'x-od-signature': 'sha256=' + signature,
+    'x-nxd-timestamp': String(timestamp),
+    'x-nxd-signature': 'v1=' + signature,
   };
 }
 
