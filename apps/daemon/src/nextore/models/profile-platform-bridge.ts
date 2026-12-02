@@ -29,7 +29,11 @@ import { expandHomePath } from '../../runtimes/paths.js';
  * credential is supplied per spawn.
  */
 
-export const NEXTORE_PLATFORM_KEY_ENV = 'NEXTORE_PLATFORM_API_KEY';
+// Not NEXTORE_-prefixed: the sandbox scrubs every NEXTORE_* variable, and this
+// one is a run-scoped member credential the CLI must be able to read. Callers
+// reference it as "$OD_MODEL_GATEWAY_KEY", which is pi's documented
+// interpolation form (docs/models.md: $NAME, ${NAME}, literal, or !command).
+export const NEXTORE_PLATFORM_KEY_ENV = 'OD_MODEL_GATEWAY_KEY';
 
 const PI_PROVIDER_ID = 'nextore';
 
@@ -123,8 +127,8 @@ async function preparePiBridge(
     providers[PI_PROVIDER_ID] = {
       baseUrl: input.gatewayBaseUrl,
       api: 'openai-completions',
-      // pi expands a leading $ as an environment reference, which keeps the
-      // member token out of the file.
+      // "$NAME" is pi's environment interpolation, so the member token stays
+      // out of the file and out of argv.
       apiKey: `$${NEXTORE_PLATFORM_KEY_ENV}`,
       models: [{ id: input.modelId, name: input.modelId }],
     };

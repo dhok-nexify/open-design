@@ -72,7 +72,8 @@ export function registerDaemonRoutes(app: Express, deps: RegisterDaemonRoutesDep
       // reading the installed tree.
       features: {
         sandboxWritableDirectories: 1,
-        piPlatformBridge: 3,
+        piPlatformBridge: 4,
+        piPlatformKeyInEnv: 1,
         sandboxModelProxy: 1,
         dshCompanionAdminInstall: 1,
         dshBundleShipped: 1,

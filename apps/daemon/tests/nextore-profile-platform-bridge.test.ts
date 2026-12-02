@@ -10,6 +10,7 @@ import {
   parseNextoreProfilePlatformModel,
 } from '../src/nextore/agents/profile-backed.js';
 import { resolveNextoreRunProvider } from '../src/nextore/models/resolve-run-provider.js';
+import { isScrubbedSandboxEnvKey } from '../src/sandbox/env-scrub.js';
 import { resolveNextoreAgentPolicy } from '../src/nextore/agents/policy.js';
 import {
   NEXTORE_PLATFORM_KEY_ENV,
@@ -107,6 +108,13 @@ describe('profile-backed platform selection', () => {
 });
 
 describe('pi platform bridge', () => {
+  it('keeps the gateway key env readable inside the sandbox', () => {
+    // Regression: NEXTORE_-prefixed names are scrubbed before spawn, which left
+    // pi resolving "$NEXTORE_PLATFORM_API_KEY" to an empty string and the module
+    // answering 401 invalid_api_key.
+    expect(isScrubbedSandboxEnvKey(NEXTORE_PLATFORM_KEY_ENV)).toBe(false);
+  });
+
   it('copies the host agent files and adds a run-scoped provider', async () => {
     const root = await scratch();
     const hostDir = path.join(root, 'pi-agent');
