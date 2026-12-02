@@ -17,6 +17,7 @@ import { execAgentFile } from './runtimes/invocation.js';
 import { applyAgentLaunchEnv, resolveAgentLaunch } from './runtimes/launch.js';
 import { getAgentDef } from './runtimes/registry.js';
 import {
+  ensureDshProfileStartupPatchReload,
   hasOpenDesignProfile,
   resolveOpenDesignProfileDir,
 } from './runtimes/defs/deepseek-harness.js';
@@ -241,6 +242,15 @@ async function installDeepSeekHarnessCompanionOnce(options: {
       'COMPANION_INSTALL_FAILED',
       'DeepSeek Harness could not install the OpenDesign connection component. No agent selection was changed.',
     );
+  }
+
+  // `dsh plugin add` creates a profile whose patchReload defaults to "live",
+  // which needs an HMR service the OpenDesign bundle disables. Ask for the
+  // patch to be applied once at boot instead.
+  try {
+    await ensureDshProfileStartupPatchReload(childEnv);
+  } catch (error) {
+    console.warn('[od] DeepSeek Harness profile manifest was not updated', error instanceof Error ? error.message : error);
   }
 
   const after = await detectAgent(def, configuredEnv);

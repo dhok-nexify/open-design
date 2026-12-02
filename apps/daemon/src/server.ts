@@ -461,8 +461,8 @@ import {
   nextoreRuntimeEnv,
 } from './nextore/models/platform-runtime-env.js';
 import {
+  prepareNextoreDshRunHome,
   prepareNextoreProfilePlatformBridge,
-  resolveDshBindHome,
 } from './nextore/models/profile-platform-bridge.js';
 import {
   parseNextoreProfilePlatformModel,
@@ -15911,7 +15911,7 @@ export async function startServer({
       // Only bind a profile that exists: bubblewrap cannot bind a missing
       // source, and an unconfigured Harness should report its own error.
       const nextoreDshHome = edition === 'nextore' && def.id === 'deepseek-harness'
-        ? resolveDshBindHome(nextoreDshEnv)
+        ? await prepareNextoreDshRunHome(nextoreDshEnv)
         : null;
       const nextoreSandboxWritable = [
         ...(nextoreProfileBridge?.writableDirectories ?? []),

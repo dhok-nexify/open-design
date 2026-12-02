@@ -6,6 +6,7 @@ import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 import {
+  ensureDshProfileStartupPatchReload,
   hasOpenDesignProfile,
   resolveOpenDesignProfileDir,
 } from '../../runtimes/defs/deepseek-harness.js';
@@ -98,6 +99,29 @@ export function resolveDshRuntimeHome(env: NodeJS.ProcessEnv): string {
  */
 export function resolveDshBindHome(env: NodeJS.ProcessEnv): string | null {
   return hasOpenDesignProfile(env) ? resolveDshRuntimeHome(env) : null;
+}
+
+/**
+ * Prepares the Harness home for a run: repair the profile manifest so dsh
+ * applies its user patch layer once at boot ("startup") instead of watching it
+ * (which needs an HMR service this profile disables), then return the home to
+ * bind into the sandbox — or null when no profile exists.
+ *
+ * The repair is best-effort: a manifest we cannot read or rewrite must not stop
+ * the run, because dsh will report its own error with better context.
+ */
+export async function prepareNextoreDshRunHome(
+  env: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  try {
+    const outcome = await ensureDshProfileStartupPatchReload(env);
+    if (outcome === 'patched') {
+      console.log('[nextore] dsh profile patchReload repaired to startup');
+    }
+  } catch (error) {
+    console.warn('[nextore] dsh profile manifest could not be updated:', error instanceof Error ? error.message : String(error));
+  }
+  return resolveDshBindHome(env);
 }
 
 export async function prepareNextoreProfilePlatformBridge(

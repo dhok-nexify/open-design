@@ -11,6 +11,7 @@ import {
 } from '../src/nextore/agents/profile-backed.js';
 import { resolveNextoreRunProvider } from '../src/nextore/models/resolve-run-provider.js';
 import { isScrubbedSandboxEnvKey } from '../src/sandbox/env-scrub.js';
+import { ensureDshProfileStartupPatchReload } from '../src/runtimes/defs/deepseek-harness.js';
 import { resolveNextoreAgentPolicy } from '../src/nextore/agents/policy.js';
 import {
   NEXTORE_PLATFORM_KEY_ENV,
@@ -164,6 +165,26 @@ describe('pi platform bridge', () => {
 });
 
 describe('deepseek harness platform bridge', () => {
+  it('asks dsh to apply the user patch layer at startup, not by watching it', async () => {
+    const root = await scratch();
+    expect(await ensureDshProfileStartupPatchReload({ DSH_HOME: root })).toBe('missing-profile');
+
+    const profile = path.join(root, 'profiles', 'open-design');
+    await mkdir(profile, { recursive: true });
+    const manifestPath = path.join(profile, 'package.json');
+    await writeFile(manifestPath, JSON.stringify({
+      name: 'dsh-profile-open-design',
+      dsh: { profile: { bundles: ['dsh-base', '@open-design/dsh-runtime'], patchReload: 'live' } },
+      dependencies: { '@open-design/dsh-runtime': 'file:.open-design/x.tgz' },
+    }, null, 2));
+
+    expect(await ensureDshProfileStartupPatchReload({ DSH_HOME: root })).toBe('patched');
+    const rewritten = JSON.parse(await readFile(manifestPath, 'utf8'));
+    expect(rewritten.dsh.profile.patchReload).toBe('startup');
+    expect(rewritten.dsh.profile.bundles).toEqual(['dsh-base', '@open-design/dsh-runtime']);
+    expect(rewritten.dependencies['@open-design/dsh-runtime']).toBe('file:.open-design/x.tgz');
+    expect(await ensureDshProfileStartupPatchReload({ DSH_HOME: root })).toBe('unchanged');
+  });
   it('binds the Harness home only when an OpenDesign profile exists', async () => {
     const root = await scratch();
     // Crash guard: server.ts is @ts-nocheck, so this helper is the checked

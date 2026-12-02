@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { DEFAULT_MODEL_OPTION } from './shared.js';
@@ -27,6 +28,53 @@ function parseModels(stdout: string) {
         : {}),
     })),
   ];
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export type DshPatchReloadOutcome = 'missing-profile' | 'unchanged' | 'patched';
+
+/**
+ * dsh reads the profile user patch layer according to `dsh.profile.patchReload`.
+ * A profile created by `dsh plugin add` defaults to "live", which makes the boot
+ * sequence watch that layer and abort with "user patch-layer watching requires
+ * the Cordis HMR service" unless an HMR plugin is loaded. The OpenDesign bundle
+ * disables hmr on purpose, so the manifest must ask for "startup": the same
+ * patch, applied once at boot, which is all a headless stdio profile needs.
+ *
+ * Idempotent and non-destructive: every other manifest field is preserved, and
+ * a manifest that is missing or not valid JSON is left untouched.
+ */
+export async function ensureDshProfileStartupPatchReload(
+  env: NodeJS.ProcessEnv,
+): Promise<DshPatchReloadOutcome> {
+  const manifestPath = path.join(resolveOpenDesignProfileDir(env), 'package.json');
+  let raw: string;
+  try {
+    raw = await readFile(manifestPath, 'utf8');
+  } catch {
+    return 'missing-profile';
+  }
+  let manifest: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return 'unchanged';
+    manifest = parsed;
+  } catch {
+    return 'unchanged';
+  }
+  const dsh = isPlainObject(manifest.dsh) ? manifest.dsh : {};
+  const profile = isPlainObject(dsh.profile) ? dsh.profile : {};
+  if (profile.patchReload === 'startup') return 'unchanged';
+  profile.patchReload = 'startup';
+  dsh.profile = profile;
+  manifest.dsh = dsh;
+  const temporaryPath = `${manifestPath}.${process.pid}.tmp`;
+  await writeFile(temporaryPath, `${JSON.stringify(manifest, null, 2)}\n`, { encoding: 'utf8' });
+  await rename(temporaryPath, manifestPath);
+  return 'patched';
 }
 
 export function hasOpenDesignProfile(env: NodeJS.ProcessEnv): boolean {
