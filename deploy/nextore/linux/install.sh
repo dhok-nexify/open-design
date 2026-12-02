@@ -125,6 +125,7 @@ install -d -m 0750 "$ENV_DIR"
 if [ ! -f "$ENV_DIR/designer.env" ]; then
   install -m 0640 -o root -g "$SERVICE_USER" "$SCRIPT_DIR/designer.env.example" "$ENV_DIR/designer.env"
   sed -i "s|@DATA_DIR@|$DATA_DIR|g" "$ENV_DIR/designer.env"
+  sed -i "s|@RESOURCE_ROOT@|$PREFIX/apps/daemon|g" "$ENV_DIR/designer.env"
   echo "created $ENV_DIR/designer.env — fill in the NexTore values before starting"
 else
   echo "keeping existing $ENV_DIR/designer.env"

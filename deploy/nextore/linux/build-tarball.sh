@@ -30,6 +30,39 @@ mkdir -p "$STAGE/apps"
 
 pnpm --filter @open-design/daemon deploy --legacy --prod "$STAGE/apps/daemon"
 cp -R apps/daemon/vendor "$STAGE/apps/daemon/vendor"
+
+# The Harness connection component is a plugin bundle the daemon installs into
+# the user's dsh profile at runtime. A payload that omits it can never turn an
+# installed dsh into a working agent, so stage it under the daemon's resource
+# root (OD_RESOURCE_ROOT points here) with the same manifest the daemon checks.
+echo "packaging the DeepSeek Harness connection component"
+DSH_RESOURCE_DIR="$STAGE/apps/daemon/agent-runtimes/deepseek-harness"
+rm -rf "$DSH_RESOURCE_DIR"
+mkdir -p "$DSH_RESOURCE_DIR"
+pnpm --filter @open-design/dsh-runtime build
+pnpm -C packages/dsh-runtime pack --pack-destination "$DSH_RESOURCE_DIR"
+node - "$DSH_RESOURCE_DIR" <<'NODE'
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const dir = process.argv[2];
+const file = fs.readdirSync(dir).find((entry) => entry.endsWith('.tgz'));
+if (!file) throw new Error('dsh runtime tarball was not produced');
+const pkg = JSON.parse(fs.readFileSync('packages/dsh-runtime/package.json', 'utf8'));
+const sha256 = crypto.createHash('sha256')
+  .update(fs.readFileSync(path.join(dir, file)))
+  .digest('hex');
+fs.writeFileSync(
+  path.join(dir, 'manifest.json'),
+  JSON.stringify({
+    schemaVersion: 1,
+    packageName: '@open-design/dsh-runtime',
+    version: pkg.version,
+    file,
+    sha256,
+  }, null, 2) + '\n',
+);
+NODE
 mkdir -p "$STAGE/apps/web"
 cp -R apps/web/out "$STAGE/apps/web/out"
 cp LICENSE NOTICE "$STAGE/"

@@ -15875,12 +15875,24 @@ export async function startServer({
       const nextorePlatformUrl = typeof byokProvider?.baseUrl === 'string'
         ? byokProvider.baseUrl.trim()
         : '';
-      const nextoreProfileBridge = nextoreProfileModel && nextorePlatformKey && nextorePlatformUrl
+      // The sandbox has no route of its own: a platform URL must go through
+      // the daemon's model proxy, exactly like the environment path Claude
+      // uses. Without this the child resolves the provider but cannot connect.
+      const nextorePlatformGatewayUrl = nextorePlatformUrl && byokProxyEnabled
+        ? (() => {
+            const token = byokProxyRegistry.issue({
+              baseUrl: nextorePlatformUrl,
+              runId: typeof run.id === 'string' ? run.id : null,
+            });
+            return 'http://127.0.0.1:' + resolvedPort + '/api/byok/proxy/' + token;
+          })()
+        : nextorePlatformUrl;
+      const nextoreProfileBridge = nextoreProfileModel && nextorePlatformKey && nextorePlatformGatewayUrl
         ? await prepareNextoreProfilePlatformBridge({
             agentId: def.id,
             providerId: nextoreProfileModel.providerId,
             modelId: nextoreProfileModel.modelId,
-            gatewayBaseUrl: nextorePlatformUrl,
+            gatewayBaseUrl: nextorePlatformGatewayUrl,
             apiKey: nextorePlatformKey,
             dataDir: RUNTIME_DATA_DIR,
             runId: run.id,
