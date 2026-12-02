@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { scrubSandboxEnv } from './env-scrub.js';
 import type { SandboxCheck, SandboxCommand, SandboxProvider, SandboxRequest } from './provider.js';
 
@@ -69,6 +71,7 @@ export function buildBwrapArgs(
     '--bind',
     cwd,
     cwd,
+    ...extraWritableBinds(cwd, request.writableDirectories),
     '--dev',
     '/dev',
     '--proc',
@@ -91,6 +94,27 @@ export function buildBwrapArgs(
     request.command,
     ...request.args,
   ];
+}
+
+/**
+ * Additional writable binds for run-scoped runtime state.
+ *
+ * Absolute paths only, never the project cwd twice, and de-duplicated so a
+ * caller cannot grow the mount table by repeating an entry.
+ */
+function extraWritableBinds(
+  cwd: string,
+  directories: readonly string[] | undefined,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>([cwd]);
+  for (const directory of directories ?? []) {
+    const trimmed = typeof directory === 'string' ? directory.trim() : '';
+    if (!trimmed || !path.isAbsolute(trimmed) || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push('--bind', trimmed, trimmed);
+  }
+  return out;
 }
 
 export function createBwrapSandboxProvider(options: BwrapProviderOptions): SandboxProvider {

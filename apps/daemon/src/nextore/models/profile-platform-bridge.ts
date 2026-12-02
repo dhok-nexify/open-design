@@ -54,6 +54,11 @@ export interface NextoreProfilePlatformBridgeInput {
 export interface NextoreProfilePlatformBridge {
   env: Record<string, string>;
   cleanup: () => Promise<void>;
+  /**
+   * Daemon-provisioned state the run must write. The sandbox mounts the host
+   * tree read-only, so these paths are bound writable explicitly.
+   */
+  writableDirectories: string[];
 }
 
 export class NextoreProfilePlatformError extends Error {
@@ -64,6 +69,12 @@ export class NextoreProfilePlatformError extends Error {
     this.name = 'NextoreProfilePlatformError';
     this.code = code;
   }
+}
+
+/** DSH_HOME for the signed-in runtime, expanded the same way the runtime does. */
+export function resolveDshRuntimeHome(env: NodeJS.ProcessEnv): string {
+  // resolveOpenDesignProfileDir returns <home>/profiles/open-design.
+  return path.dirname(path.dirname(resolveOpenDesignProfileDir(env)));
 }
 
 export async function prepareNextoreProfilePlatformBridge(
@@ -136,6 +147,7 @@ async function preparePiBridge(
       [NEXTORE_PLATFORM_KEY_ENV]: input.apiKey,
     },
     cleanup: () => rm(runDir, { recursive: true, force: true }),
+    writableDirectories: [runDir],
   };
 }
 
@@ -186,8 +198,14 @@ async function prepareDeepSeekHarnessBridge(
   }
   await enqueueDshPatchWrite(() => ensureDshProvider(patchPath, input));
   return {
-    env: { [NEXTORE_PLATFORM_KEY_ENV]: input.apiKey },
+    env: {
+      [NEXTORE_PLATFORM_KEY_ENV]: input.apiKey,
+      // The sandbox gives the child a throwaway HOME, so the host profile is
+      // only found when DSH_HOME names it explicitly.
+      DSH_HOME: resolveDshRuntimeHome(input.env),
+    },
     cleanup: async () => {},
+    writableDirectories: [resolveDshRuntimeHome(input.env)],
   };
 }
 

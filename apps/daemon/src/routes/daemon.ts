@@ -1,5 +1,7 @@
 import path from 'node:path';
 import type { Express, RequestHandler } from 'express';
+import { resolveEdition } from '@open-design/contracts';
+import { nextoreSessionIsAdmin } from '../nextore/authorization.js';
 import { readCurrentAppVersionInfo } from '../app-version.js';
 import { getCritiqueMetrics, register } from '../metrics/index.js';
 import { readConformanceHistory } from '../critique/conformance-history.js';
@@ -34,6 +36,31 @@ export interface RegisterDaemonRoutesDeps {
 export function registerDaemonRoutes(app: Express, deps: RegisterDaemonRoutesDeps): void {
   const { db, env, host, http, paths, sandboxRuntime } = deps;
   const { requireLocalDaemonRequest, sendApiError } = http;
+
+  /**
+   * The Harness connection component is host setup, not a vendor-login
+   * surface. A packaged desktop app reaches the daemon over loopback, but a
+   * NexTore deployment serves a remote browser, so the loopback rule would
+   * reject every administrator there. In the edition, require an admin session
+   * instead; the auth middleware has already enforced the Designer origin.
+   */
+  const requireCompanionSetupRequest: RequestHandler = (req, res, next) => {
+    if (resolveEdition(env.OD_EDITION) === 'nextore') {
+      const session = (res.locals as { nextoreSession?: unknown }).nextoreSession;
+      if (!nextoreSessionIsAdmin(session)) {
+        sendApiError(
+          res,
+          403,
+          'ADMIN_REQUIRED',
+          'Only a Designer administrator can install the Harness connection component.',
+        );
+        return;
+      }
+      next();
+      return;
+    }
+    requireLocalDaemonRequest(req, res, next);
+  };
 
   app.get('/api/daemon/status', async (_req, res) => {
     const versionInfo = await readCurrentAppVersionInfo();
@@ -98,7 +125,7 @@ export function registerDaemonRoutes(app: Express, deps: RegisterDaemonRoutesDep
     }
   });
 
-  app.post('/api/agents/:agentId/companion/install', requireLocalDaemonRequest, async (req, res) => {
+  app.post('/api/agents/:agentId/companion/install', requireCompanionSetupRequest, async (req, res) => {
     if (req.params.agentId !== 'deepseek-harness') {
       return sendApiError(res, 400, 'BAD_REQUEST', 'This agent has no OpenDesign connection component.');
     }

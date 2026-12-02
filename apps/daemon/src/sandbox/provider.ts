@@ -13,6 +13,13 @@ export interface SandboxRequest {
   args: readonly string[];
   cwd: string;
   env: Readonly<Record<string, string>>;
+  /**
+   * Daemon-provisioned directories this run must be able to write.
+   * The host tree is mounted read-only, so a runtime that keeps its own
+   * state (a pi agent home, a Harness profile) needs an explicit writable
+   * bind or its first write fails inside the sandbox.
+   */
+  writableDirectories?: readonly string[];
 }
 
 export interface SandboxCheck {

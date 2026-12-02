@@ -462,6 +462,7 @@ import {
 } from './nextore/models/platform-runtime-env.js';
 import {
   prepareNextoreProfilePlatformBridge,
+  resolveDshRuntimeHome,
 } from './nextore/models/profile-platform-bridge.js';
 import {
   parseNextoreProfilePlatformModel,
@@ -15891,6 +15892,16 @@ export async function startServer({
           nextoreProfileBridge.cleanup().catch(() => {});
         };
       }
+      // The sandbox gives the child a throwaway HOME, so the Harness profile is
+      // only reachable when DSH_HOME names the host directory explicitly. This
+      // applies to external-provider runs too, not just the platform bridge.
+      const nextoreDshHome = edition === 'nextore' && def.id === 'deepseek-harness'
+        ? resolveDshRuntimeHome({ ...agentSpawnEnv, ...(mmdRouteLaunchEnv || {}) })
+        : null;
+      const nextoreSandboxWritable = [
+        ...(nextoreProfileBridge?.writableDirectories ?? []),
+        ...(nextoreDshHome ? [nextoreDshHome] : []),
+      ];
       const env = applyAgentLaunchEnv({
         ...agentSpawnEnv,
         ...(mmdRouteLaunchEnv || {}),
@@ -15898,6 +15909,7 @@ export async function startServer({
         ...(byokOpenCodeProvider ? byokOpenCodeProvider.env : {}),
         ...nextoreRuntimeEnvForRun,
         ...(nextoreProfileBridge ? nextoreProfileBridge.env : {}),
+        ...(nextoreDshHome ? { DSH_HOME: nextoreDshHome } : {}),
         ...await openDesignAmrTraceEnvForRun({
           agentId: def.id,
           runId: run.id,
@@ -16065,6 +16077,9 @@ export async function startServer({
         args: invocation.args,
         cwd: effectiveCwd,
         env,
+        ...(nextoreSandboxWritable.length > 0
+          ? { writableDirectories: nextoreSandboxWritable }
+          : {}),
       });
       // A whole-prompt stdin prompt (plain text, or the runtime's own
       // one-shot framing) is handed over as a complete file at spawn; live

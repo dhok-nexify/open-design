@@ -190,6 +190,8 @@ describe('deepseek harness platform bridge', () => {
       env,
     });
     expect(bridge?.env[NEXTORE_PLATFORM_KEY_ENV]).toBe('member-token');
+    expect(bridge?.env.DSH_HOME).toBe(env.DSH_HOME);
+    expect(bridge?.writableDirectories).toEqual([env.DSH_HOME]);
 
     const parsed = parseYaml(await readFile(file, 'utf8')) as Array<Record<string, unknown>>;
     const llm = parsed.find((entry) => entry.id === 'llm-pi-ai') as {

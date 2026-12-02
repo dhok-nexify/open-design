@@ -111,6 +111,32 @@ describe('buildBwrapArgs', () => {
     ]);
   });
 
+  it('binds daemon-provisioned runtime state writable exactly once', () => {
+    const args = buildBwrapArgs({
+      ...request,
+      writableDirectories: [
+        '/var/lib/od/nextore-profiles/pi/run-1',
+        '/srv/projects/p1',
+        '/var/lib/od/nextore-profiles/pi/run-1',
+        'relative/path',
+      ],
+    });
+    const bindAt = args.indexOf('/var/lib/od/nextore-profiles/pi/run-1');
+    expect(bindAt).toBeGreaterThan(-1);
+    expect(args.slice(bindAt - 1, bindAt + 2)).toEqual([
+      '--bind',
+      '/var/lib/od/nextore-profiles/pi/run-1',
+      '/var/lib/od/nextore-profiles/pi/run-1',
+    ]);
+    expect(args.filter((arg) => arg === '/var/lib/od/nextore-profiles/pi/run-1')).toHaveLength(2);
+    // The project cwd is already bound above; a list entry must not mount it twice.
+    const bindTargets = args
+      .map((arg, index) => (arg === '--bind' ? args[index + 2] : null))
+      .filter((target): target is string => target !== null);
+    expect(bindTargets.filter((target) => target === '/srv/projects/p1')).toHaveLength(1);
+    expect(args).not.toContain('relative/path');
+  });
+
   it('gives the sandbox a throwaway HOME', () => {
     const args = buildBwrapArgs(request);
     const home = args.indexOf(SANDBOX_HOME);
