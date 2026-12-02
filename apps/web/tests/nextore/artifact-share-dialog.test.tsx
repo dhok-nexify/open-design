@@ -54,7 +54,9 @@ describe('ArtifactShareDialog', () => {
     await waitFor(() => expect(screen.getByDisplayValue('https://share.test/s/abc')).toBeTruthy());
     const created = calls.find((call) => call.method === 'POST');
     expect(created?.url).toBe('/api/nextore/projects/p1/artifacts/a1/share');
-    expect(created?.body).toMatchObject({ representation: 'snapshot', previewOnly: true });
+    // Product default: a share link allows download, so the module is asked for
+    // a preview *and* download link unless the member unchecks it.
+    expect(created?.body).toMatchObject({ representation: 'snapshot', previewOnly: false });
   });
 
   it('tells the user pinned links are unavailable', () => {

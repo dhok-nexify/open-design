@@ -209,6 +209,7 @@ export const enOverlay: LocaleOverlay = {
   "nextore.artifact.share.never": "Never",
   "nextore.artifact.share.days": "{count} days",
   "nextore.artifact.share.password": "Password (optional)",
+  "nextore.artifact.share.allowDownload": "Allow download",
   "nextore.artifact.share.create": "Create file link",
   "nextore.artifact.share.creating": "Creating…",
   "nextore.artifact.share.link": "Share link",

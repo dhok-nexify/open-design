@@ -270,6 +270,7 @@ export interface NextoreDict {
   'nextoreExecution.reselect'?: string;
   'nextoreExecution.resolvedTiers'?: string;
   'nextoreExecution.advancedModels'?: string;
+  'nextore.artifact.share.allowDownload'?: string;
   'nextore.artifact.releases.title'?: string;
   'nextore.artifact.releases.download'?: string;
   'nextore.artifact.releases.share'?: string;

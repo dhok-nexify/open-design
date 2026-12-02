@@ -51,7 +51,10 @@ export function ArtifactShareForm({
   const [representation, setRepresentation] = useState<NextoreArtifactRepresentation>(
     initialRepresentation === 'cover' ? 'snapshot' : initialRepresentation,
   );
-  const [previewOnly, setPreviewOnly] = useState(initialRepresentation !== 'source');
+  // Product call: a share link is preview *and* download by default — the
+  // recipient of a design wants to look at it and keep it. Preview-only is now
+  // the opt-out, expressed as an affirmative "allow download" toggle.
+  const [allowDownload, setAllowDownload] = useState(true);
   const [expiryDays, setExpiryDays] = useState<number>(7);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,13 +67,26 @@ export function ArtifactShareForm({
   const [loadingExisting, setLoadingExisting] = useState(true);
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle');
   const firstFieldRef = useRef<HTMLSelectElement | null>(null);
+  const expiryRef = useRef<HTMLSelectElement | null>(null);
   const linkInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Focus the first control once, on open. A callback ref runs again on every
+  // render, so focusing from one yanked the caret out of the password field on
+  // every keystroke and threw it into the expiry select.
+  useEffect(() => {
+    if (!autoFocus) return;
+    (representationLocked ? expiryRef : firstFieldRef).current?.focus();
+  }, [autoFocus, representationLocked]);
 
   const normalized = representation === 'cover' ? 'snapshot' : representation;
   // NexTore's share page can only preview PDF-like documents. A source HTML
   // link with preview-only on renders an empty page, so source links are
   // always download links.
-  const previewOnlyApplies = normalized !== 'source';
+  // NexTore's viewer only previews PDF-like documents. A source HTML/ZIP link
+  // has no preview to protect, so download is the only mode and the toggle is
+  // hidden rather than shown disabled.
+  const previewable = normalized !== 'source';
+  const previewOnly = previewable && !allowDownload;
 
   useEffect(() => {
     let cancelled = false;
@@ -101,7 +117,7 @@ export function ArtifactShareForm({
     const expiry = isoAfterDays(expiryDays);
     const request = {
       representation: normalized,
-      previewOnly: previewOnlyApplies ? previewOnly : false,
+      previewOnly,
       ...(expiry ? { expiresAt: expiry } : {}),
       ...(password.trim() ? { password: password.trim() } : {}),
     };
@@ -125,7 +141,7 @@ export function ArtifactShareForm({
     } finally {
       setBusy(false);
     }
-  }, [artifactId, expiryDays, normalized, password, previewOnly, previewOnlyApplies, projectId]);
+  }, [artifactId, expiryDays, normalized, password, previewOnly, projectId]);
 
   const revoke = useCallback(async () => {
     setBusy(true);
@@ -155,17 +171,10 @@ export function ArtifactShareForm({
             <span className={styles.lockedValue}>{t('nextore.artifact.share.source')}</span>
           ) : (
             <select
-              ref={(node) => {
-                firstFieldRef.current = node;
-                if (autoFocus) node?.focus();
-              }}
+              ref={firstFieldRef}
               value={normalized}
               onChange={(event) => {
-                const next = event.target.value as NextoreArtifactRepresentation;
-                setRepresentation(next);
-                // A source link cannot be previewed by NexTore, so it is always a
-                // download link; keep the checkbox out of a state that lies.
-                if (next === 'source') setPreviewOnly(false);
+                setRepresentation(event.target.value as NextoreArtifactRepresentation);
               }}
               disabled={busy}
             >
@@ -178,9 +187,7 @@ export function ArtifactShareForm({
         <label className={styles.field}>
           <span>{t('nextore.artifact.share.expiry')}</span>
           <select
-            ref={(node) => {
-              if (representationLocked && autoFocus) node?.focus();
-            }}
+            ref={expiryRef}
             value={String(expiryDays)}
             onChange={(event) => setExpiryDays(Number(event.target.value))}
             disabled={busy}
@@ -196,15 +203,17 @@ export function ArtifactShareForm({
         </label>
       </div>
 
-      <label className={styles.checkbox}>
-        <input
-          type="checkbox"
-          checked={previewOnlyApplies ? previewOnly : false}
-          onChange={(event) => setPreviewOnly(event.target.checked)}
-          disabled={busy || !previewOnlyApplies}
-        />
-        <span>{t('nextore.artifact.share.previewOnly')}</span>
-      </label>
+      {previewable ? (
+        <label className={styles.checkbox}>
+          <input
+            type="checkbox"
+            checked={allowDownload}
+            onChange={(event) => setAllowDownload(event.target.checked)}
+            disabled={busy}
+          />
+          <span>{t('nextore.artifact.share.allowDownload')}</span>
+        </label>
+      ) : null}
 
       <label className={styles.field}>
         <span>{t('nextore.artifact.share.password')}</span>

@@ -84,9 +84,9 @@ describe('ArtifactShareForm source representation', () => {
     fireEvent.change(representation, { target: { value: 'source' } });
     // Switching the representation re-reads the link for that representation.
     const createButton = await screen.findByRole('button', { name: /create/i });
-    const previewOnly = screen.getByRole('checkbox') as HTMLInputElement;
-    expect(previewOnly.checked).toBe(false);
-    expect(previewOnly.disabled).toBe(true);
+    // A source link has no preview to protect, so the download permission is
+    // not offered at all instead of being shown disabled.
+    expect(screen.queryByRole('checkbox')).toBeNull();
     fireEvent.click(createButton);
     await waitFor(() => expect(shareArtifact).toHaveBeenCalled());
     expect(shareArtifact).toHaveBeenCalledWith('p1', 'equity-report.html', expect.objectContaining({

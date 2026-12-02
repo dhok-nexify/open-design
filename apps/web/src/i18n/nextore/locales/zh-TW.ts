@@ -209,6 +209,7 @@ export const zhTWOverlay: LocaleOverlay = {
   "nextore.artifact.share.never": "永不到期",
   "nextore.artifact.share.days": "{count} 天",
   "nextore.artifact.share.password": "密碼（選填）",
+  "nextore.artifact.share.allowDownload": "允許下載",
   "nextore.artifact.share.create": "建立檔案連結",
   "nextore.artifact.share.creating": "建立中…",
   "nextore.artifact.share.link": "分享連結",
