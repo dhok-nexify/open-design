@@ -12,7 +12,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 VERSION="${VERSION:-$(node -p "require('./package.json').version")}"
 ARCH="${ARCH:-$(uname -m)}"
 OUT="${OUT:-dist/nextore-designer-${VERSION}-linux-${ARCH}.tar.gz}"
-STAGE=".tmp/nextore-tarball"
+# Absolute on purpose: pnpm -C resolves --pack-destination relative to the
+# package directory, which silently moved the Harness bundle outside the stage.
+STAGE="$(pwd)/.tmp/nextore-tarball"
 
 # The NexTore edition never calls the public preview asset host at runtime, so
 # the baked clips have to be on disk before the tree is staged. Fail here rather
