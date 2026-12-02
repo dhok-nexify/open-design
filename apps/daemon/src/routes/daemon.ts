@@ -75,6 +75,7 @@ export function registerDaemonRoutes(app: Express, deps: RegisterDaemonRoutesDep
         piPlatformBridge: 5,
         piPlatformKeyInEnv: 1,
         piPlatformKeyBareName: 1,
+        dshBindHomeChecked: 1,
         sandboxModelProxy: 1,
         dshCompanionAdminInstall: 1,
         dshBundleShipped: 1,
