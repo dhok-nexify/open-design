@@ -5,7 +5,10 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
-import { resolveOpenDesignProfileDir } from '../../runtimes/defs/deepseek-harness.js';
+import {
+  hasOpenDesignProfile,
+  resolveOpenDesignProfileDir,
+} from '../../runtimes/defs/deepseek-harness.js';
 import { expandHomePath } from '../../runtimes/paths.js';
 
 /**
@@ -84,6 +87,17 @@ export class NextoreProfilePlatformError extends Error {
 export function resolveDshRuntimeHome(env: NodeJS.ProcessEnv): string {
   // resolveOpenDesignProfileDir returns <home>/profiles/open-design.
   return path.dirname(path.dirname(resolveOpenDesignProfileDir(env)));
+}
+
+/**
+ * The Harness home to bind into the sandbox, or null when no OpenDesign
+ * profile exists. bubblewrap cannot bind a missing source, and an
+ * unconfigured Harness must report its own setup error instead of a mount
+ * failure. Lives here, not in server.ts, so the decision is type-checked and
+ * testable — server.ts is @ts-nocheck.
+ */
+export function resolveDshBindHome(env: NodeJS.ProcessEnv): string | null {
+  return hasOpenDesignProfile(env) ? resolveDshRuntimeHome(env) : null;
 }
 
 export async function prepareNextoreProfilePlatformBridge(

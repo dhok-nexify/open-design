@@ -15,6 +15,7 @@ import { resolveNextoreAgentPolicy } from '../src/nextore/agents/policy.js';
 import {
   NEXTORE_PLATFORM_KEY_ENV,
   prepareNextoreProfilePlatformBridge,
+  resolveDshBindHome,
 } from '../src/nextore/models/profile-platform-bridge.js';
 
 const directories: string[] = [];
@@ -163,6 +164,19 @@ describe('pi platform bridge', () => {
 });
 
 describe('deepseek harness platform bridge', () => {
+  it('binds the Harness home only when an OpenDesign profile exists', async () => {
+    const root = await scratch();
+    // Crash guard: server.ts is @ts-nocheck, so this helper is the checked
+    // boundary that decides whether a missing profile reaches bubblewrap.
+    expect(resolveDshBindHome({ DSH_HOME: root })).toBeNull();
+
+    const profile = path.join(root, 'profiles', 'open-design');
+    await mkdir(profile, { recursive: true });
+    expect(resolveDshBindHome({ DSH_HOME: root })).toBeNull();
+
+    await writeFile(path.join(profile, 'package.json'), '{}');
+    expect(resolveDshBindHome({ DSH_HOME: root })).toBe(root);
+  });
   async function profile(root: string, patch: string): Promise<{ env: NodeJS.ProcessEnv; file: string }> {
     const home = path.join(root, 'dsh-home');
     const directory = path.join(home, 'profiles', 'open-design');
