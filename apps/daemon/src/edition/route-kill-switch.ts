@@ -66,7 +66,20 @@ const NEXTORE_DISABLED_ROUTE_RULES: readonly DisabledRouteRule[] = Object.freeze
   { feature: 'media-generation', pattern: /^\/api\/projects\/[^/]+\/media\/generate(?:\/|$)/ },
 ] satisfies DisabledRouteRule[]);
 
+/**
+ * Agent subroutes that are host setup, not a vendor-login surface.
+ *
+ * /api/agents/* is closed in the edition so no caller can manage vendor
+ * accounts, but installing the Harness connection component is how an
+ * already-installed dsh becomes usable. It is local-only and bounded to the
+ * bundled component, so it stays reachable.
+ */
+const NEXTORE_EXEMPT_AGENT_SUBROUTES: readonly RegExp[] = Object.freeze([
+  /^\/api\/agents\/deepseek-harness\/companion\/install$/,
+]);
+
 export function disabledFeatureForPath(path: string): NextoreFeature | null {
+  if (NEXTORE_EXEMPT_AGENT_SUBROUTES.some((pattern) => pattern.test(path))) return null;
   for (const rule of NEXTORE_DISABLED_ROUTE_RULES) {
     if (rule.pattern.test(path)) return rule.feature;
   }

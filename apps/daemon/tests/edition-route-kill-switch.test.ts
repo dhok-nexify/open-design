@@ -30,6 +30,9 @@ describe('disabledFeatureForPath', () => {
     expect(disabledFeatureForPath('/api/agents')).toBeNull();
     expect(disabledFeatureForPath('/api/agents/status')).toBe('agent-picker');
     expect(disabledFeatureForPath('/api/agents-archive')).toBeNull();
+    // Host setup, not a vendor-login surface: the Harness connection component
+    // must stay installable in the edition or an installed dsh is unusable.
+    expect(disabledFeatureForPath('/api/agents/deepseek-harness/companion/install')).toBeNull();
   });
 
   it('matches parameterized project routes without blocking unrelated projects APIs', () => {
