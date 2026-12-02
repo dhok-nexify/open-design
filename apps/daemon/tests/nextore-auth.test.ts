@@ -6,6 +6,7 @@ import { NextoreClientError, type NextoreClient } from '../src/nextore/client.js
 import type { NextoreConfig } from '../src/nextore/config.js';
 import { migrateNextoreDatabase } from '../src/nextore/db.js';
 import { createNextoreSelfTestHandler } from '../src/nextore/routes.js';
+import { isNextoreInternalSignedRequest } from '../src/nextore/host-access.js';
 import {
   createNextoreAuth,
   safeReturnTo,
@@ -956,5 +957,42 @@ describe('NexTore silent re-authentication window', () => {
 
     expect(result.status).toBe(200);
     expect(result.reauthDue).toBe(true);
+  });
+});
+describe('signed internal requests', () => {
+  it('admits a signed host-config call and keeps unsigned or unrelated paths out', async () => {
+    const app = express();
+    const auth = createNextoreAuth({
+      config,
+      client: client(),
+      store,
+      secrets: () => secrets,
+      now: () => clock,
+      allowRequest: (req) => isNextoreInternalSignedRequest(req),
+    });
+    app.use('/api', auth.gate);
+    app.get('/api/nextore/internal/agent-provider', (_req, res) => {
+      res.json({ ok: true });
+    });
+    app.get('/api/probe', (_req, res) => {
+      res.json({ ok: true });
+    });
+    await listen(app);
+
+    const signed = await fetch(baseUrl + '/api/nextore/internal/agent-provider', {
+      headers: { 'x-nxd-signature': 'v1=deadbeef' },
+    });
+    expect(signed.status).toBe(200);
+
+    // Without the header the request stays on the normal browser path: it is
+    // either origin-rejected or unauthenticated, never served.
+    const unsigned = await fetch(baseUrl + '/api/nextore/internal/agent-provider');
+    expect([401, 403]).toContain(unsigned.status);
+
+    // The bypass is scoped to the internal prefix, not to any signed request.
+    const elsewhere = await fetch(baseUrl + '/api/probe', {
+      headers: { 'x-nxd-signature': 'v1=deadbeef' },
+    });
+    expect([401, 403]).toContain(elsewhere.status);
   });
 });

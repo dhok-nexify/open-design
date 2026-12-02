@@ -48,6 +48,18 @@ export function isNextoreEventPushRequest(req: Request): boolean {
     && req.path === '/nextore/events';
 }
 
+/**
+ * The module's host-config channel: signed calls to /api/nextore/internal/*.
+ * They carry no browser Origin and no cookie, like the event push, and every
+ * route under that prefix verifies the HMAC and timestamp itself. Requiring a
+ * signature header here keeps an unsigned probe on the normal browser path, so
+ * the bypass only ever admits a request the route is about to authenticate.
+ */
+export function isNextoreInternalSignedRequest(req: Request): boolean {
+  if (req.baseUrl !== '/api' || !req.path.startsWith('/nextore/internal/')) return false;
+  return Boolean(req.get('x-nxd-signature') ?? req.get('x-od-signature'));
+}
+
 export type NextoreAccess = {
   auth: NextoreAuth | null;
   /** Lazy loader; secrets are read on first use, never at boot. */
@@ -73,7 +85,9 @@ export function mountNextoreAccess(options: NextoreAccessOptions): NextoreAccess
         client,
         secrets,
         store: createNextoreSessionStore(getDb, secrets),
-        allowRequest: (req) => isRunScopedExportRequest(req) || isNextoreEventPushRequest(req),
+        allowRequest: (req) => isRunScopedExportRequest(req)
+          || isNextoreEventPushRequest(req)
+          || isNextoreInternalSignedRequest(req),
         // A re-issued browser session is the same authorization for the same
         // member, so CLI tokens bound to the old sid move with it. Without this
         // a silent re-auth would cut every CLI token off from NexTore.
