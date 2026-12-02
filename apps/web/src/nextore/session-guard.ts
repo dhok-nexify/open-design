@@ -260,12 +260,18 @@ export function installNextoreSessionRedirect(
     markIdentityProbe();
     const here = window.location.pathname + window.location.search + window.location.hash;
     void fetchImpl('/auth/me', { cache: 'no-store', headers: { accept: 'application/json' } })
-      .then((response) => {
+      .then(async (response) => {
         if (response.status === 401) {
           goToSignIn();
           return;
         }
         if (!response.ok) return;
+        // Entering from the site just completed a handshake; a second OAuth
+        // round trip here would be a visible double refresh for the common
+        // path. Only a session older than the freshness window needs the
+        // probe to confirm who is at the keyboard.
+        const body = (await response.json().catch(() => null)) as { freshSession?: unknown } | null;
+        if (body?.freshSession === true) return;
         navigate(silentReauthUrl(here || '/'));
       })
       .catch(() => {

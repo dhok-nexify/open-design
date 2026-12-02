@@ -113,6 +113,14 @@ const STREAM_KEEPALIVE_MS = 25 * 1000;
  */
 const SILENT_REAUTH_AFTER_MS = 60 * 60 * 1000;
 
+/**
+ * A session this young was created by the OAuth handshake the navigation just
+ * completed, so its identity is already the one at the keyboard. The shell
+ * uses this to skip its first-load identity probe instead of bouncing through
+ * OAuth a second time right after entering from the site.
+ */
+const FRESH_SESSION_MS = 60 * 1000;
+
 /** Refresh the access token this long before it expires. */
 const REFRESH_LEAD_MS = 60 * 1000;
 
@@ -1075,6 +1083,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
       // The daemon owns the window; the shell decides when to act on it, and
       // never while the tab is hidden.
       reauthDue: now() - result.session.createdAt >= SILENT_REAUTH_AFTER_MS,
+      freshSession: now() - result.session.createdAt < FRESH_SESSION_MS,
     });
   }
 

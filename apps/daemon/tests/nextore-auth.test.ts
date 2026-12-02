@@ -260,6 +260,26 @@ describe('Nextore OAuth routes', () => {
     expect(bootstrap).toHaveBeenCalledWith('access-1');
   });
 
+  it('reports whether the session came from the handshake that just ran', async () => {
+    const session = store.create({
+      memberId: member.id,
+      member,
+      accessToken: 'access-1',
+      refreshToken: 'refresh-1',
+      tokenExpiresAt: clock + 60 * 60 * 1000,
+    });
+    await listen(buildApp(client({ bootstrap: async () => ({ member }) })));
+
+    const fresh = await nativeFetch(baseUrl + '/auth/me', { headers: { cookie: sessionCookie(session.sid) } });
+    expect(fresh.status).toBe(200);
+    await expect(fresh.json()).resolves.toMatchObject({ freshSession: true });
+
+    clock += 61_000;
+    const stale = await nativeFetch(baseUrl + '/auth/me', { headers: { cookie: sessionCookie(session.sid) } });
+    expect(stale.status).toBe(200);
+    await expect(stale.json()).resolves.toMatchObject({ freshSession: false });
+  });
+
   it('strips client-supplied workspace identity and binds the member id', async () => {
     const session = store.create({
       memberId: member.id,

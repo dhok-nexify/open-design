@@ -46,6 +46,22 @@ describe('session guard identity probe', () => {
     expect(navigate).toHaveBeenCalledWith('/auth/start?return=%2F');
   });
 
+  it('does not bounce when entering from the site just created the session', async () => {
+    resetGuard();
+    const navigate = vi.fn();
+    installNextoreSessionRedirect({
+      fetchImpl: vi.fn(async () => new Response(
+        JSON.stringify({ signedIn: true, freshSession: true }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )),
+      navigate,
+      now: () => 1_000,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('does not probe again once the tab has verified its identity', async () => {
     resetGuard();
     const firstNavigate = vi.fn();
