@@ -15,6 +15,7 @@ import {
 } from '../../nextore/artifact-client';
 import { copyText } from '../../nextore/clipboard';
 import { Icon } from '../Icon';
+import { designerShareUrl } from '../../nextore/share-url';
 import styles from './ArtifactShareForm.module.css';
 
 const EXPIRY_DAYS = [1, 7, 30, 0] as const;
@@ -108,7 +109,9 @@ export function ArtifactShareForm({
     };
   }, [artifactId, normalized, projectId]);
 
-  const linkUrl = share?.url ?? existingUrl;
+  // The module answers with NexTore's own share domain; the same key is served
+  // by this app, so the recipient stays here and meets our password gate.
+  const linkUrl = designerShareUrl(share?.url ?? existingUrl);
 
   const create = useCallback(async () => {
     setBusy(true);

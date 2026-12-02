@@ -4,6 +4,7 @@ import { useT } from '../../i18n';
 import { copyText } from '../../nextore/clipboard';
 import { Icon } from '../Icon';
 import styles from './ProjectShareForm.module.css';
+import { designerShareUrl } from '../../nextore/share-url';
 
 interface FolderShareState {
   shared: boolean;
@@ -38,7 +39,7 @@ export function ProjectShareForm({ projectId }: { projectId: string }) {
       const payload = (await response.json()) as { shared?: unknown; url?: unknown };
       setState({
         shared: payload.shared === true,
-        url: typeof payload.url === 'string' ? payload.url : null,
+        url: designerShareUrl(typeof payload.url === 'string' ? payload.url : null),
       });
     } catch {
       setState(null);
@@ -76,7 +77,7 @@ export function ProjectShareForm({ projectId }: { projectId: string }) {
         return;
       }
       const payload = (await response.json()) as { url?: unknown };
-      const url = typeof payload.url === 'string' ? payload.url : null;
+      const url = designerShareUrl(typeof payload.url === 'string' ? payload.url : null);
       setState({ shared: url !== null, url });
     } catch {
       setError(t('fileViewer.publishFileFailed'));

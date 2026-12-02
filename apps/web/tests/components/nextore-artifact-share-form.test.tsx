@@ -55,7 +55,11 @@ describe('ArtifactShareForm link read-back', () => {
       url: 'https://share.test/PublicShare?key=existing',
     });
     renderForm();
-    expect(await screen.findByDisplayValue('https://share.test/PublicShare?key=existing')).toBeTruthy();
+    // The key is the same on every host, so the form points the link at this
+    // deployment instead of NexTore's share domain.
+    expect(await screen.findByDisplayValue(
+      window.location.origin + '/share?key=existing',
+    )).toBeTruthy();
     expect(describeArtifactShare).toHaveBeenCalledWith('p1', 'equity-report.html', 'snapshot');
   });
 
