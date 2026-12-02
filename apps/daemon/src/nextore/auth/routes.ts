@@ -855,6 +855,20 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
       return;
     }
 
+    // A module-to-module call carries a signature but no Origin. Answering the
+    // origin check would report a browser problem for what is actually a key
+    // mismatch, and every rotated secret would look like a CORS failure.
+    const signedHeaders = req.get('x-nxd-signature') ?? req.get('x-od-signature');
+    if (signedHeaders) {
+      res.status(401).json({
+        error: {
+          code: 'signature_invalid',
+          message: 'The request signature was rejected.',
+        },
+      });
+      return;
+    }
+
     if (!isAllowedDesignerOrigin(req, config)) {
       res.status(403).json({
         error: {
