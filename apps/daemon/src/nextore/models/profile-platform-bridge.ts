@@ -30,9 +30,14 @@ import { expandHomePath } from '../../runtimes/paths.js';
  */
 
 // Not NEXTORE_-prefixed: the sandbox scrubs every NEXTORE_* variable, and this
-// one is a run-scoped member credential the CLI must be able to read. Callers
-// reference it as "$OD_MODEL_GATEWAY_KEY", which is pi's documented
-// interpolation form (docs/models.md: $NAME, ${NAME}, literal, or !command).
+// one is a run-scoped member credential the CLI must be able to read.
+//
+// The value below is written into pi as a bare name, not as "$NAME". pi 0.73.1
+// resolves `apiKey` with `process.env[config] ?? config` (see
+// dist/core/resolve-config-value.js) and has no "$NAME" interpolation, even
+// though docs/models.md documents one for later releases. A "$"-prefixed value
+// is therefore sent verbatim as the bearer token, which the module answers with
+// 401 invalid_api_key. The Harness reads the same name through `apiKeyEnv`.
 export const NEXTORE_PLATFORM_KEY_ENV = 'OD_MODEL_GATEWAY_KEY';
 
 const PI_PROVIDER_ID = 'nextore';
@@ -127,9 +132,9 @@ async function preparePiBridge(
     providers[PI_PROVIDER_ID] = {
       baseUrl: input.gatewayBaseUrl,
       api: 'openai-completions',
-      // "$NAME" is pi's environment interpolation, so the member token stays
-      // out of the file and out of argv.
-      apiKey: `$${NEXTORE_PLATFORM_KEY_ENV}`,
+      // A bare name is an environment reference in pi 0.73.1, so the member
+      // token stays out of the file and out of argv.
+      apiKey: NEXTORE_PLATFORM_KEY_ENV,
       models: [{ id: input.modelId, name: input.modelId }],
     };
     document.providers = providers;

@@ -142,9 +142,12 @@ describe('pi platform bridge', () => {
     expect(models.providers.nextore).toEqual({
       baseUrl: GATEWAY,
       api: 'openai-completions',
-      apiKey: `$${NEXTORE_PLATFORM_KEY_ENV}`,
+      apiKey: NEXTORE_PLATFORM_KEY_ENV,
       models: [{ id: 'fast', name: 'fast' }],
     });
+    // Regression: pi 0.73.1 resolves the value with process.env[name] ?? name,
+    // so a "$NAME" form would be sent verbatim as the bearer token.
+    expect(models.providers.nextore.apiKey.startsWith('$')).toBe(false);
     // pi creates <agentDir>/sessions/<slug> without recursion.
     expect((await stat(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'sessions'))).isDirectory()).toBe(true);
     expect(bridge.env[NEXTORE_PLATFORM_KEY_ENV]).toBe('member-token');
