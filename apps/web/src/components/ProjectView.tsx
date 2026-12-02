@@ -2620,20 +2620,25 @@ export function ProjectView({
   const nextoreShareAvailable = artifactShareMode !== 'hidden'
     && (NEXTORE_WEB_EDITION !== 'nextore' || nextoreShareableFileNames.size > 0);
 
-  const refreshNextoreShareableFiles = useCallback(async (signal?: AbortSignal) => {
+  const refreshNextoreShareableFiles = useCallback(async (
+    signal?: AbortSignal,
+  ): Promise<ReadonlySet<string>> => {
     if (artifactShareMode !== 'dialog' || !project?.id) {
       setNextoreShareableFileNames(new Set());
-      return;
+      return new Set();
     }
     try {
       const rows = await fetchProjectArtifacts(project.id, signal);
-      setNextoreShareableFileNames(new Set(rows
+      const names = new Set(rows
         .filter((row) => row.status === 'published'
           && row.representation === 'source'
           && !row.artifactId.startsWith('release:'))
-        .map((row) => row.relativePath)));
+        .map((row) => row.relativePath));
+      setNextoreShareableFileNames(names);
+      return names;
     } catch {
       if (!signal?.aborted) setNextoreShareableFileNames(new Set());
+      return new Set();
     }
   }, [artifactShareMode, project?.id]);
 
@@ -4053,13 +4058,28 @@ export function ProjectView({
     const wasStreaming = wasStreamingForShareRef.current;
     wasStreamingForShareRef.current = streaming;
     if (!wasStreaming || streaming) return;
-    // Publish is asynchronous after the run terminal frame. Refresh once the
-    // artifacts have had a moment to land so a freshly generated project can
-    // expose Share without a page reload.
-    const timer = window.setTimeout(() => {
-      void refreshNextoreShareableFiles();
-    }, 1500);
-    return () => window.clearTimeout(timer);
+    // Publish runs after the run's terminal frame and outlives any single
+    // artifact-list round trip: a snapshot render plus the NexTore upload
+    // routinely takes several seconds. One 1.5s probe was therefore a race the
+    // UI usually lost, leaving the chat Share button hidden until something
+    // else refreshed the list. Poll until the first shareable file lands, then
+    // stop — the list is cheaper to re-read than it is to miss.
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let attempts = 0;
+    const probe = async () => {
+      const names = await refreshNextoreShareableFiles(controller.signal);
+      if (controller.signal.aborted) return;
+      if (names.size > 0) return;
+      attempts += 1;
+      if (attempts >= 20) return;
+      timer = window.setTimeout(() => void probe(), 1500);
+    };
+    timer = window.setTimeout(() => void probe(), 1200);
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [refreshNextoreShareableFiles, streaming]);
   useEffect(() => () => {
     onRunActivityChange?.(project.id, false);
