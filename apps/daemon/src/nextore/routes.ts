@@ -19,6 +19,7 @@ import { createBrandingCache, type BrandingCache } from './branding-cache.js';
 import { resolveChromiumExecutable } from './artifacts/snapshot-renderer.js';
 import { registerBrandingSource } from './branding-state.js';
 import { readableModelOptions, tierResolvedModelName } from './models/model-options.js';
+import { listExternalProviderModels } from './models/external-models.js';
 import { nextoreExternalAgentEnv } from './models/resolve-run-provider.js';
 import { agentCliEnvForAgent, readAppConfig } from '../app-config.js';
 import { detectAgent } from '../runtimes/detection.js';
@@ -472,6 +473,46 @@ export function registerNextoreRoutes(
       detected,
       allowedSources.has('external'),
     );
+    // A gateway runtime reads one URL plus one key, so the provider - not the
+    // CLI - owns the model list. Ask it directly: the CLI's own detection only
+    // reports a `default` placeholder in this configuration, and the BYOK run
+    // path rejects that because there is no model id to send upstream.
+    const gatewayProtocol = protocol === 'anthropic-messages'
+      ? ('anthropic' as const)
+      : protocol === 'openai-chat'
+        ? ('openai' as const)
+        : null;
+    if (external.available && gatewayProtocol) {
+      const listed = await listExternalProviderModels({
+        agentId,
+        protocol: gatewayProtocol,
+        baseUrl: (gatewayProtocol === 'anthropic'
+          ? agentEnv.ANTHROPIC_BASE_URL
+          : agentEnv.OPENAI_BASE_URL) ?? '',
+        apiKey: (gatewayProtocol === 'anthropic'
+          ? agentEnv.ANTHROPIC_API_KEY
+          : agentEnv.OPENAI_API_KEY) ?? '',
+      });
+      if (listed.length > 0) {
+        external.models = listed.map((model) => ({
+          modelKey: model.modelKey,
+          name: model.name,
+          source: 'external' as const,
+          providerSource: 'external' as const,
+          capabilities: [],
+          available: true,
+        }));
+      } else {
+        const usable = external.models.filter(
+          (model) => model.modelKey.toLowerCase() !== 'default',
+        );
+        external.models = usable;
+        if (usable.length === 0) {
+          external.available = false;
+          external.reason = 'models_unavailable';
+        }
+      }
+    }
     const sources: NextoreModelSourceOption[] = [platform, external];
     const response: NextoreModelsResponse = {
       agentId,
