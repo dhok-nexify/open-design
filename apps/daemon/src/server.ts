@@ -56,6 +56,9 @@ import {
 } from '@open-design/contracts';
 import type {
   CollabCloudMemberDirectoryEntry,
+  PluginShareAction,
+  PreviewComment,
+  ProjectConversationCreatedSsePayload,
   TeamProject,
   WorkspaceCollabContext,
 } from '@open-design/contracts';
@@ -3295,6 +3298,13 @@ export interface StartServerResult {
   shutdown: () => Promise<void> | void;
   routeInventory: import('./route-registration-guard.js').RouteRegistration[];
 }
+
+/**
+ * Process-wide cache for project-manager recipient lookups. Comment fan-out
+ * can resolve the same project several times a minute, and the underlying
+ * permission matrix only changes on ACL edits.
+ */
+const commentRecipientCache = createRecipientCache();
 
 /** Production callback shared by the registered comment routes and HTTP regression tests. */
 export function createPersonalPublishedCommentMutationHandler(db: Database.Database) {
@@ -11972,12 +11982,6 @@ export async function startServer({
     const odNextRecipeIdentity = odNextStrategyRecipe
       ? odNextStrategyRecipeIdentityV2(odNextStrategyRecipe)
       : null;
-    const odNextRuntimeFacts = odNextStrategyRecipe
-      ? applyProductBrandName(
-          renderOdNextRuntimeFactsV2(odNextStrategyRecipe, odNextStableRequestContext ?? {}),
-          productBrandName,
-        )
-      : '';
     // The chat handler also needs to know where the active skill lives
     // on disk so it can stage a per-project copy of its side files
     // before spawning the agent. Returning that here avoids a second
