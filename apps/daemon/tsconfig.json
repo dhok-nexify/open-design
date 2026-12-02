@@ -14,6 +14,7 @@
     "declaration": true,
     "sourceMap": true,
     "isolatedModules": true,
+    "noEmitOnError": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,

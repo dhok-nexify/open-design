@@ -464,9 +464,9 @@ import {
   prepareNextoreProfilePlatformBridge,
 } from './nextore/models/profile-platform-bridge.js';
 import {
-  isProfileBackedAgent,
   parseNextoreProfilePlatformModel,
 } from './nextore/agents/profile-backed.js';
+import { isProfileBackedAgent } from './nextore/agents/capabilities.js';
 import { invalidateAllProjectAccess } from './nextore/acl/invalidation.js';
 import { nextoreHealthMetadata } from './nextore/routes.js';
 import {
