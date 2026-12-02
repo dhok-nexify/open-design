@@ -228,7 +228,11 @@ function externalModelSource(
   // runnable through the external source, so hide them there.
   const visibleModels = agentId === 'deepseek-harness'
     ? (detected.models ?? []).filter((model) => {
-        const provider = typeof model.id === 'string' ? model.id.split('/')[0] ?? '' : '';
+        const id = typeof model.id === 'string' ? model.id : '';
+        // The Harness resolves `provider/model`; a bare `default` reaches the
+        // runtime as an unparsable model argument and fails before any request.
+        if (!id.includes('/')) return false;
+        const provider = id.split('/')[0] ?? '';
         return !isNextorePlatformProviderId(provider);
       })
     : (detected.models ?? []);
