@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import type {
   NextorePublicShareDescriptor,
@@ -43,6 +43,12 @@ type Copy = {
   close: string;
   previous: string;
   next: string;
+  passwordTitle: string;
+  passwordBody: string;
+  passwordLabel: string;
+  passwordSubmit: string;
+  passwordBusy: string;
+  passwordWrong: string;
 };
 
 const ZH: Copy = {
@@ -77,6 +83,12 @@ const ZH: Copy = {
   close: '關閉',
   previous: '上一頁',
   next: '下一頁',
+  passwordTitle: '此分享受密碼保護',
+  passwordBody: '輸入分享者設定的密碼即可在這裡開啟，不需要前往 NexTore。',
+  passwordLabel: '密碼',
+  passwordSubmit: '開啟分享',
+  passwordBusy: '驗證中…',
+  passwordWrong: '密碼不正確，請再試一次。',
 };
 
 const EN: Copy = {
@@ -111,6 +123,12 @@ const EN: Copy = {
   close: 'Close',
   previous: 'Previous',
   next: 'Next',
+  passwordTitle: 'This share is password protected',
+  passwordBody: 'Enter the password the sender set. It opens here, without leaving for NexTore.',
+  passwordLabel: 'Password',
+  passwordSubmit: 'Open share',
+  passwordBusy: 'Checking…',
+  passwordWrong: 'That password did not match. Try again.',
 };
 
 type View =
@@ -232,6 +250,20 @@ export function PublicSharePage() {
   const [trail, setTrail] = useState<TrailEntry[]>([]);
   const [openItem, setOpenItem] = useState<NextorePublicShareItem | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
+  // An unlocked share hands back a short-lived token instead of remembering the
+  // password: the page appends it to preview/download URLs, and the daemon
+  // swaps it for the secret when it calls the module.
+  const [unlockToken, setUnlockToken] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [password, setPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState(false);
+
+  const withToken = useCallback((url: unknown): string | null => {
+    if (typeof url !== 'string') return null;
+    if (!unlockToken) return url;
+    return url + (url.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(unlockToken);
+  }, [unlockToken]);
 
   useEffect(() => {
     if (!key) {
@@ -241,9 +273,11 @@ export function PublicSharePage() {
     let cancelled = false;
     void (async () => {
       try {
-        const response = await fetch('/api/public-share/' + encodeURIComponent(key), {
-          headers: { accept: 'application/json' },
-        });
+        const response = await fetch(
+          '/api/public-share/' + encodeURIComponent(key)
+            + (unlockToken ? '?t=' + encodeURIComponent(unlockToken) : ''),
+          { headers: { accept: 'application/json' } },
+        );
         const payload = await response.json().catch(() => null) as
           | (Partial<NextorePublicShareDescriptor> & { error?: string; fallbackUrl?: string })
           | null;
@@ -257,8 +291,14 @@ export function PublicSharePage() {
               fileName: typeof payload.fileName === 'string' ? payload.fileName : null,
               previewOnly: payload.previewOnly !== false,
               expiresAt: typeof payload.expiresAt === 'string' ? payload.expiresAt : null,
-              contentUrl: typeof payload.contentUrl === 'string' ? payload.contentUrl : null,
-              items: Array.isArray(payload.items) ? payload.items : [],
+              contentUrl: withToken(payload.contentUrl),
+              items: Array.isArray(payload.items)
+                ? payload.items.map((item) => ({
+                    ...item,
+                    contentUrl: withToken(item.contentUrl),
+                    childrenUrl: withToken(item.childrenUrl),
+                  }))
+                : [],
             },
           });
           return;
@@ -275,7 +315,36 @@ export function PublicSharePage() {
     return () => {
       cancelled = true;
     };
-  }, [key]);
+  }, [attempt, key, unlockToken, withToken]);
+
+  const unlock = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const candidate = password.trim();
+    if (!key || candidate.length === 0 || passwordBusy) return;
+    setPasswordBusy(true);
+    setPasswordError(false);
+    try {
+      const response = await fetch(
+        '/api/public-share/' + encodeURIComponent(key) + '/unlock',
+        {
+          method: 'POST',
+          headers: { accept: 'application/json', 'x-share-password': candidate },
+        },
+      );
+      const payload = await response.json().catch(() => null) as { token?: unknown } | null;
+      if (!response.ok || typeof payload?.token !== 'string' || payload.token.length === 0) {
+        setPasswordError(true);
+        return;
+      }
+      setUnlockToken(payload.token);
+      setPassword('');
+      setAttempt((value) => value + 1);
+    } catch {
+      setPasswordError(true);
+    } finally {
+      setPasswordBusy(false);
+    }
+  }, [key, password, passwordBusy]);
 
   const rootItems = view.status === 'ready' ? view.data.items : [];
   const currentItems = trail.length > 0 ? trail[trail.length - 1]!.items : rootItems;
@@ -414,21 +483,60 @@ export function PublicSharePage() {
               <h1 className={styles.stateTitle}>
                 {view.code === 'share_expired'
                   ? copy.expiredTitle
-                  : view.code === 'share_needs_password' || view.code === 'share_restricted'
-                    ? copy.restrictedTitle
-                    : view.code === 'network' || view.code === 'share_unavailable'
-                      ? copy.openFailedTitle
-                      : copy.invalidTitle}
+                  : view.code === 'share_needs_password'
+                    ? copy.passwordTitle
+                    : view.code === 'share_restricted'
+                      ? copy.restrictedTitle
+                      : view.code === 'network' || view.code === 'share_unavailable'
+                        ? copy.openFailedTitle
+                        : copy.invalidTitle}
               </h1>
               <p className={styles.stateBody}>
                 {view.code === 'share_expired'
                   ? copy.expiredBody
-                  : view.code === 'share_needs_password' || view.code === 'share_restricted'
-                    ? copy.restrictedBody
-                    : view.code === 'network' || view.code === 'share_unavailable'
-                      ? copy.openFailedBody
-                      : copy.invalidBody}
+                  : view.code === 'share_needs_password'
+                    ? copy.passwordBody
+                    : view.code === 'share_restricted'
+                      ? copy.restrictedBody
+                      : view.code === 'network' || view.code === 'share_unavailable'
+                        ? copy.openFailedBody
+                        : copy.invalidBody}
               </p>
+              {view.code === 'share_needs_password' ? (
+                <form className={styles.passwordForm} onSubmit={unlock}>
+                  <label className={styles.passwordField}>
+                    <span>{copy.passwordLabel}</span>
+                    <input
+                      type="password"
+                      value={password}
+                      autoComplete="current-password"
+                      autoFocus
+                      disabled={passwordBusy}
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                        setPasswordError(false);
+                      }}
+                    />
+                  </label>
+                  {passwordError ? (
+                    <p className={styles.passwordError} role="alert">{copy.passwordWrong}</p>
+                  ) : null}
+                  <div className={styles.stateActions}>
+                    <button
+                      type="submit"
+                      className={styles.primaryAction}
+                      disabled={passwordBusy || password.trim().length === 0}
+                    >
+                      {passwordBusy ? copy.passwordBusy : copy.passwordSubmit}
+                    </button>
+                    {view.fallbackUrl ? (
+                      <a className={styles.secondaryAction} href={view.fallbackUrl} rel="noreferrer noopener">
+                        {copy.openInNextore}
+                      </a>
+                    ) : null}
+                  </div>
+                </form>
+              ) : (
               <div className={styles.stateActions}>
                 {view.fallbackUrl ? (
                   <a className={styles.primaryAction} href={view.fallbackUrl} rel="noreferrer noopener">
@@ -439,6 +547,7 @@ export function PublicSharePage() {
                   {copy.retry}
                 </button>
               </div>
+              )}
             </div>
           </div>
         ) : null}

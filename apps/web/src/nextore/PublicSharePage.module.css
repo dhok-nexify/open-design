@@ -207,6 +207,48 @@
   line-height: 1.6;
 }
 
+/* Password gate: one field, one action, and the NexTore fallback kept as a
+   secondary way out so a wrong digest never traps the recipient. */
+.passwordForm {
+  display: grid;
+  gap: 12px;
+  inline-size: min(360px, 100%);
+  margin-block-start: 8px;
+  text-align: start;
+}
+
+.passwordField {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.passwordField input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.passwordField input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.passwordError {
+  margin: 0;
+  font-size: 13px;
+  color: var(--red);
+}
+
 .stateActions {
   display: flex;
   flex-wrap: wrap;

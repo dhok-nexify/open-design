@@ -47,6 +47,8 @@ interface RequestOptions {
   signal?: AbortSignal;
   method?: 'GET' | 'POST' | 'DELETE';
   body?: unknown;
+  /** Share password, forwarded as a header so it never reaches a URL or a log. */
+  sharePassword?: string;
 }
 
 /**
@@ -190,13 +192,23 @@ export interface NextoreArtifactClient {
     signal?: AbortSignal,
   ): Promise<T>;
   /** Anonymous share descriptor for the branded page (no NexTore session). */
-  describePublicShare<T>(key: string, signal?: AbortSignal): Promise<T>;
+  describePublicShare<T>(key: string, sharePassword?: string, signal?: AbortSignal): Promise<T>;
   /** Raw content response for the branded page. */
-  fetchPublicShareContent(key: string, signal?: AbortSignal): Promise<Response>;
+  fetchPublicShareContent(key: string, sharePassword?: string, signal?: AbortSignal): Promise<Response>;
   /** Descriptor for one node inside a shared folder. */
-  describePublicShareItem<T>(key: string, itemId: number, signal?: AbortSignal): Promise<T>;
+  describePublicShareItem<T>(
+    key: string,
+    itemId: number,
+    sharePassword?: string,
+    signal?: AbortSignal,
+  ): Promise<T>;
   /** Raw content response for one entry of a shared folder. */
-  fetchPublicShareItemContent(key: string, itemId: number, signal?: AbortSignal): Promise<Response>;
+  fetchPublicShareItemContent(
+    key: string,
+    itemId: number,
+    sharePassword?: string,
+    signal?: AbortSignal,
+  ): Promise<Response>;
   /** NexTore PublicShare URL for a key, used as the fallback target. */
   publicShareFallbackUrl(key: string): string;
   /** Current file share link, without creating one. */
@@ -286,6 +298,7 @@ export function createNextoreClient(
 
     const headers: Record<string, string> = { accept: 'application/json' };
     if (requestOptions.accessToken) headers.APIkey = requestOptions.accessToken;
+    if (requestOptions.sharePassword) headers['X-Share-Password'] = requestOptions.sharePassword;
     if (requestOptions.body !== undefined) headers['content-type'] = 'application/json';
 
     try {
@@ -646,33 +659,53 @@ export function createNextoreClient(
       );
     },
 
-    describePublicShare<T>(key: string, signal?: AbortSignal) {
+    describePublicShare<T>(key: string, sharePassword?: string, signal?: AbortSignal) {
       return request<T>('api/designer/public-share/' + encodeURIComponent(key), {
+        ...(sharePassword ? { sharePassword } : {}),
         ...(signal ? { signal } : {}),
       });
     },
 
-    fetchPublicShareContent(key: string, signal?: AbortSignal) {
+    fetchPublicShareContent(key: string, sharePassword?: string, signal?: AbortSignal) {
       return fetchImpl(
         new URL('api/designer/public-share/' + encodeURIComponent(key) + '/content', configuredBase),
-        signal ? { signal } : {},
+        {
+          ...(sharePassword ? { headers: { 'X-Share-Password': sharePassword } } : {}),
+          ...(signal ? { signal } : {}),
+        },
       );
     },
 
-    describePublicShareItem<T>(key: string, itemId: number, signal?: AbortSignal) {
+    describePublicShareItem<T>(
+      key: string,
+      itemId: number,
+      sharePassword?: string,
+      signal?: AbortSignal,
+    ) {
       return request<T>(
         'api/designer/public-share/' + encodeURIComponent(key) + '/item/' + itemId,
-        { ...(signal ? { signal } : {}) },
+        {
+          ...(sharePassword ? { sharePassword } : {}),
+          ...(signal ? { signal } : {}),
+        },
       );
     },
 
-    fetchPublicShareItemContent(key: string, itemId: number, signal?: AbortSignal) {
+    fetchPublicShareItemContent(
+      key: string,
+      itemId: number,
+      sharePassword?: string,
+      signal?: AbortSignal,
+    ) {
       return fetchImpl(
         new URL(
           'api/designer/public-share/' + encodeURIComponent(key) + '/item/' + itemId + '/content',
           configuredBase,
         ),
-        signal ? { signal } : {},
+        {
+          ...(sharePassword ? { headers: { 'X-Share-Password': sharePassword } } : {}),
+          ...(signal ? { signal } : {}),
+        },
       );
     },
 
