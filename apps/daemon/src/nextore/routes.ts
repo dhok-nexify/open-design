@@ -224,15 +224,16 @@ function externalModelSource(
   const availability = allowed
     ? externalAvailability(agentId, env, detected)
     : { available: false, reason: 'source_not_enabled' };
-  // A DeepSeek Harness platform run leaves its provider in the shared
-  // profile, and `--models` reads that profile back. Those ids are not
-  // runnable through the external source, so hide them there.
-  const visibleModels = agentId === 'deepseek-harness'
+  // A profile-backed runtime's own listing can contain providers the daemon
+  // wrote for a run. They are not selectable entries: the platform bridge hides
+  // its ids behind the platform source, and the channel's entries are added
+  // below with their own prefix. The Harness additionally rejects a bare
+  // `default`, which pi accepts as its own default.
+  const visibleModels = nextoreRuntimeBringsOwnProvider(agentId)
     ? (detected.models ?? []).filter((model) => {
         const id = typeof model.id === 'string' ? model.id : '';
-        // The Harness resolves `provider/model`; a bare `default` reaches the
-        // runtime as an unparsable model argument and fails before any request.
-        if (!id.includes('/')) return false;
+        if (agentId === 'deepseek-harness' && !id.includes('/')) return false;
+        if (id.startsWith(NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID + '/')) return false;
         const provider = id.split('/')[0] ?? '';
         return !isNextorePlatformProviderId(provider);
       })
