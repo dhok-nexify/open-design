@@ -217,6 +217,14 @@ export interface NextoreDict {
   'nextore.artifact.share.copy': string;
   'nextore.artifact.share.copied': string;
   'nextore.artifact.share.copyFailed': string;
+  /**
+   * NexTore edition: re-render the snapshot behind an existing link.
+   * Optional so a locale that has not been translated yet falls back to the
+   * English string instead of failing the dictionary type.
+   */
+  'nextore.artifact.share.rerender'?: string;
+  'nextore.artifact.share.rerendering'?: string;
+  'nextore.artifact.share.rerendered'?: string;
   'nextore.artifact.share.revoke': string;
   'nextore.artifact.share.failed': string;
   'nextore.artifact.share.pinUnavailable': string;

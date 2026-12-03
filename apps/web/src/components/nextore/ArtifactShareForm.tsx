@@ -67,6 +67,7 @@ export function ArtifactShareForm({
   const [existingUrl, setExistingUrl] = useState<string | null>(null);
   const [loadingExisting, setLoadingExisting] = useState(true);
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle');
+  const [rerendered, setRerendered] = useState(false);
   const firstFieldRef = useRef<HTMLSelectElement | null>(null);
   const expiryRef = useRef<HTMLSelectElement | null>(null);
   const linkInputRef = useRef<HTMLInputElement | null>(null);
@@ -164,6 +165,35 @@ export function ArtifactShareForm({
     if (!linkUrl) return;
     setCopied(await copyText(linkUrl, linkInputRef.current) ? 'ok' : 'failed');
   }, [linkUrl]);
+
+  /**
+   * Re-render the snapshot behind an existing link.
+   *
+   * A snapshot is rendered once, at first share. If the page was still being
+   * written, or it printed while its text was still hidden, the link keeps
+   * serving that early render forever. Publishing a fresh snapshot updates the
+   * same NexTore object, so the recipient's link starts showing the new bytes
+   * without anyone having to share again.
+   */
+  const refreshSnapshot = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    setRerendered(false);
+    try {
+      await renderSnapshot(projectId, artifactId);
+      if (!await waitForSnapshot(projectId, artifactId)) {
+        throw new Error('snapshot_render_timeout');
+      }
+      const current = await describeArtifactShare(projectId, artifactId, normalized);
+      setExistingUrl(current && current.shared && current.url ? current.url : null);
+      setShare(null);
+      setRerendered(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'snapshot_failed');
+    } finally {
+      setBusy(false);
+    }
+  }, [artifactId, normalized, projectId]);
 
   return (
     <div className={styles.form}>
@@ -268,6 +298,18 @@ export function ArtifactShareForm({
             >
               {copied === 'ok' ? t('nextore.artifact.share.copied') : t('nextore.artifact.share.copy')}
             </button>
+            {normalized === 'snapshot' ? (
+              <button
+                type="button"
+                onClick={() => void refreshSnapshot()}
+                disabled={busy}
+                aria-busy={busy}
+              >
+                {busy
+                  ? t('nextore.artifact.share.rerendering')
+                  : t('nextore.artifact.share.rerender')}
+              </button>
+            ) : null}
             <button
               type="button"
               className={styles.danger}
@@ -285,6 +327,11 @@ export function ArtifactShareForm({
           </p>
           {copied === 'failed' && (
             <p className={styles.error} role="alert">{t('nextore.artifact.share.copyFailed')}</p>
+          )}
+          {rerendered && (
+            <p className={styles.note} role="status" aria-live="polite">
+              {t('nextore.artifact.share.rerendered')}
+            </p>
           )}
         </div>
       ) : (
