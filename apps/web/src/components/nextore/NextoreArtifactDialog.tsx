@@ -53,12 +53,24 @@ export function NextoreArtifactDialog({
 
   // One dialog, one file: a project with several pages must never make the
   // caller guess which artifact a link belongs to.
-  const primary = useMemo(
-    () => (artifactId
-      ? records.find((row) => row.artifactId === artifactId) ?? null
-      : primaryArtifact(records)),
-    [artifactId, records],
-  );
+  const primary = useMemo(() => {
+    if (!artifactId) return primaryArtifact(records);
+    // The row that opens this dialog names a file, while a record is keyed by
+    // its artifact id. For an entry page the two are the same string, but an
+    // exported file is `<entry>::export::<path>` and an adopted file can be a
+    // run id, so matching the id alone leaves the dialog with no file and it
+    // closed itself on the next tick — a share click that looked like nothing
+    // happened. Fall back to the path the picker actually used.
+    const exact = records.find((row) => row.artifactId === artifactId);
+    if (exact) return exact;
+    const byPath = records.filter((row) => row.relativePath === artifactId);
+    if (byPath[0]) return byPath[0];
+    if (!artifactId.includes('/')) {
+      const byName = records.filter((row) => row.relativePath.split('/').pop() === artifactId);
+      if (byName.length === 1) return byName[0]!;
+    }
+    return null;
+  }, [artifactId, records]);
   const published = useMemo(
     () => records.filter((row) => row.status === 'published'
       && row.artifactId === (primary?.artifactId ?? '')
