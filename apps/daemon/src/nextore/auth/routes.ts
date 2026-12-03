@@ -38,20 +38,16 @@ export const SESSION_COOKIE = 'nxd_session';
 /** How long a half-finished sign-in may stay in the browser. */
 const PENDING_TTL_MS = 10 * 60 * 1000;
 
-/** Sliding session lifetime. The NexTore connection itself outlives it. */
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-
 /**
- * Absolute session lifetime, counted from sign-in instead of from the last
- * request.
+ * Sliding session lifetime, measured from real user activity.
  *
- * The sliding window above never closes for a tab that keeps getting used, and
- * the OAuth credential behind it renews itself until an administrator revokes
- * the connection. So signing out of NexTore — or signing in there as somebody
- * else — leaves this Designer session live indefinitely without this cap. One
- * re-authentication per workday is the price of that boundary.
+ * Background validation, `/auth/me` heartbeats and SSE keepalives must never
+ * refresh this clock; `POST /auth/activity` and state-changing API requests do.
+ * A tab left open overnight therefore still reaches the idle boundary, while an
+ * actively used session keeps renewing its OAuth access token without a browser
+ * navigation.
  */
-const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
+const SESSION_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
 
 /** Re-check rights and revocation this often, per session. */
 const REVALIDATE_MS = 5 * 60 * 1000;
@@ -100,20 +96,6 @@ const HINT_WINDOW_MS = 60 * 1000;
 const STREAM_KEEPALIVE_MS = 25 * 1000;
 
 /**
- * How old a session may get before the shell is asked to re-run the OAuth
- * handshake silently.
- *
- * A sign-out at the site cannot reach this daemon, and the browser will not
- * hand the site's session cookie to a cross-site subresource, so no fetch can
- * detect one either. A top-level navigation to /auth/start does carry it: with
- * a live site session and a trusted client the site answers with a code and no
- * consent page, and the callback replaces this session row. Re-running the
- * handshake on a schedule is therefore the only way an account switch at the
- * site takes effect here without a platform change. See DESIGN §14.3.1.
- */
-const SILENT_REAUTH_AFTER_MS = 60 * 60 * 1000;
-
-/**
  * A session this young was created by the OAuth handshake the navigation just
  * completed, so its identity is already the one at the keyboard. The shell
  * uses this to skip its first-load identity probe instead of bouncing through
@@ -127,7 +109,12 @@ const REFRESH_LEAD_MS = 60 * 1000;
 /** Re-issue the sliding cookie at most once an hour. */
 const SESSION_COOKIE_REFRESH_MS = 60 * 60 * 1000;
 
-/** Persist last_seen_at at most once a minute instead of on every API call. */
+/**
+ * Persist last_seen_at at most once a minute.
+ *
+ * Only real activity (the activity beacon or a state-changing API request)
+ * calls this; heartbeats, polling reads and SSE keepalives do not.
+ */
 const TOUCH_INTERVAL_MS = 60 * 1000;
 
 /** Everything an unauthenticated browser may still reach. */
@@ -290,6 +277,11 @@ export interface NextoreAuth {
    * records the outcome in res.locals instead of rejecting.
    */
   gate: RequestHandler;
+  /**
+   * Records business activity for an authenticated session without validating
+   * or rotating it. Internal callers use this for a long-lived run stream.
+   */
+  touchActivity(sid: string): void;
 }
 
 function readCookie(req: Request, name: string): string | undefined {
@@ -531,7 +523,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
       res,
       SESSION_COOKIE,
       signPayload(secrets(), { sid, issuedAt } satisfies SessionCookie),
-      SESSION_TTL_MS,
+      SESSION_IDLE_TIMEOUT_MS,
       config,
     );
   }
@@ -619,7 +611,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
           accessToken: tokens.accessToken,
           refreshToken,
           tokenExpiresAt: tokens.expiresAt,
-          lastSeenAt: at,
+          lastSeenAt: current.lastSeenAt,
           lastValidatedAt: at,
         },
       };
@@ -647,7 +639,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
 
   async function resolve(
     req: Request,
-    options: { forceValidation?: boolean } = {},
+    options: { forceValidation?: boolean; touchActivity?: boolean } = {},
   ): Promise<ResolveResult> {
     const cookie = readSessionCookie(readCookie(req, SESSION_COOKIE));
     if (!cookie) return { kind: 'signed_out' };
@@ -656,15 +648,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
     if (!session) return { kind: 'signed_out' };
 
     const checkedAt = now();
-    if (checkedAt - session.lastSeenAt > SESSION_TTL_MS) {
-      store.remove(session.sid);
-      return { kind: 'signed_out' };
-    }
-
-    if (checkedAt - session.createdAt > SESSION_MAX_AGE_MS) {
-      // Idle time alone does not end a session that keeps being used, and the
-      // credential outlives a sign-out at the site. This is what stops a tab
-      // left open after an account switch from acting as the old member.
+    if (checkedAt - session.lastSeenAt > SESSION_IDLE_TIMEOUT_MS) {
       store.remove(session.sid);
       return { kind: 'signed_out' };
     }
@@ -723,12 +707,11 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
       session = {
         ...session,
         member: member.member,
-        lastSeenAt: completedAt,
         lastValidatedAt: completedAt,
       };
     }
 
-    if (completedAt - session.lastSeenAt >= TOUCH_INTERVAL_MS) {
+    if (options.touchActivity === true && completedAt - session.lastSeenAt >= TOUCH_INTERVAL_MS) {
       store.touch(session.sid, completedAt);
       session = { ...session, lastSeenAt: completedAt };
     }
@@ -749,10 +732,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
     let session = store.find(sid);
     if (!session) return 'revoked';
     const at = now();
-    if (
-      at - session.lastSeenAt > SESSION_TTL_MS
-      || at - session.createdAt > SESSION_MAX_AGE_MS
-    ) {
+    if (at - session.lastSeenAt > SESSION_IDLE_TIMEOUT_MS) {
       store.remove(sid);
       publishSessionRevoked(sid);
       return 'revoked';
@@ -836,7 +816,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
         });
         return;
       }
-      void resolve(req)
+      void resolve(req, { touchActivity: false })
         .then((result) => {
           res.locals.nextoreSessionLookup = result.kind;
           if (result.kind === 'ok') {
@@ -879,7 +859,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
       return;
     }
 
-    void resolve(req)
+    void resolve(req, { touchActivity: !isSafeMethod(req.method) })
       .then((result) => {
         if (result.kind === 'signed_out') {
           clearCookie(res, SESSION_COOKIE, config);
@@ -1004,7 +984,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
     }
 
     const at = now();
-    store.pruneExpired(at - SESSION_TTL_MS);
+    store.pruneExpired(at - SESSION_IDLE_TIMEOUT_MS);
 
     const previous = readSessionCookie(readCookie(req, SESSION_COOKIE));
     if (previous) store.remove(previous.sid);
@@ -1066,13 +1046,57 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
     res.status(204).end();
   }
 
+  /**
+   * Records real user/business activity.
+   *
+   * The browser posts here from pointer, keyboard, touch and wheel listeners
+   * (at most once a minute). This is deliberately separate from `/auth/me` and
+   * the SSE watchdog: those keep the session validated but must not keep an
+   * idle tab alive forever. The route only touches the sliding clock; it does
+   * no bootstrap or token work, so it cannot become a validation amplifier.
+   */
+  function activity(req: Request, res: Response): void {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isAllowedDesignerOrigin(req, config)) {
+      res.status(403).json({
+        error: { code: 'ORIGIN_REJECTED', message: 'Requests must come from the Designer origin.' },
+      });
+      return;
+    }
+    const cookie = readSessionCookie(readCookie(req, SESSION_COOKIE));
+    if (!cookie) {
+      res.status(401).json({ error: { code: 'SESSION_REQUIRED', message: 'Sign in through NexTore to continue.' } });
+      return;
+    }
+    const session = store.find(cookie.sid);
+    if (!session) {
+      clearCookie(res, SESSION_COOKIE, config);
+      res.status(401).json({ error: { code: 'SESSION_REQUIRED', message: 'Sign in through NexTore to continue.' } });
+      return;
+    }
+    const at = now();
+    if (at - session.lastSeenAt > SESSION_IDLE_TIMEOUT_MS) {
+      store.remove(session.sid);
+      clearCookie(res, SESSION_COOKIE, config);
+      res.status(401).json({ error: { code: 'SESSION_REQUIRED', message: 'Sign in through NexTore to continue.' } });
+      return;
+    }
+    if (at - session.lastSeenAt >= TOUCH_INTERVAL_MS) {
+      store.touch(session.sid, at);
+    }
+    res.status(204).end();
+  }
+
   async function me(req: Request, res: Response): Promise<void> {
     res.setHeader('Cache-Control', 'no-store');
     // revalidate=1 is the foreground-tab probe: it asks the module whether
     // the OAuth connection still exists instead of trusting the cached
     // validation. Only a session that is still signed in gets this far, so it
     // cannot be used to probe for accounts.
-    const result = await resolve(req, { forceValidation: req.query.revalidate === '1' });
+    const result = await resolve(req, {
+      forceValidation: req.query.revalidate === '1',
+      touchActivity: false,
+    });
     if (result.kind === 'signed_out') {
       clearCookie(res, SESSION_COOKIE, config);
       res.status(401).json({ signedIn: false });
@@ -1094,9 +1118,9 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
         fullName: result.session.member.fullName,
         language: result.session.member.language,
       },
-      // The daemon owns the window; the shell decides when to act on it, and
-      // never while the tab is hidden.
-      reauthDue: now() - result.session.createdAt >= SILENT_REAUTH_AFTER_MS,
+      // The shell's one-time per-tab identity probe skips its extra OAuth
+      // round trip when the entry handshake just created this row. Session
+      // lifetime is now the sliding idle clock, not a reauth schedule.
       freshSession: now() - result.session.createdAt < FRESH_SESSION_MS,
     });
   }
@@ -1110,7 +1134,7 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
    * receives `session` with `state: revoked` and closes.
    */
   function sessionEvents(req: Request, res: Response): void {
-    void resolve(req)
+    void resolve(req, { touchActivity: false })
       .then((result) => {
         if (result.kind === 'unavailable') {
           res.status(503).json({
@@ -1263,9 +1287,16 @@ export function createNextoreAuth(options: NextoreAuthOptions): NextoreAuth {
       app.get('/auth/me', (req: Request, res: Response, next: NextFunction) => {
         void me(req, res).catch(next);
       });
+      app.post('/auth/activity', activity);
       app.get('/auth/session/events', sessionEvents);
       app.post('/auth/session-ended', sessionEnded);
     },
     gate,
+    touchActivity(sid) {
+      const current = store.find(sid);
+      if (!current) return;
+      const at = now();
+      if (at - current.lastSeenAt >= TOUCH_INTERVAL_MS) store.touch(sid, at);
+    },
   };
 }

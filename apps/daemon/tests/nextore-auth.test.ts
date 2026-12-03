@@ -877,10 +877,11 @@ describe('NexTore session lifetime policy', () => {
     });
   }
 
-  it('ends a session that has passed its absolute lifetime even while it is in use', async () => {
+  it('keeps a session past eight hours while real activity continues', async () => {
     const session = signIn();
-    // Nine hours of steady activity: the sliding window never closed and the
-    // credential still validates. Only the absolute cap may end this session.
+    // The old absolute cap is gone: a continuously used session renews its
+    // OAuth access token and stays valid until the connection is revoked or
+    // the sliding idle window closes.
     db.prepare('UPDATE nextore_sessions SET created_at = ? WHERE sid = ?')
       .run(clock - 9 * 60 * 60 * 1000, session.sid);
     await listen(buildApp());
@@ -889,8 +890,121 @@ describe('NexTore session lifetime policy', () => {
       headers: { cookie: sessionCookie(session.sid) },
     });
 
+    expect(response.status).toBe(200);
+    expect(store.find(session.sid)).not.toBeNull();
+  });
+
+  it('does not treat a session heartbeat as user activity', async () => {
+    const session = signIn();
+    const idleStartedAt = clock - (8 * 60 * 60 * 1000 - 60 * 1000);
+    db.prepare('UPDATE nextore_sessions SET last_seen_at = ? WHERE sid = ?')
+      .run(idleStartedAt, session.sid);
+    await listen(buildApp());
+
+    const me = await nativeFetch(baseUrl + '/auth/me', {
+      headers: { cookie: sessionCookie(session.sid) },
+    });
+    expect(me.status).toBe(200);
+    const row = db.prepare('SELECT last_seen_at FROM nextore_sessions WHERE sid = ?')
+      .get(session.sid) as { last_seen_at: number };
+    expect(row.last_seen_at).toBe(idleStartedAt);
+
+    clock += 2 * 60 * 1000;
+    const probe = await nativeFetch(baseUrl + '/api/probe', {
+      headers: { cookie: sessionCookie(session.sid) },
+    });
+    expect(probe.status).toBe(401);
+    expect(store.find(session.sid)).toBeNull();
+  });
+
+  it('records real activity without revalidating the connection', async () => {
+    const session = signIn();
+    const bootstrap = vi.fn(async () => ({ member: rightsMember }));
+    await listen(buildApp(client({ bootstrap })));
+
+    clock += 61 * 1000;
+    const response = await nativeFetch(baseUrl + '/auth/activity', {
+      method: 'POST',
+      headers: { cookie: sessionCookie(session.sid), origin: config.designerBaseUrl },
+    });
+
+    expect(response.status).toBe(204);
+    const row = db.prepare('SELECT last_seen_at FROM nextore_sessions WHERE sid = ?')
+      .get(session.sid) as { last_seen_at: number };
+    expect(row.last_seen_at).toBe(clock);
+    expect(bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('requires a session for the activity endpoint', async () => {
+    await listen(buildApp());
+
+    const response = await nativeFetch(baseUrl + '/auth/activity', {
+      method: 'POST',
+      headers: { origin: config.designerBaseUrl },
+    });
+
+    expect(response.status).toBe(401);
+    const body = (await response.json()) as { error?: { code?: unknown } };
+    expect(body.error?.code).toBe('SESSION_REQUIRED');
+  });
+
+  it('rejects an idle session from the activity endpoint without touching it', async () => {
+    const session = signIn();
+    db.prepare('UPDATE nextore_sessions SET last_seen_at = ? WHERE sid = ?')
+      .run(clock - (8 * 60 * 60 * 1000 + 1000), session.sid);
+    await listen(buildApp());
+
+    const response = await nativeFetch(baseUrl + '/auth/activity', {
+      method: 'POST',
+      headers: { cookie: sessionCookie(session.sid), origin: config.designerBaseUrl },
+    });
+
     expect(response.status).toBe(401);
     expect(store.find(session.sid)).toBeNull();
+  });
+
+  it('counts a state-changing request as activity but not a read', async () => {
+    const session = signIn();
+    await listen(buildApp());
+    const before = db.prepare('SELECT last_seen_at FROM nextore_sessions WHERE sid = ?')
+      .get(session.sid) as { last_seen_at: number };
+
+    clock += 61 * 1000;
+    await nativeFetch(baseUrl + '/api/probe', {
+      headers: { cookie: sessionCookie(session.sid) },
+    });
+    const afterRead = db.prepare('SELECT last_seen_at FROM nextore_sessions WHERE sid = ?')
+      .get(session.sid) as { last_seen_at: number };
+    expect(afterRead.last_seen_at).toBe(before.last_seen_at);
+
+    clock += 61 * 1000;
+    await nativeFetch(baseUrl + '/api/probe', {
+      method: 'POST',
+      headers: { cookie: sessionCookie(session.sid), origin: config.designerBaseUrl },
+    });
+    const afterWrite = db.prepare('SELECT last_seen_at FROM nextore_sessions WHERE sid = ?')
+      .get(session.sid) as { last_seen_at: number };
+    expect(afterWrite.last_seen_at).toBe(clock);
+  });
+
+  it('lets a long-lived run stream record business activity', () => {
+    const session = signIn();
+    const idleStartedAt = clock - 2 * 60 * 1000;
+    db.prepare('UPDATE nextore_sessions SET last_seen_at = ? WHERE sid = ?')
+      .run(idleStartedAt, session.sid);
+    const auth = createNextoreAuth({
+      config,
+      client: client(),
+      store,
+      secrets: () => secrets,
+      now: () => clock,
+    });
+
+    auth.touchActivity(session.sid);
+
+    const row = db.prepare('SELECT last_seen_at FROM nextore_sessions WHERE sid = ?')
+      .get(session.sid) as { last_seen_at: number };
+    expect(row.last_seen_at).toBe(clock);
   });
 
   it('revalidates a write long before the read window closes', async () => {
@@ -915,7 +1029,7 @@ describe('NexTore session lifetime policy', () => {
   });
 });
 
-describe('NexTore silent re-authentication window', () => {
+describe('NexTore session renewal window', () => {
   function newSession() {
     return store.create({
       memberId: member.id,
@@ -929,25 +1043,29 @@ describe('NexTore silent re-authentication window', () => {
     });
   }
 
-  async function readMe(sid: string): Promise<{ status: number; reauthDue: unknown }> {
+  async function readMe(sid: string): Promise<{
+    status: number;
+    body: { freshSession?: unknown; reauthDue?: unknown };
+  }> {
     const response = await nativeFetch(baseUrl + '/auth/me', {
       headers: { cookie: sessionCookie(sid) },
     });
-    const body = (await response.json()) as { reauthDue?: unknown };
-    return { status: response.status, reauthDue: body.reauthDue };
+    const body = (await response.json()) as { freshSession?: unknown; reauthDue?: unknown };
+    return { status: response.status, body };
   }
 
-  it('does not ask a fresh session to repeat the handshake', async () => {
+  it('does not expose a periodic re-authentication flag', async () => {
     const session = newSession();
     await listen(buildApp());
 
     const result = await readMe(session.sid);
 
     expect(result.status).toBe(200);
-    expect(result.reauthDue).toBe(false);
+    expect(result.body.reauthDue).toBeUndefined();
+    expect(result.body.freshSession).toBe(true);
   });
 
-  it('asks the shell to re-authenticate once the session is an hour old', async () => {
+  it('keeps a session past the old one-hour boundary alive', async () => {
     const session = newSession();
     db.prepare('UPDATE nextore_sessions SET created_at = ? WHERE sid = ?')
       .run(clock - 61 * 60 * 1000, session.sid);
@@ -956,7 +1074,7 @@ describe('NexTore silent re-authentication window', () => {
     const result = await readMe(session.sid);
 
     expect(result.status).toBe(200);
-    expect(result.reauthDue).toBe(true);
+    expect(result.body.reauthDue).toBeUndefined();
   });
 });
 describe('signed internal requests', () => {

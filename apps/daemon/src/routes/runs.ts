@@ -635,6 +635,10 @@ export interface RegisterRunRoutesDeps {
   lifecycle: {
     isDaemonShuttingDown: () => boolean;
   };
+  nextore?: {
+    /** Keep the signed-in member's sliding session alive while a run stream is open. */
+    touchActivity: (res: Response) => void;
+  };
   plugins: {
     connectorService: ConnectorService;
     detectSkillPluginCandidateOnRunSuccess: (
@@ -997,8 +1001,30 @@ export function registerRunCreateRoute(
 }
 
 export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
-  const { db, design } = ctx;
+  const { db, design, nextore } = ctx;
   const { createSseResponse, sendApiError } = ctx.http;
+  const NEXTORE_RUN_ACTIVITY_MS = 5 * 60 * 1000;
+  /**
+   * A long run is business activity. Keep the signed-in member's sliding
+   * session alive while its event stream is open; heartbeats and polling reads
+   * deliberately do not touch the idle clock.
+   */
+  const keepNextoreSessionActive = (res: Response): void => {
+    if (!nextore) return;
+    nextore.touchActivity(res);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const stop = (): void => {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+    };
+    res.on('close', stop);
+    timer = setInterval(() => nextore.touchActivity(res), NEXTORE_RUN_ACTIVITY_MS);
+    timer.unref?.();
+    // The response may have closed between the initial touch and the timer
+    // registration; close() would have run before the timer existed.
+    if (res.writableEnded || res.destroyed) stop();
+  };
   const { BUNDLED_PLUGINS_DIR, PROJECTS_DIR, RUNTIME_DATA_DIR } = ctx.paths;
   const taskInputSnapshotsRoot = path.join(RUNTIME_DATA_DIR, 'od-next-task-inputs');
   const { detectAgents, getAgentDef } = ctx.agents;
@@ -3546,6 +3572,7 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
       run,
       { mode: 'read', allowNavigationQuery: true, readKind: 'conversation' },
     )) return;
+    keepNextoreSessionActive(res);
     design.runs.stream(run, req, res);
   });
 
@@ -3561,6 +3588,7 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
       { mode: 'read', allowNavigationQuery: true, readKind: 'conversation' },
     )) return;
     const { encodeOdEventForAgui } = await import('@open-design/agui-adapter');
+    keepNextoreSessionActive(res);
     const sse = createSseResponse(res);
     const lastEventId = Number(req.get('Last-Event-ID') || req.query.after || 0);
     const emitMapped = (record: RunEventRecord) => {

@@ -102,6 +102,7 @@ export interface TokenUpdate {
 export interface NextoreSessionStore {
   create(session: NewNextoreSession): NextoreSession;
   find(sid: string): NextoreSession | null;
+  /** Record real user/business activity; validation and probes never call this. */
   touch(sid: string, seenAt: number): void;
   updateTokens(sid: string, update: TokenUpdate): void;
   recordValidation(sid: string, validatedAt: number, member: NextoreSessionMember): void;
@@ -288,14 +289,13 @@ export function createNextoreSessionStore(
         .prepare(
           `UPDATE nextore_sessions
               SET access_token_enc = ?, refresh_token_enc = ?, token_expires_at = ?,
-                  last_seen_at = ?, last_validated_at = ?
+                  last_validated_at = ?
             WHERE sid = ?`,
         )
         .run(
           encryptSecret(secrets(), update.accessToken),
           update.refreshToken ? encryptSecret(secrets(), update.refreshToken) : null,
           update.tokenExpiresAt,
-          update.validatedAt,
           update.validatedAt,
           sid,
         );
@@ -305,10 +305,10 @@ export function createNextoreSessionStore(
       db()
         .prepare(
           `UPDATE nextore_sessions
-              SET member_json = ?, last_validated_at = ?, last_seen_at = ?
+              SET member_json = ?, last_validated_at = ?
             WHERE sid = ?`,
         )
-        .run(JSON.stringify(member), validatedAt, validatedAt, sid);
+        .run(JSON.stringify(member), validatedAt, sid);
     },
 
     remove(sid) {

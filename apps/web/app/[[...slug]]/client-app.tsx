@@ -7,8 +7,9 @@ import { MatrixLoader } from '../../src/components/MatrixLoader';
 import { installWebObservability } from '../../src/observability/install';
 import { installChatScrollExperiments } from '../../src/runtime/chat-scroll-experiments';
 import { installChatScrollTakeover } from '../../src/runtime/chat-scroll-takeover';
-// The active guard lives in session-guard.ts; the historical session.ts file
-// is retained because this checkout held a write lock on it during the change.
+// The active guard lives in session-guard.ts; session.ts is the historical
+// implementation kept in place for compatibility.
+import { installNextoreActivityBeacon } from '../../src/nextore/activity-beacon';
 import { installNextoreSessionRedirect } from '../../src/nextore/session-guard';
 import { installNextoreAccessRequiredGuard } from '../../src/nextore/access-required';
 import { DesignerSignedOut } from '../../src/nextore/DesignerSignedOut';
@@ -44,9 +45,11 @@ installChatScrollTakeover();
 installChatScrollExperiments();
 
 // The NexTore edition signs in through the site's OAuthServerModule. A
-// `SESSION_REQUIRED` answer from the daemon means that session is gone, so send
-// the browser to /auth/start before the individual callers report errors.
+// `SESSION_REQUIRED` answer from the daemon means that session is gone; the
+// guard ends the shell on the signed-out page (or starts OAuth on a first
+// visit) before individual callers report errors.
 installNextoreSessionRedirect();
+installNextoreActivityBeacon();
 
 // Cross-tab logout: the daemon session row is shared, so every tab must leave
 // the signed-in shell together. The listener marks this tab and lands it on

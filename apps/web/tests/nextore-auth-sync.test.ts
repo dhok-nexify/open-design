@@ -258,12 +258,94 @@ describe('visibility session validation', () => {
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/auth/start?return=%2F'));
   });
 
+  it('shows the signed-out page when a known session is lost', async () => {
+    const { signOut, guard } = await loadEditionModules();
+    window.sessionStorage.setItem('nxd:had-session', '1');
+    const navigate = vi.fn();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ signedIn: false }), {
+      status: 401,
+      headers: { 'content-type': 'application/json' },
+    }));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    guard.installNextoreSessionRedirect({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      navigate,
+      now: () => 1_500,
+    });
+
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
+    expect(navigate).not.toHaveBeenCalledWith('/auth/start?return=%2F');
+    expect(signOut.isSignedOut()).toBe(true);
+  });
+
+  it('keeps the tab when a concurrent rotation made one API call 401', async () => {
+    const { guard } = await loadEditionModules();
+    window.sessionStorage.setItem('nxd:had-session', '1');
+    const navigate = vi.fn();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/auth/me?revalidate=1') {
+        return new Response(JSON.stringify({ signedIn: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: { code: 'SESSION_REQUIRED' } }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    guard.installNextoreSessionRedirect({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      navigate,
+      now: () => 1_800,
+    });
+
+    const response = await window.fetch('/api/probe');
+    expect(response.status).toBe(401);
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/auth/me?revalidate=1',
+      expect.objectContaining({ cache: 'no-store' }),
+    ));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('signs out when the forced probe confirms the session is gone', async () => {
+    const { signOut, guard } = await loadEditionModules();
+    window.sessionStorage.setItem('nxd:had-session', '1');
+    const navigate = vi.fn();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/probe') {
+        return new Response(JSON.stringify({ error: { code: 'SESSION_REQUIRED' } }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ signedIn: false }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    guard.installNextoreSessionRedirect({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      navigate,
+      now: () => 1_900,
+    });
+
+    const response = await window.fetch('/api/probe');
+    expect(response.status).toBe(401);
+
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
+    expect(signOut.isSignedOut()).toBe(true);
+  });
+
   it('does not navigate when /auth/me answers 200', async () => {
     const { guard } = await loadEditionModules();
     const navigate = vi.fn();
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       signedIn: true,
-      reauthDue: false,
     }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -273,6 +355,29 @@ describe('visibility session validation', () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
       navigate,
       now: () => 2_000,
+    });
+
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('ignores a legacy reauthDue flag on a healthy session', async () => {
+    const { guard } = await loadEditionModules();
+    const navigate = vi.fn();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      signedIn: true,
+      reauthDue: true,
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    guard.installNextoreSessionRedirect({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      navigate,
+      now: () => 2_500,
     });
 
     document.dispatchEvent(new Event('visibilitychange'));

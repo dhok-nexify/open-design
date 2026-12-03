@@ -19021,6 +19021,14 @@ export async function startServer({
     agents: { detectAgents, getAgentDef },
     chat: { prepareOdNextInitialPromptBundle, startChatRun },
     lifecycle: { isDaemonShuttingDown: () => daemonShuttingDown },
+    nextore: nextoreAuth
+      ? {
+          touchActivity: (res) => {
+            const session = (res.locals as { nextoreSession?: { sid?: string } }).nextoreSession;
+            if (session?.sid) nextoreAuth.touchActivity(session.sid);
+          },
+        }
+      : undefined,
     plugins: {
       connectorService,
       detectSkillPluginCandidateOnRunSuccess,

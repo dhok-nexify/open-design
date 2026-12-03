@@ -2,30 +2,28 @@
  * Edition sign-in gate for the browser shell.
  *
  * This supersedes the original `session.ts` implementation, which is kept in
- * place while the checkout is locked by another process. The contract is the
- * same: a `SESSION_REQUIRED` response navigates to `/auth/start`, and the
- * five-minute heartbeat owns silent re-authentication. Revocation itself is
+ * place for compatibility. The contract is the
+ * same: a `SESSION_REQUIRED` response ends the shell's session. Revocation is
  * pushed: every tab keeps one `/auth/session/events` stream open, the daemon
  * validates that session on its own timer, and a revoked connection closes the
  * stream with `state: revoked`. The browser does not poll. A return to the tab
  * still runs one `/auth/me?revalidate=1` as a cheap safety net for a stream
  * that dropped, and the cross-tab sign-out marker covers explicit sign-outs.
- * None of it starts an OAuth round trip by itself.
+ *
+ * Silent re-authentication is deliberately gone. The daemon renews its OAuth
+ * access token in the background, V03 pushes revocation, and the five-minute
+ * heartbeat only proves the session is alive. A session that ends lands on the
+ * signed-out page instead of starting a scheduled top-level OAuth round trip.
  */
 
+import { authStartUrl } from './auth-entry';
 import { NEXTORE_WEB_EDITION } from './features';
-import {
-  lastSilentReauthAttempt,
-  markSilentReauthAttempt,
-  shouldSilentlyRevalidate,
-  silentReauthAllowed,
-  silentReauthUrl,
-} from './silent-reauth';
 import { broadcastSignedOut, isSignedOut, markSignedOut } from './sign-out';
 
 const SESSION_REQUIRED = 'SESSION_REQUIRED';
 const REDIRECT_FLAG = 'nxd:session-redirect';
 const REDIRECT_COOLDOWN_MS = 10_000;
+const HAD_SESSION_KEY = 'nxd:had-session';
 const SESSION_HEARTBEAT_MS = 5 * 60 * 1000;
 /**
  * The daemon's push channel for this session.
@@ -112,6 +110,7 @@ export function installNextoreSessionRedirect(
   const navigate = options.navigate ?? ((url: string) => window.location.assign(url));
   const now = options.now ?? Date.now;
   let checking = false;
+  let confirming = false;
   let lastVisibilityCheck = 0;
 
   function alreadyRedirecting(): boolean {
@@ -156,10 +155,70 @@ export function installNextoreSessionRedirect(
     markRedirecting();
 
     const here = window.location.pathname + window.location.search + window.location.hash;
-    navigate('/auth/start?return=' + encodeURIComponent(here || '/'));
+    navigate(authStartUrl(here || '/'));
   }
 
-  function checkSession(allowSilentReauth: boolean, forceRevalidate = false): void {
+  function hadSession(): boolean {
+    try {
+      return window.sessionStorage.getItem(HAD_SESSION_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function markHadSession(): void {
+    try {
+      window.sessionStorage.setItem(HAD_SESSION_KEY, '1');
+    } catch {
+      // Private mode: the first 401 still falls back to the OAuth entry.
+    }
+  }
+
+  /**
+   * A 401 on a tab that already had a session is an ended session, not a first
+   * visit. Show the signed-out page and let the person choose to sign in again;
+   * starting OAuth automatically is what used to replace a running task with a
+   * login round trip. A tab that never had a session still uses /auth/start.
+   *
+   * API 401s are confirmed with a forced /auth/me first: another tab's identity
+   * probe may have rotated the session while an older request was in flight,
+   * and that request's 401 must not sign the whole tab out.
+   */
+  function handleSessionLost(confirmWithProbe = false): void {
+    if (isPublicShareRoute()) return;
+    if (isSignedOut()) return;
+    if (!hadSession()) {
+      goToSignIn();
+      return;
+    }
+    if (!confirmWithProbe) {
+      endRevokedSession();
+      return;
+    }
+    if (confirming) return;
+    confirming = true;
+    void fetchImpl('/auth/me?revalidate=1', {
+      cache: 'no-store',
+      headers: { accept: 'application/json' },
+    })
+      .then((response) => {
+        if (response.ok) {
+          // A concurrent rotation won; this tab is still signed in.
+          markHadSession();
+          return;
+        }
+        if (response.status === 401) endRevokedSession();
+        // 503/network: leave the session alone; the next heartbeat decides.
+      })
+      .catch(() => {
+        // A transient probe failure must not sign the user out.
+      })
+      .finally(() => {
+        confirming = false;
+      });
+  }
+
+  function checkSession(forceRevalidate = false): void {
     if (checking) return;
     checking = true;
     // `revalidate=1` is the foreground probe: the daemon re-asks the module
@@ -170,23 +229,13 @@ export function installNextoreSessionRedirect(
       cache: 'no-store',
       headers: { accept: 'application/json' },
     })
-      .then(async (response) => {
+      .then((response) => {
         if (response.status === 401) {
-          goToSignIn();
+          handleSessionLost();
           return;
         }
         if (!response.ok) return;
-
-        // The heartbeat still owns renewal. The visibility path only answers
-        // whether this session is valid; it does not renew it.
-        if (!allowSilentReauth) return;
-        const body = (await response.json().catch(() => null)) as { reauthDue?: unknown } | null;
-        if (!shouldSilentlyRevalidate(body?.reauthDue === true, document.visibilityState)) return;
-        if (!silentReauthAllowed(lastSilentReauthAttempt(), now())) return;
-
-        markSilentReauthAttempt(now());
-        const here = window.location.pathname + window.location.search + window.location.hash;
-        navigate(silentReauthUrl(here || '/'));
+        markHadSession();
       })
       .catch(() => {
         // A transient daemon/network failure must not sign the user out.
@@ -206,7 +255,7 @@ export function installNextoreSessionRedirect(
         .clone()
         .json()
         .then((body: SessionErrorBody) => {
-          if (body?.error?.code === SESSION_REQUIRED) goToSignIn();
+          if (body?.error?.code === SESSION_REQUIRED) handleSessionLost(true);
         })
         .catch(() => {
           // Not JSON: another 401 with its own meaning. Leave it alone.
@@ -262,17 +311,18 @@ export function installNextoreSessionRedirect(
     void fetchImpl('/auth/me', { cache: 'no-store', headers: { accept: 'application/json' } })
       .then(async (response) => {
         if (response.status === 401) {
-          goToSignIn();
+          handleSessionLost();
           return;
         }
         if (!response.ok) return;
+        markHadSession();
         // Entering from the site just completed a handshake; a second OAuth
         // round trip here would be a visible double refresh for the common
         // path. Only a session older than the freshness window needs the
         // probe to confirm who is at the keyboard.
         const body = (await response.json().catch(() => null)) as { freshSession?: unknown } | null;
         if (body?.freshSession === true) return;
-        navigate(silentReauthUrl(here || '/'));
+        navigate(authStartUrl(here || '/'));
       })
       .catch(() => {
         // A transient daemon/network failure must not sign the user out.
@@ -281,7 +331,7 @@ export function installNextoreSessionRedirect(
 
   verifyIdentityOnce();
 
-  heartbeatTimer = window.setInterval(() => checkSession(true), SESSION_HEARTBEAT_MS);
+  heartbeatTimer = window.setInterval(() => checkSession(), SESSION_HEARTBEAT_MS);
 
   // null, not 0: the injected clock in tests may start at a small value, and
   // "0" would then read as a probe that just happened.
@@ -294,7 +344,7 @@ export function installNextoreSessionRedirect(
       fallbackTimer = window.setInterval(() => {
         if (document.visibilityState !== 'visible') return;
         if (isSignedOut()) return;
-        checkSession(false, true);
+        checkSession(true);
       }, STREAM_FALLBACK_POLL_MS);
       return;
     }
@@ -331,7 +381,7 @@ export function installNextoreSessionRedirect(
         && at - lastStreamErrorProbe < STREAM_ERROR_PROBE_COOLDOWN_MS
       ) return;
       lastStreamErrorProbe = at;
-      checkSession(false, false);
+      checkSession();
     });
   }
   openSessionStream();
@@ -342,7 +392,7 @@ export function installNextoreSessionRedirect(
     const at = now();
     if (lastVisibilityCheck > 0 && at - lastVisibilityCheck < VISIBILITY_CHECK_COOLDOWN_MS) return;
     lastVisibilityCheck = at;
-    checkSession(false, true);
+    checkSession(true);
   };
   document.addEventListener('visibilitychange', visibilityHandler);
   // A window focus without a visibility change (the browser kept the tab
