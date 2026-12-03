@@ -137,7 +137,9 @@ describe('public share routes', () => {
     const base = await startApp(client);
     const response = await fetch(base + '/api/public-share/key-folder/item/20');
     expect(response.status).toBe(200);
-    expect(client.describePublicShareItem).toHaveBeenCalledWith('key-folder', 20);
+    // The third argument carries the unlock token's password, undefined when the
+    // share is open; the route always passes it through.
+    expect(client.describePublicShareItem).toHaveBeenCalledWith('key-folder', 20, undefined);
     expect(await response.json()).toMatchObject({
       kind: 'folder',
       fileName: 'chapters',
@@ -150,7 +152,7 @@ describe('public share routes', () => {
     const base = await startApp(client);
     const response = await fetch(base + '/api/public-share/key-folder/item/12/content');
     expect(response.status).toBe(200);
-    expect(client.fetchPublicShareItemContent).toHaveBeenCalledWith('key-folder', 12);
+    expect(client.fetchPublicShareItemContent).toHaveBeenCalledWith('key-folder', 12, undefined);
   });
 
   it('answers 410 with the NexTore fallback when the key is gone', async () => {
