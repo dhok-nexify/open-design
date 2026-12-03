@@ -748,6 +748,54 @@ function isRetryableWorkspaceWriteFailure(status: number, retryable: boolean): b
   return status === 503 && retryable;
 }
 
+/**
+ * The daemon's create route is intentionally not an upsert: a client that
+ * mints its own id must not be able to overwrite another row. When a replay of
+ * the SAME create reaches SQLite it therefore fails the primary-key constraint.
+ * That is safe to treat as success only after re-reading the row through the
+ * normal project ACL, and only when the caller asked for that exact id.
+ */
+function isDuplicateProjectIdFailure(message: string): boolean {
+  return /UNIQUE constraint failed:\s*projects\.id/i.test(message);
+}
+
+async function readProjectAfterIdCollision(
+  id: string,
+  requestedConversationId?: string,
+): Promise<{ project: Project; conversationId: string } | null> {
+  let project: Project | null = null;
+  try {
+    const response = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
+      headers: { accept: 'application/json' },
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { project?: Project } | null;
+    project = body?.project ?? null;
+  } catch {
+    return null;
+  }
+  if (!project) return null;
+  let conversationId = requestedConversationId;
+  if (!conversationId) {
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(id)}/conversations`,
+        { headers: { accept: 'application/json' } },
+      );
+      if (!response.ok) return null;
+      const body = (await response.json()) as {
+        conversations?: Array<{ id?: unknown }>;
+      } | null;
+      conversationId = body?.conversations
+        ?.find((conversation) => typeof conversation.id === 'string')
+        ?.id as string | undefined;
+    } catch {
+      return null;
+    }
+  }
+  return conversationId ? { project, conversationId } : null;
+}
+
 export async function createProject(
   input: {
     /** Optional caller-minted id used for an optimistic route handoff. */
@@ -850,6 +898,26 @@ export async function createProject(
         resp,
         'Could not create project',
       );
+      // A create whose response was lost can be replayed with the same
+      // client-minted id. The daemon then rejects the duplicate at the SQLite
+      // layer; the row (and its seeded conversation) is exactly what this
+      // caller asked for, so read it back instead of surfacing a failed create.
+      if (resp.status === 400 && isDuplicateProjectIdFailure(message)) {
+        const existing = await readProjectAfterIdCollision(id, input.conversationId);
+        if (existing) {
+          // A recovered create is still this viewer's create: keep the same
+          // collab/read-only and list-cache treatment as the 200 path.
+          markProjectCreatedByViewer(existing.project.id, input.workspaceContext ?? null);
+          if (input.workspaceContext) {
+            invalidateWorkspaceProjectLists(
+              input.workspaceContext,
+              currentWorkspaceAccountGeneration(),
+            );
+          }
+          evictCoalescedGet('local-projects');
+          return existing;
+        }
+      }
       if (isRetryableWorkspaceWriteFailure(resp.status, retryable) && attempt < maxRetries) {
         await sleep(backoff.nextDelay());
         continue;

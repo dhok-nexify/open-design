@@ -1161,6 +1161,67 @@ describe('createProject', () => {
     // Initial attempt + 2 retries.
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
+
+  it('returns the existing project when a replayed create hits the id constraint', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === '/api/projects') {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'BAD_REQUEST',
+              message: 'SqliteError: UNIQUE constraint failed: projects.id',
+            },
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === '/api/projects/project-replayed') {
+        return Response.json({
+          project: {
+            id: 'project-replayed',
+            name: 'Replayed create',
+            skillId: null,
+            designSystemId: null,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        });
+      }
+      if (url === '/api/projects/project-replayed/conversations') {
+        return Response.json({ conversations: [{ id: 'conversation-existing' }] });
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const created = await createProject({
+      id: 'project-replayed',
+      name: 'Replayed create',
+      skillId: null,
+      designSystemId: null,
+    });
+
+    expect(created.project.id).toBe('project-replayed');
+    expect(created.conversationId).toBe('conversation-existing');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not treat an unrelated 400 as a successful create', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(
+      JSON.stringify({ error: { code: 'BAD_REQUEST', message: 'name required' } }),
+      { status: 400, headers: { 'content-type': 'application/json' } },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(createProject({
+      id: 'project-bad-name',
+      name: '',
+      skillId: null,
+      designSystemId: null,
+    })).rejects.toThrow('name required');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 // recvq5ecTkar91: a team project that leaked into a personal workspace's 草稿
