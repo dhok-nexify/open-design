@@ -20,6 +20,8 @@ type Copy = {
   loadingHint: string;
   invalidTitle: string;
   invalidBody: string;
+  notStartedTitle: string;
+  notStartedBody: string;
   expiredTitle: string;
   expiredBody: string;
   restrictedTitle: string;
@@ -60,6 +62,8 @@ const ZH: Copy = {
   loadingHint: '文件較大時可能需要幾秒鐘。',
   invalidTitle: '此連結已失效',
   invalidBody: '分享者可能已撤銷連結，或連結已過期。請向分享者索取新的連結。',
+  notStartedTitle: '此連結尚未生效',
+  notStartedBody: '分享剛建立，請稍後重新整理。若持續出現，請向分享者確認時區設定。',
   expiredTitle: '此連結已過期',
   expiredBody: '連結已超過分享者設定的有效期。請向分享者索取新的連結。',
   restrictedTitle: '此連結需要額外驗證',
@@ -100,6 +104,8 @@ const EN: Copy = {
   loadingHint: 'Large files can take a few seconds.',
   invalidTitle: 'This link is no longer available',
   invalidBody: 'The sender may have revoked it, or it has expired. Ask them for a new link.',
+  notStartedTitle: 'This link is not active yet',
+  notStartedBody: 'The share was just created. Reload in a moment; if it persists, ask the sender to check their time zone.',
   expiredTitle: 'This link has expired',
   expiredBody: 'The link passed the expiry the sender set. Ask them for a new link.',
   restrictedTitle: 'This link needs extra verification',
@@ -487,9 +493,13 @@ export function PublicSharePage() {
                   ? copy.expiredTitle
                   : view.code === 'share_needs_password'
                     ? copy.passwordTitle
+                    : view.code === 'share_not_started'
+                      ? copy.notStartedTitle
                     : view.code === 'share_restricted'
                       ? copy.restrictedTitle
-                      : view.code === 'network' || view.code === 'share_unavailable'
+                      : view.code === 'network'
+                        || view.code === 'share_unavailable'
+                        || view.code === 'share_lookup_failed'
                         ? copy.openFailedTitle
                         : copy.invalidTitle}
               </h1>
@@ -498,9 +508,13 @@ export function PublicSharePage() {
                   ? copy.expiredBody
                   : view.code === 'share_needs_password'
                     ? copy.passwordBody
+                    : view.code === 'share_not_started'
+                      ? copy.notStartedBody
                     : view.code === 'share_restricted'
                       ? copy.restrictedBody
-                      : view.code === 'network' || view.code === 'share_unavailable'
+                      : view.code === 'network'
+                        || view.code === 'share_unavailable'
+                        || view.code === 'share_lookup_failed'
                         ? copy.openFailedBody
                         : copy.invalidBody}
               </p>
