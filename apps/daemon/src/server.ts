@@ -115,6 +115,7 @@ import {
   createPrecompressedStaticMiddleware,
   createStaticAssetHeaders,
 } from './static-compression.js';
+import { createJsonCompressionMiddleware } from './json-compression.js';
 import {
   createCompatApiError,
   createCompatApiErrorResponse,
@@ -3578,6 +3579,10 @@ export async function startServer({
     });
   }
   app.use(express.json({ limit: '4mb', verify: captureJsonBodySize }));
+  // Dynamic API JSON (the bundled plugin catalogue alone is >3 MB) must not
+  // travel identity-encoded: Home gates its creation rail on /api/plugins, so
+  // an uncompressed body is the difference between a few seconds and a minute.
+  app.use('/api', createJsonCompressionMiddleware());
   if (nextoreAuth) {
     // '/auth/*' must be matched before the SPA fallback.
     nextoreAuth.registerRoutes(app);

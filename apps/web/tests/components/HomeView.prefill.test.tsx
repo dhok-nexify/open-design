@@ -600,7 +600,7 @@ describe('HomeView prompt handoff', () => {
     expect(onSubmit.mock.calls[0]?.[0]).not.toHaveProperty('automaticStrategyTaskProfile');
   });
 
-  it('waits for the initial catalog before enabling type choices while preserving a restored draft', async () => {
+  it('leaves type choices clickable before the initial catalog while preserving a restored draft', async () => {
     let resolveCatalog!: (response: Response) => void;
     const catalog = new Promise<Response>((resolve) => { resolveCatalog = resolve; });
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => {
@@ -610,7 +610,9 @@ describe('HomeView prompt handoff', () => {
     window.localStorage.setItem('open-design:home-composer:prompt', 'My first prototype');
     const onSubmit = vi.fn();
     render(<HomeView projects={[]} onSubmit={onSubmit} onOpenProject={() => undefined} />);
-    expect(screen.getByTestId('home-hero-type-pills-more')).toBeDisabled();
+    // A slow catalog must not read as a broken home: the rail is clickable and
+    // the pick queues (see the queued-pick test below) until the catalog lands.
+    expect(screen.getByTestId('home-hero-type-pills-more')).not.toBeDisabled();
     expect(homeHeroPromptValue()).toBe('My first prototype');
     expect(onSubmit).not.toHaveBeenCalled();
     await act(async () => {
@@ -621,6 +623,49 @@ describe('HomeView prompt handoff', () => {
     expect(screen.queryByTestId('home-hero-template-picker')).toBeNull();
     expect(screen.getByTestId('home-hero-type-pills-more')).not.toBeDisabled();
     expect(homeHeroPromptValue()).toBe('My first prototype');
+  });
+
+  it('queues a type pill picked before the catalog and applies it once the catalog lands', async () => {
+    let resolveCatalog!: (response: Response) => void;
+    const catalog = new Promise<Response>((resolve) => { resolveCatalog = resolve; });
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => {
+      if (url === '/api/plugins') return catalog;
+      throw new Error(`unexpected fetch ${url}`);
+    }));
+    stubAnimationFrame();
+    render(<HomeView projects={[]} onSubmit={() => undefined} onOpenProject={() => undefined} />);
+    fireEvent.click(screen.getByTestId('home-hero-type-pill-prototype'));
+    // The queued pill owns the pending state (and disables the rail) until the
+    // catalog can resolve its record.
+    expect(screen.getByTestId('home-hero-type-pill-prototype')).toBeDisabled();
+    expect(screen.getByTestId('home-hero-type-pill-prototype').getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByTestId('home-hero-template-picker')).toBeNull();
+    await act(async () => {
+      resolveCatalog(new Response(JSON.stringify({ plugins: [WEB_PROTOTYPE_PLUGIN] })));
+      await catalog;
+    });
+    await waitFor(() => expect(screen.getByTestId('home-hero-template-picker').getAttribute('data-type')).toBe('prototype'));
+  });
+
+  it('clears a queued pick when the catalog arrives without the scenario', async () => {
+    let resolveCatalog!: (response: Response) => void;
+    const catalog = new Promise<Response>((resolve) => { resolveCatalog = resolve; });
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => {
+      if (url === '/api/plugins') return catalog;
+      throw new Error(`unexpected fetch ${url}`);
+    }));
+    stubAnimationFrame();
+    render(<HomeView projects={[]} onSubmit={() => undefined} onOpenProject={() => undefined} />);
+    fireEvent.click(screen.getByTestId('home-hero-type-pill-prototype'));
+    expect(screen.getByTestId('home-hero-type-pill-prototype')).toBeDisabled();
+    await act(async () => {
+      resolveCatalog(new Response(JSON.stringify({ plugins: [] })));
+      await catalog;
+    });
+    await waitFor(() => expect(screen.getByText(/Bundled scenario "example-web-prototype" is not installed/)).toBeTruthy());
+    // The pending state must not survive the failed replay, or the rail stays
+    // disabled with no way back.
+    await waitFor(() => expect(screen.getByTestId('home-hero-type-pill-prototype')).not.toBeDisabled());
   });
 
   it('restores a saved Deck selection instead of seeding Prototype', async () => {

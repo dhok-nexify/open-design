@@ -17,11 +17,16 @@ interface Props {
   chips: HomeHeroChip[];
   activeChipId: string | null;
   disabled?: boolean;
+  /**
+   * The chip whose pick is waiting on a still-loading plugin catalog. The row
+   * stays clickable in that state; only the picked pill reports `aria-busy`.
+   */
+  pendingChipId?: string | null;
   labelFor: (chipId: string) => string;
   onPick: (chip: HomeHeroChip) => void;
 }
 
-export function TypePillRow({ chips, activeChipId, disabled, labelFor, onPick }: Props) {
+export function TypePillRow({ chips, activeChipId, disabled, pendingChipId, labelFor, onPick }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -131,6 +136,7 @@ export function TypePillRow({ chips, activeChipId, disabled, labelFor, onPick }:
       role={inMenu ? 'option' : undefined}
       aria-selected={inMenu ? chip.id === activeChipId : undefined}
       disabled={disabled}
+      aria-busy={pendingChipId === chip.id ? true : undefined}
       data-chip={chip.id}
       data-testid={`home-hero-type-pill-${chip.id}${inMenu ? '-more' : ''}`}
       onClick={() => { setMoreOpen(false); if (chip.id !== activeChipId) onPick(chip); }}>

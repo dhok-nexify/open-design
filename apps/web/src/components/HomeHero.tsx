@@ -2563,7 +2563,8 @@ export const HomeHero = forwardRef<HomeHeroHandle, Props>(function HomeHero(
         <TypePillRow
           chips={templateChips}
           activeChipId={null}
-          disabled={pluginsLoading || typeSelectionPending || pendingChipId !== null || pendingPluginId !== null}
+          disabled={typeSelectionPending || pendingChipId !== null || pendingPluginId !== null}
+          pendingChipId={pendingChipId}
           labelFor={(id) => homeHeroChipLabel(id, t)}
           onPick={handlePickTaskChip}
         />

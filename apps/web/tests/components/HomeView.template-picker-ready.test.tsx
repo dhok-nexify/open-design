@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-// A fresh composer exposes unselected entry pills after the catalog loads.
+// A fresh composer exposes unselected, clickable entry pills immediately: a
+// pick made before the catalog settles is queued by HomeView, not blocked.
 
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -60,7 +61,7 @@ afterEach(() => {
 });
 
 describe('HomeView — task-type picker readiness', () => {
-  it('enables the entry pills without implicitly selecting a type', async () => {
+  it('enables the entry pills on the first paint without implicitly selecting a type', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => {
       const body = url === '/api/plugins' ? { plugins: [PROTOTYPE_PLUGIN] } : {};
       return new Response(JSON.stringify(body), {
@@ -74,7 +75,9 @@ describe('HomeView — task-type picker readiness', () => {
       expect(pickerRenders.some((props) => !props.disabled)).toBe(true);
     });
 
-    expect(pickerRenders[0]?.disabled).toBe(true);
+    // Clickable before the catalog resolves; the click queues instead of
+    // waiting for `pluginsLoading` to clear (see HomeView's queued pick).
+    expect(pickerRenders[0]?.disabled).toBe(false);
     const enabled = pickerRenders.filter((props) => !props.disabled);
     expect(enabled.length).toBeGreaterThan(0);
     expect(enabled.every((props) => props.activeChipId === null)).toBe(true);

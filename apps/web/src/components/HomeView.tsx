@@ -624,6 +624,17 @@ export function HomeView({
   }
   const [pendingApplyId, setPendingApplyId] = useState<string | null>(null);
   const [pendingChipId, setPendingChipId] = useState<string | null>(null);
+  // A type pill picked before the plugin catalog settles. The rail stays
+  // clickable during that window (a slow catalog must not look like a broken
+  // page), so the pick parks here and replays as a normal click once
+  // `plugins` lands. Cleared on every replay path.
+  const [queuedTypePick, setQueuedTypePick] = useState<{
+    chip: HomeHeroChip;
+    selection?: {
+      prototypeSubtypeId?: string | null;
+      projectMetadata?: ProjectMetadata | null;
+    };
+  } | null>(null);
   const [pendingAuthoringChipId, setPendingAuthoringChipId] = useState<string | null>(null);
   const [pendingAuthoringPrompt, setPendingAuthoringPrompt] = useState(PLUGIN_AUTHORING_PROMPT);
   const [pendingAuthoringInputs, setPendingAuthoringInputs] = useState<Record<string, unknown>>(
@@ -2562,6 +2573,17 @@ export function HomeView({
     },
   ) {
     setError(null);
+    // Scenario-bound chips need the catalog record to bind (its manifest
+    // carries the brief template and inputs). Queue instead of failing while
+    // the catalog is still in flight, so a slow first load does not leave the
+    // rail permanently disabled.
+    const needsCatalogRecord =
+      chip.action.kind === 'apply-scenario' || chip.action.kind === 'apply-figma-migration';
+    if (needsCatalogRecord && pluginsLoading) {
+      setPendingChipId(chip.id);
+      setQueuedTypePick({ chip, selection });
+      return;
+    }
     releaseWebCloneScaffold(chip.id);
     const activeChipId = chip.id;
     const prototypeSubtypeId = selection?.prototypeSubtypeId ?? null;
@@ -2587,6 +2609,9 @@ export function HomeView({
         const targetId = chip.action.pluginId;
         const record = plugins.find((p) => p.id === targetId);
         if (!record) {
+          // Reachable from a queued pick whose catalog came back without the
+          // scenario; drop the pending state or the rail stays disabled.
+          setPendingChipId(null);
           setError(t('home.bundledScenarioMissing', { scenarioId: targetId }));
           return;
         }
@@ -2690,6 +2715,20 @@ export function HomeView({
       }
     }
   }
+
+  // Replay a pick that landed while the catalog was still loading. The guard
+  // is `pluginsLoading` (not `plugins.length`) so an empty catalog still
+  // replays and surfaces the existing "scenario missing" error instead of
+  // leaving the pill pending forever.
+  useEffect(() => {
+    if (!queuedTypePick || pluginsLoading) return;
+    const next = queuedTypePick;
+    setQueuedTypePick(null);
+    pickChip(next.chip, next.selection);
+    // pickChip closes over the latest `plugins`; the effect re-runs when the
+    // catalog arrives and is not meant to react to unrelated renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedTypePick, pluginsLoading, plugins]);
 
   // A second-level Prototype scene is the Prototype task type with the scene's
   // metadata refinement merged in — never a chip of its own. Binding the parent
