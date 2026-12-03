@@ -45,6 +45,7 @@ import { expandHomePath } from '../../runtimes/paths.js';
 // 401 invalid_api_key. The Harness reads the same name through `apiKeyEnv`.
 export const NEXTORE_PLATFORM_KEY_ENV = 'OD_MODEL_GATEWAY_KEY';
 
+/** Fallback when a caller names no provider; the run's selection normally does. */
 const PI_PROVIDER_ID = 'nextore';
 
 export interface NextoreProfilePlatformBridgeInput {
@@ -168,7 +169,15 @@ async function preparePiBridge(
     const modelsPath = path.join(runDir, 'models.json');
     const document = await readJsonObject(modelsPath);
     const providers = isRecord(document.providers) ? document.providers : {};
-    providers[PI_PROVIDER_ID] = {
+    // The provider has to be written under the id the run's model argument
+    // names. Platform runs say `nextore/<model>`; an external channel run says
+    // `nextore-ext/<model>`. Writing a fixed `nextore` here made pi resolve a
+    // provider its models.json did not contain, which the CLI reports as an
+    // unavailable model before any request is sent.
+    const providerId = typeof input.providerId === 'string' && input.providerId.trim()
+      ? input.providerId.trim()
+      : PI_PROVIDER_ID;
+    providers[providerId] = {
       baseUrl: input.gatewayBaseUrl,
       api: 'openai-completions',
       // A bare name is an environment reference in pi 0.73.1, so the member

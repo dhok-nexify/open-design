@@ -164,6 +164,42 @@ describe('pi platform bridge', () => {
     await expect(readFile(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'models.json'), 'utf8'))
       .rejects.toThrow();
   });
+
+  it('writes the provider under the id the model argument names', async () => {
+    // Regression: the bridge always wrote `nextore`, so an external-channel run
+    // that names `nextore-ext/<model>` made pi resolve a provider its own
+    // models.json did not contain and fail before sending a request.
+    const root = await scratch();
+    const hostDir = path.join(root, 'pi-agent');
+    await mkdir(hostDir, { recursive: true });
+    await writeFile(path.join(hostDir, 'models.json'), JSON.stringify({
+      providers: { anthropic: { baseUrl: 'https://api.anthropic.com', api: 'anthropic-messages' } },
+    }));
+
+    const bridge = await prepareNextoreProfilePlatformBridge({
+      agentId: 'pi',
+      providerId: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID,
+      modelId: 'qwen3.6-flash',
+      gatewayBaseUrl: GATEWAY,
+      apiKey: 'provider-key',
+      dataDir: root,
+      runId: 'run-external',
+      env: { PI_CODING_AGENT_DIR: hostDir },
+    });
+    expect(bridge).not.toBeNull();
+    if (!bridge) return;
+
+    const models = JSON.parse(await readFile(path.join(bridge.env.PI_CODING_AGENT_DIR!, 'models.json'), 'utf8'));
+    expect(models.providers[NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID]).toEqual({
+      baseUrl: GATEWAY,
+      api: 'openai-completions',
+      apiKey: NEXTORE_PLATFORM_KEY_ENV,
+      models: [{ id: 'qwen3.6-flash', name: 'qwen3.6-flash' }],
+    });
+    expect(models.providers.nextore).toBeUndefined();
+    expect(models.providers.anthropic).toBeTruthy();
+    await bridge.cleanup();
+  });
 });
 
 describe('deepseek harness platform bridge', () => {
