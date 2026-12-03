@@ -542,14 +542,18 @@ export function registerNextoreRoutes(
         const additions: NextoreModelOption[] = listed
           .map((model) => ({
             modelKey: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID + '/' + model.modelKey,
-            name: model.name,
+            // The runtime can also list a model with the same upstream name from
+            // its own profile, and only this one is authenticated by the
+            // administrator's channel. Say which is which.
+            name: model.name + '（通道）',
             source: 'external' as const,
             providerSource: 'external' as const,
             capabilities: [],
             available: true,
           }))
           .filter((model) => !known.has(model.modelKey));
-        external.models = [...external.models, ...additions];
+        // Channel models lead: they are the ones the platform can authenticate.
+        external.models = [...additions, ...external.models];
       }
     }
     const sources: NextoreModelSourceOption[] = [platform, external];
