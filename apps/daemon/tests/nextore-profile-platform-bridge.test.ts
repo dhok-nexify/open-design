@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { nextorePlatformSupport } from '../src/nextore/agents/capabilities.js';
 import {
+  NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID,
   nextoreProfilePlatformSelection,
   parseNextoreProfilePlatformModel,
 } from '../src/nextore/agents/profile-backed.js';
@@ -16,6 +17,7 @@ import { resolveNextoreAgentPolicy } from '../src/nextore/agents/policy.js';
 import {
   NEXTORE_PLATFORM_KEY_ENV,
   prepareNextoreProfilePlatformBridge,
+  removeNextoreDshExternalProvider,
   resolveDshBindHome,
 } from '../src/nextore/models/profile-platform-bridge.js';
 
@@ -294,5 +296,60 @@ describe('deepseek harness platform bridge', () => {
       runId: 'run-5',
       env: { DSH_HOME: path.join(root, 'absent') },
     })).rejects.toThrow(/no open-design profile/);
+  });
+
+  it('keeps a second model on the same provider so a resumed session still resolves', async () => {
+    const root = await scratch();
+    const { env, file } = await profile(root, '');
+    const run = (modelId: string, runId: string) => prepareNextoreProfilePlatformBridge({
+      agentId: 'deepseek-harness',
+      providerId: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID,
+      modelId,
+      gatewayBaseUrl: GATEWAY,
+      apiKey: 'provider-key',
+      dataDir: root,
+      runId,
+      env,
+    });
+    await run('qwen3.8-flash', 'run-6');
+    await run('qwen3.7-max', 'run-7');
+
+    const parsed = parseYaml(await readFile(file, 'utf8')) as Array<Record<string, unknown>>;
+    const llm = parsed.find((entry) => entry.id === 'llm-pi-ai') as {
+      config: { providers: Record<string, { models: Array<{ id: string }> }> };
+    };
+    expect(llm.config.providers[NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID]?.models.map((model) => model.id))
+      .toEqual(['qwen3.8-flash', 'qwen3.7-max']);
+  });
+
+  it('removes only the Designer-owned provider when the channel is cleared', async () => {
+    const root = await scratch();
+    const { env, file } = await profile(root, `- id: llm-pi-ai
+  config:
+    providers:
+      deepseek:
+        apiKeyEnv: DEEPSEEK_API_KEY
+`);
+    await prepareNextoreProfilePlatformBridge({
+      agentId: 'deepseek-harness',
+      providerId: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID,
+      modelId: 'qwen3.8-flash',
+      gatewayBaseUrl: GATEWAY,
+      apiKey: 'provider-key',
+      dataDir: root,
+      runId: 'run-8',
+      env,
+    });
+    await removeNextoreDshExternalProvider(env);
+
+    const parsed = parseYaml(await readFile(file, 'utf8')) as Array<Record<string, unknown>>;
+    const llm = parsed.find((entry) => entry.id === 'llm-pi-ai') as {
+      config: { providers: Record<string, unknown> };
+    };
+    expect(Object.keys(llm.config.providers)).toEqual(['deepseek']);
+
+    // Clearing twice is a no-op, and a host without a profile is silent.
+    await removeNextoreDshExternalProvider(env);
+    await removeNextoreDshExternalProvider({ DSH_HOME: path.join(root, 'absent') });
   });
 });

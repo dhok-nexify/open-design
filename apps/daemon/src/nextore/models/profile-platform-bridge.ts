@@ -10,6 +10,7 @@ import {
   hasOpenDesignProfile,
   resolveOpenDesignProfileDir,
 } from '../../runtimes/defs/deepseek-harness.js';
+import { NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID } from '../agents/profile-backed.js';
 import { expandHomePath } from '../../runtimes/paths.js';
 
 /**
@@ -257,6 +258,49 @@ async function prepareDeepSeekHarnessBridge(
 }
 
 let dshPatchWriteQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Drop the external provider the daemon wrote into the Harness profile.
+ *
+ * Clearing the administrator's channel makes that entry unusable, and leaving
+ * it behind would make the profile look configured when it is not. Only the
+ * Designer-owned key is removed; the administrator's own providers and every
+ * other field stay untouched. A host without a profile is a no-op, and no
+ * failure here may fail the channel clear.
+ */
+export async function removeNextoreDshExternalProvider(
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const patchPath = path.join(resolveOpenDesignProfileDir(env), 'cordis.patch.yml');
+  if (!existsSync(patchPath)) return;
+  await enqueueDshPatchWrite(async () => {
+    const raw = await readFile(patchPath, 'utf8');
+    let entries: unknown;
+    try {
+      entries = raw.trim() ? parseYaml(raw) : [];
+    } catch {
+      return;
+    }
+    if (!Array.isArray(entries)) return;
+    const entry = entries.find(
+      (candidate) => isRecord(candidate) && candidate.id === 'llm-pi-ai',
+    ) as Record<string, unknown> | undefined;
+    if (!entry || !isRecord(entry.config)) return;
+    const config = entry.config;
+    const providers = config.providers;
+    if (!isRecord(providers) || !Object.hasOwn(providers, NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID)) {
+      return;
+    }
+    delete providers[NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID];
+    config.providers = providers;
+    entry.config = config;
+    const serialized = stringifyYaml(entries, { indent: 2, lineWidth: 0 });
+    if (serialized === raw) return;
+    const temporary = `${patchPath}.nextore-${process.pid}-tmp`;
+    await writeFile(temporary, serialized, { encoding: 'utf8', mode: 0o600 });
+    await rename(temporary, patchPath);
+  });
+}
 
 /** Serialize patch edits; two concurrent runs must not lose each other's provider. */
 function enqueueDshPatchWrite<T>(task: () => Promise<T>): Promise<T> {

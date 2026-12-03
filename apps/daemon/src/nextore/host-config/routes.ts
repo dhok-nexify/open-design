@@ -6,6 +6,7 @@ import type { Express, Request, Response } from 'express';
 import express from 'express';
 
 import { readAppConfig, writeAppConfig } from '../../app-config.js';
+import { removeNextoreDshExternalProvider } from '../models/profile-platform-bridge.js';
 
 /**
  * Installation-level provider projection for the external (BYOK) source.
@@ -385,6 +386,14 @@ export function registerNextoreHostConfigRoutes(
     if (Object.keys(agentEnv).length > 0) nextEnv[agentId] = agentEnv;
     else delete nextEnv[agentId];
     await writeAppConfig(deps.dataDir, { agentCliEnv: nextEnv });
+    // The Harness keeps a provider entry the daemon wrote for this channel; it
+    // can no longer authenticate, so remove the Designer-owned key rather than
+    // leave a dead entry behind. Best-effort: a profile that cannot be read
+    // must not fail the clear.
+    if (agentId === 'deepseek-harness') {
+      const configuredHome = (config.agentCliEnv?.[agentId]?.DSH_HOME ?? '').trim();
+      await removeNextoreDshExternalProvider({ DSH_HOME: configuredHome }).catch(() => {});
+    }
     res.json({ ok: true, agentId, cleared: true });
   }));
 
