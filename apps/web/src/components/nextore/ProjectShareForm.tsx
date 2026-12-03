@@ -158,7 +158,7 @@ export function ProjectShareForm({ projectId }: { projectId: string }) {
   return (
     <section
       className={styles.form}
-      aria-label={t('nextore.project.share.title')}
+      aria-label={t('nextore.project.share.action')}
       data-testid="nextore-project-share"
     >
       <div className={styles.version} data-testid="nextore-project-version">
