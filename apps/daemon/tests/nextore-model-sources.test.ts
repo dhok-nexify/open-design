@@ -185,7 +185,7 @@ describe('resolveNextoreRunProvider model sources', () => {
     });
   });
 
-  it('leaves an unprefixed profile model on the host profile even with a channel set', () => {
+  it('refuses a host-profile model once a channel is configured', () => {
     const resolved = resolveNextoreRunProvider({
       config,
       session: null,
@@ -199,10 +199,12 @@ describe('resolveNextoreRunProvider model sources', () => {
         OPENAI_API_KEY: 'external-key',
       },
     });
+    // The channel is the runtime's external source; a profile model would start
+    // the CLI without a credential the platform can vouch for.
     expect(resolved).toMatchObject({
-      ok: true,
-      model: 'deepseek/deepseek-chat',
-      modelKey: 'deepseek/deepseek-chat',
+      ok: false,
+      status: 400,
+      code: 'PROFILE_MODEL_NOT_IN_CHANNEL',
     });
   });
 });

@@ -522,9 +522,11 @@ export function registerNextoreRoutes(
 
     // pi and DeepSeek Harness carry their own protocol, but the run-scoped
     // bridge points them at the same OpenAI-compatible channel the gateway
-    // runtimes use. Offer those models beside the runtime's own entries: the
-    // prefixed key is what tells the run path to write the bridge, while an
-    // unprefixed `provider/model` keeps running through the host profile.
+    // runtimes use. A configured channel *is* this runtime's external source:
+    // the host profile is only the fallback for an installation without one.
+    // Listing both put two identical model names in front of the member, and
+    // only the channel entry could authenticate, so the other one failed the
+    // moment it was picked.
     if (
       external.available
       && isProfileBackedAgent(agentId)
@@ -537,23 +539,17 @@ export function registerNextoreRoutes(
         baseUrl: agentEnv.OPENAI_BASE_URL,
         apiKey: agentEnv.OPENAI_API_KEY,
       });
-      if (listed.length > 0) {
-        const known = new Set(external.models.map((model) => model.modelKey));
-        const additions: NextoreModelOption[] = listed
-          .map((model) => ({
-            modelKey: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID + '/' + model.modelKey,
-            // The runtime can also list a model with the same upstream name from
-            // its own profile, and only this one is authenticated by the
-            // administrator's channel. Say which is which.
-            name: model.name + '（通道）',
-            source: 'external' as const,
-            providerSource: 'external' as const,
-            capabilities: [],
-            available: true,
-          }))
-          .filter((model) => !known.has(model.modelKey));
-        // Channel models lead: they are the ones the platform can authenticate.
-        external.models = [...additions, ...external.models];
+      external.models = listed.map((model) => ({
+        modelKey: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID + '/' + model.modelKey,
+        name: model.name,
+        source: 'external' as const,
+        providerSource: 'external' as const,
+        capabilities: [],
+        available: true,
+      }));
+      if (external.models.length === 0) {
+        external.available = false;
+        external.reason = 'models_unavailable';
       }
     }
     const sources: NextoreModelSourceOption[] = [platform, external];

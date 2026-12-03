@@ -57,7 +57,8 @@ export type NextoreRunProviderFailureCode =
   | 'MODEL_SOURCE_INVALID'
   | 'SESSION_REQUIRED'
   | 'EXTERNAL_PROVIDER_REQUIRED'
-  | 'AGENT_MODEL_SOURCE_UNSUPPORTED';
+  | 'AGENT_MODEL_SOURCE_UNSUPPORTED'
+  | 'PROFILE_MODEL_NOT_IN_CHANNEL';
 
 export type NextoreRunProvider =
   | {
@@ -276,6 +277,23 @@ function resolveExternalRunProvider(
   }
   const byokProvider: ByokChatProviderConfig =
     nextoreExternalProvider(agentId, env, modelKey) ?? { protocol: 'openai', apiKey: '' };
+
+  // A configured channel replaces the host profile as this runtime's external
+  // source. A selection that still names a profile model cannot be
+  // authenticated, and starting the CLI without a key is exactly the failure
+  // that looked like "no response". Refuse it with a reason instead.
+  if (
+    nextoreRuntimeBringsOwnProvider(agentId)
+    && byokProvider.apiKey
+    && !isNextoreExternalProfileModel(modelKey)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'PROFILE_MODEL_NOT_IN_CHANNEL',
+      message: 'This runtime now uses the administrator provider channel. Pick a model from the current list.',
+    };
+  }
 
   // A profile-backed runtime reads its provider from its own configuration, so
   // the run-scoped endpoint reaches it as a provider the daemon writes right
