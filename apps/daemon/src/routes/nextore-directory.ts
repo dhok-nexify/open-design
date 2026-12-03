@@ -57,6 +57,7 @@ export function registerNextoreDirectoryRoutes(
     }
 
     const rights = session.member?.rights;
+    const config = readNextoreConfig(process.env, resolveEdition(process.env.OD_EDITION));
     const body: NextoreSessionView = {
       memberId: session.memberId,
       // Fails closed: a session without cached rights cannot create team
@@ -70,6 +71,7 @@ export function registerNextoreDirectoryRoutes(
       groups: Array.isArray(session.member?.groups)
         ? (session.member.groups as NextoreSessionView['groups'])
         : [],
+      ...(config?.baseUrl ? { siteBaseUrl: config.baseUrl } : {}),
     };
     res.json(body);
   });

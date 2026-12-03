@@ -243,7 +243,7 @@ export function NextoreWorkspaceSwitcher({
               </button>
             </div>
           ) : null}
-          <NextoreAccountActions />
+          <NextoreAccountActions siteBaseUrl={session?.siteBaseUrl} />
         </div>
       ) : null}
 

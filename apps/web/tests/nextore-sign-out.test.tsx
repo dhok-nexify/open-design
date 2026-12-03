@@ -85,15 +85,28 @@ describe('NextoreAccountActions', () => {
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
-  it('switches account through the OAuth entry point without ending this session first', () => {
+  it('switches account by ending the NexTore site session first', () => {
     const onNavigate = vi.fn();
     const onSignOut = vi.fn(async () => true);
-    renderActions({ onNavigate, onSignOut });
+    renderActions({
+      onNavigate,
+      onSignOut,
+      siteBaseUrl: 'https://v4.nexify.test/base/',
+    });
+
+    fireEvent.click(screen.getByRole('menuitem', { name: /切换 NexTore 账号/ }));
+
+    expect(onNavigate).toHaveBeenCalledWith('https://v4.nexify.test/base/Login?handler=signout');
+    expect(onSignOut).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the OAuth entry when the site origin is unavailable', () => {
+    const onNavigate = vi.fn();
+    renderActions({ onNavigate, onSignOut: async () => true });
 
     fireEvent.click(screen.getByRole('menuitem', { name: /切换 NexTore 账号/ }));
 
     expect(onNavigate).toHaveBeenCalledWith('/auth/start?return=%2F');
-    expect(onSignOut).not.toHaveBeenCalled();
   });
 });
 

@@ -62,6 +62,13 @@ export interface NextoreSessionView {
     manageMcp: boolean;
   };
   groups: NextoreSessionGroupSummary[];
+  /**
+   * Origin (and optional path prefix) of the NexTore site this Designer is
+   * paired with. The shell uses it to send the browser to the site's own
+   * sign-out page when the person explicitly switches account; re-running
+   * /auth/start alone would reuse the current site session.
+   */
+  siteBaseUrl?: string;
 }
 
 /** Which ACL record a permission row points at. */

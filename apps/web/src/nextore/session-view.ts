@@ -25,6 +25,9 @@ export async function fetchNextoreSessionView(
       if (!response.ok) return null;
       const body = (await response.json()) as Partial<NextoreSessionView>;
       if (typeof body.memberId !== 'number') return null;
+      const siteBaseUrl = typeof body.siteBaseUrl === 'string' && body.siteBaseUrl.trim()
+        ? body.siteBaseUrl.trim()
+        : undefined;
       cached = {
         memberId: body.memberId,
         rights: {
@@ -39,6 +42,7 @@ export async function fetchNextoreSessionView(
                 typeof group?.id === 'number' && Number.isInteger(group.id) && group.id > 0,
             )
           : [],
+        ...(siteBaseUrl ? { siteBaseUrl } : {}),
       };
       return cached;
     } catch {
