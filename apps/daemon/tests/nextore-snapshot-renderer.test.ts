@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -27,6 +28,22 @@ async function htmlFile(): Promise<string> {
   return file;
 }
 
+/** A PDF whose one content stream draws text, as Chromium's output does. */
+function textPdf(): Buffer {
+  const content = deflateSync(Buffer.from('BT /F1 12 Tf (QA) Tj ET', 'latin1'));
+  return Buffer.concat([
+    Buffer.from('%PDF-1.7\n', 'latin1'),
+    Buffer.from('1 0 obj\n<< /Length ' + content.length + ' >>\nstream\n', 'latin1'),
+    content,
+    Buffer.from('\nendstream\nendobj\ntrailer\n%%EOF\n', 'latin1'),
+  ]);
+}
+
+/** A PDF with backgrounds only: the shape a page renders when its text is hidden. */
+function blankPdf(): Buffer {
+  return Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nstream\n0 0 100 100 re f\nendstream\nendobj\n%%EOF\n', 'latin1');
+}
+
 describe('snapshot renderer', () => {
   it('renders through the Chromium binary and validates the PDF signature', async () => {
     const source = await htmlFile();
@@ -37,7 +54,7 @@ describe('snapshot renderer', () => {
         seen.executable = executable;
         seen.args = args;
         const target = args.find((arg) => arg.startsWith('--print-to-pdf='))!.slice('--print-to-pdf='.length);
-        await writeFile(target, '%PDF-1.7\n%fake\n', 'latin1');
+        await writeFile(target, textPdf());
       },
     });
 
@@ -47,6 +64,17 @@ describe('snapshot renderer', () => {
     expect(seen.args.some((arg) => arg.startsWith('file://'))).toBe(true);
     expect(existsSync(result.path)).toBe(true);
     await rm(result.workDir, { recursive: true, force: true });
+  });
+
+  it('refuses a PDF that paints no text for a page that has text', async () => {
+    const source = await htmlFile();
+    await expect(renderHtmlToPdf(source, {
+      executable: process.execPath,
+      run: async (_executable, args) => {
+        const target = args.find((arg) => arg.startsWith('--print-to-pdf='))!.slice('--print-to-pdf='.length);
+        await writeFile(target, blankPdf());
+      },
+    })).rejects.toMatchObject({ code: 'render_empty' });
   });
 
   it('reports a missing binary instead of spawning', async () => {
@@ -125,7 +153,7 @@ describe('snapshot renderer', () => {
         const pdfTarget = args.find((arg) => arg.startsWith('--print-to-pdf='))!.slice('--print-to-pdf='.length);
         const printUrl = args.find((arg) => arg.startsWith('file://') && arg.endsWith('.html'))!;
         printed = await readFile(fileURLToPath(printUrl), 'utf8');
-        await writeFile(pdfTarget, '%PDF-1.7\n%fake\n', 'latin1');
+        await writeFile(pdfTarget, textPdf());
       },
     });
 

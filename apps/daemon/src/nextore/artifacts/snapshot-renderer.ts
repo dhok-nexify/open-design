@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { inflateSync } from 'node:zlib';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -30,6 +31,41 @@ export class SnapshotRenderError extends Error {
     super(message);
     this.name = 'SnapshotRenderError';
   }
+}
+
+/**
+ * Whether any content stream draws glyphs.
+ *
+ * Chromium writes text as `Tj`/`TJ` operators. Inflating the streams is cheap
+ * on a PDF of this size and needs no dependency; a failure to inflate a stream
+ * is treated as "no evidence of text", never as evidence of text.
+ */
+function pdfHasTextOperators(pdf: Buffer): boolean {
+  const raw = pdf.toString('latin1');
+  const marker = /stream\r?\n/g;
+  let match: RegExpExecArray | null;
+  while ((match = marker.exec(raw)) !== null) {
+    const start = match.index + match[0].length;
+    const end = raw.indexOf('endstream', start);
+    if (end < 0) break;
+    try {
+      const inflated = inflateSync(pdf.subarray(start, end)).toString('latin1');
+      if (/(^|[^A-Za-z])T[jJ](\s|$)/.test(inflated)) return true;
+    } catch {
+      // Not a Flate stream (an image, a font); it cannot carry page text.
+    }
+    marker.lastIndex = end;
+  }
+  return false;
+}
+
+/** Whether the source page has text a reader would expect to see. */
+function htmlHasVisibleText(html: string): boolean {
+  const withoutCode = html
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<svg\b[\s\S]*?<\/svg>/gi, ' ');
+  return /[\p{L}\p{N}]/u.test(withoutCode.replace(/<[^>]*>/g, ' '));
 }
 
 export interface ChromiumRenderOptions {
@@ -258,6 +294,16 @@ export async function renderHtmlToPdf(
       }
     } finally {
       await handle.close();
+    }
+    // A PDF header proves Chromium wrote a file, not that the page painted. A
+    // page whose text is hidden at print time (client-side rendering that never
+    // ran, reveal animations still at opacity 0, a gate screen) yields a valid
+    // but blank document that looks like a broken share to the recipient.
+    if (!pdfHasTextOperators(await readFile(pdfPath)) && htmlHasVisibleText(sourceHtml)) {
+      throw new SnapshotRenderError(
+        'render_empty',
+        'The rendered page contains no text. The artifact likely relies on client-side rendering or animations that did not finish; publish the source again and retry.',
+      );
     }
     return { path: pdfPath, bytes: info.size, workDir };
   } catch (error) {
