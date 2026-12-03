@@ -59,6 +59,61 @@ export function nextoreProfilePlatformSelection(
   return null;
 }
 
+/**
+ * Provider id the external bridge writes into a profile-backed runtime.
+ *
+ * It shares the `nextore` prefix so every listing that reads the runtime's own
+ * configuration keeps hiding it, and the suffix tells an administrator who
+ * opens that file where the entry came from. The credential is supplied per
+ * spawn, so the entry itself holds no secret.
+ */
+export const NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID = 'nextore-ext';
+
+/** Undo the prefix a stored selection may already carry. */
+export function stripNextoreExternalProfilePrefix(modelKey: string): string {
+  const prefix = NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID + '/';
+  return modelKey.startsWith(prefix) ? modelKey.slice(prefix.length) : modelKey;
+}
+
+/**
+ * Whether a selection asks for the installation channel rather than one of the
+ * providers the host profile already declares.
+ *
+ * The picker writes this prefix, so the run path never has to guess: an
+ * unprefixed `provider/model` keeps running through the administrator's own
+ * profile, which is what an installation without the channel gets too.
+ */
+export function isNextoreExternalProfileModel(modelKey: unknown): boolean {
+  return typeof modelKey === 'string'
+    && modelKey.startsWith(NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID + '/');
+}
+
+/**
+ * The provider/model argument a profile-backed runtime needs for the
+ * installation-level external channel.
+ *
+ * Provider ids from a gateway are arbitrary strings that may themselves
+ * contain a slash (OpenRouter ships `vendor/model`), so the runtime's
+ * provider-qualified argument carries one more separator. Both pi and the
+ * Harness split on the first slash, which keeps the upstream id intact.
+ */
+export function nextoreExternalProfileSelection(
+  agentId: string,
+  modelKey: string,
+): NextoreProfilePlatformSelection | null {
+  if (!PROFILE_BACKED_AGENT_IDS.has(agentId)) return null;
+  const modelId = stripNextoreExternalProfilePrefix(
+    typeof modelKey === 'string' ? modelKey.trim() : '',
+  );
+  if (!modelId) return null;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$/.test(modelId)) return null;
+  return {
+    providerId: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID,
+    modelId,
+    model: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID + '/' + modelId,
+  };
+}
+
 /** Split a model argument this module produced back into its two parts. */
 export function parseNextoreProfilePlatformModel(
   model: string | null | undefined,

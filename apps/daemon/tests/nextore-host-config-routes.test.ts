@@ -236,7 +236,7 @@ describe('host-config routes', () => {
   it('rejects an agent the edition cannot broker and a host mismatch on write', async () => {
     const base = await start();
     const unbrokerable = await call(base, 'PUT', '/api/nextore/internal/agent-provider', {
-      agentId: 'pi',
+      agentId: 'copilot',
       baseUrl: 'https://api.example.com/v1',
       apiKey: 'x',
       allowedHost: 'api.example.com',

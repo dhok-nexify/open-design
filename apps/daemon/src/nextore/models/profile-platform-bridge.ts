@@ -318,11 +318,24 @@ async function ensureDshProvider(
   }
   const config = isRecord(entry.config) ? entry.config : {};
   const providers = isRecord(config.providers) ? config.providers : {};
+  // A resumed session may still name a model this provider served earlier, so
+  // the entry grows instead of being replaced. Only the endpoint and the
+  // credential reference are authoritative per run.
+  const previous = isRecord(providers[input.providerId])
+    ? providers[input.providerId] as Record<string, unknown>
+    : {};
+  const previousModels = Array.isArray(previous.models)
+    ? previous.models.filter((model): model is Record<string, unknown> => isRecord(model))
+    : [];
+  const models = previousModels.some((model) => model.id === input.modelId)
+    ? previousModels
+    : [...previousModels, { id: input.modelId, name: input.modelId }];
   providers[input.providerId] = {
+    ...previous,
     apiKeyEnv: NEXTORE_PLATFORM_KEY_ENV,
     api: 'openai-completions',
     baseURL: input.gatewayBaseUrl,
-    models: [{ id: input.modelId, name: input.modelId }],
+    models,
   };
   config.providers = providers;
   entry.config = config;

@@ -57,24 +57,46 @@ export function nextoreExternalSupport(
 }
 
 /**
+ * The installed external pair for one runtime, or null when none is set.
+ *
+ * A profile-backed runtime takes the installation's OpenAI-compatible channel
+ * through the same two variables a gateway runtime reads, so the answer is
+ * derived once here and both consumers stay in step.
+ */
+function externalProviderPair(
+  agentId: string,
+  env: Record<string, string>,
+): { protocol: 'openai'; baseUrl: string; apiKey: string } | null {
+  if (PROFILE_BACKED_AGENT_IDS.has(agentId)) {
+    const baseUrl = pick(env, ['OPENAI_BASE_URL', 'OPENAI_API_BASE']);
+    const apiKey = pick(env, ['OPENAI_API_KEY']);
+    return baseUrl && apiKey ? { protocol: 'openai', baseUrl, apiKey } : null;
+  }
+  const keys = agentCliGatewayKeys(agentId);
+  if (!keys) return null;
+  const baseUrl = pick(env, keys.baseUrl);
+  const apiKey = pick(env, keys.auth);
+  return baseUrl && apiKey ? { protocol: 'openai', baseUrl, apiKey } : null;
+}
+
+/**
  * The run-scoped provider an external OpenAI-shaped runtime needs.
  *
- * Only the built-in runtime takes a provider object: its adapter builds the
- * child configuration from it. Anthropic-shaped runtimes read the environment
- * directly, so they correctly report no provider here.
+ * The built-in runtime and the profile-backed ones (pi, DeepSeek Harness) all
+ * reach an OpenAI-compatible endpoint, so they share one answer: the adapter
+ * either builds the child configuration from it or writes it into the
+ * runtime's own provider file before spawning. Anthropic-shaped runtimes read
+ * the environment directly, so they correctly report no provider here.
  */
 export function nextoreExternalProvider(
   agentId: string,
   env: Record<string, string>,
   modelKey: string,
 ): ByokChatProviderConfig | null {
-  if (agentId !== BYOK_OPENCODE_AGENT_ID) return null;
-  const keys = agentCliGatewayKeys(agentId);
-  if (!keys) return null;
-  const baseUrl = pick(env, keys.baseUrl);
-  const apiKey = pick(env, keys.auth);
-  if (!baseUrl || !apiKey) return null;
-  return { protocol: 'openai', apiKey, baseUrl, model: modelKey };
+  if (agentId !== BYOK_OPENCODE_AGENT_ID && !PROFILE_BACKED_AGENT_IDS.has(agentId)) return null;
+  const pair = externalProviderPair(agentId, env);
+  if (!pair) return null;
+  return { protocol: 'openai', apiKey: pair.apiKey, baseUrl: pair.baseUrl, model: modelKey };
 }
 
 export function nextorePlatformSupport(

@@ -15,6 +15,8 @@ import {
   nextoreExternalSupport,
 } from '../agents/capabilities.js';
 import {
+  isNextoreExternalProfileModel,
+  nextoreExternalProfileSelection,
   nextoreProfilePlatformSelection,
   nextoreRuntimeBringsOwnProvider,
 } from '../agents/profile-backed.js';
@@ -118,6 +120,14 @@ export function nextoreExternalAgentEnv(
     return {
       OPENAI_BASE_URL: pick('OPENAI_BASE_URL', 'OPENAI_API_BASE', 'NEXTORE_OPENCODE_BASE_URL'),
       OPENAI_API_KEY: pick('OPENAI_API_KEY', 'NEXTORE_OPENCODE_API_KEY'),
+    };
+  }
+  // pi and DeepSeek Harness read a provider file, not the environment, so the
+  // run-scoped bridge needs the pair here before it can write that file.
+  if (nextoreRuntimeBringsOwnProvider(agentId)) {
+    return {
+      OPENAI_BASE_URL: pick('OPENAI_BASE_URL', 'OPENAI_API_BASE'),
+      OPENAI_API_KEY: pick('OPENAI_API_KEY'),
     };
   }
   return { ...configured };
@@ -267,11 +277,20 @@ function resolveExternalRunProvider(
   const byokProvider: ByokChatProviderConfig =
     nextoreExternalProvider(agentId, env, modelKey) ?? { protocol: 'openai', apiKey: '' };
 
+  // A profile-backed runtime reads its provider from its own configuration, so
+  // the run-scoped endpoint reaches it as a provider the daemon writes right
+  // before spawn (see profile-platform-bridge). Only a selection that carries
+  // the bridge prefix is rewritten: an unprefixed `provider/model` keeps using
+  // the providers the host profile already declares.
+  const profileSelection = byokProvider.apiKey && isNextoreExternalProfileModel(modelKey)
+    ? nextoreExternalProfileSelection(agentId, modelKey)
+    : null;
+
   return {
     ok: true,
     source: 'external',
     tier,
-    model: modelKey,
+    model: profileSelection ? profileSelection.model : modelKey,
     modelKey,
     byokProvider,
   };

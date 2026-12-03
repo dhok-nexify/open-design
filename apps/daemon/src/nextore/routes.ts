@@ -39,8 +39,9 @@ import {
   writeNextoreMemberPreference,
   writeNextoreWorkspacePreference,
 } from './preferences.js';
-import { nextoreExternalSupport } from './agents/capabilities.js';
+import { isProfileBackedAgent, nextoreExternalSupport } from './agents/capabilities.js';
 import {
+  NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID,
   isNextorePlatformProviderId,
   nextoreRuntimeBringsOwnProvider,
 } from './agents/profile-backed.js';
@@ -515,6 +516,39 @@ export function registerNextoreRoutes(
           external.available = false;
           external.reason = 'models_unavailable';
         }
+      }
+    }
+
+    // pi and DeepSeek Harness carry their own protocol, but the run-scoped
+    // bridge points them at the same OpenAI-compatible channel the gateway
+    // runtimes use. Offer those models beside the runtime's own entries: the
+    // prefixed key is what tells the run path to write the bridge, while an
+    // unprefixed `provider/model` keeps running through the host profile.
+    if (
+      external.available
+      && isProfileBackedAgent(agentId)
+      && agentEnv.OPENAI_BASE_URL
+      && agentEnv.OPENAI_API_KEY
+    ) {
+      const listed = await listExternalProviderModels({
+        agentId,
+        protocol: 'openai',
+        baseUrl: agentEnv.OPENAI_BASE_URL,
+        apiKey: agentEnv.OPENAI_API_KEY,
+      });
+      if (listed.length > 0) {
+        const known = new Set(external.models.map((model) => model.modelKey));
+        const additions: NextoreModelOption[] = listed
+          .map((model) => ({
+            modelKey: NEXTORE_EXTERNAL_PROFILE_PROVIDER_ID + '/' + model.modelKey,
+            name: model.name,
+            source: 'external' as const,
+            providerSource: 'external' as const,
+            capabilities: [],
+            available: true,
+          }))
+          .filter((model) => !known.has(model.modelKey));
+        external.models = [...external.models, ...additions];
       }
     }
     const sources: NextoreModelSourceOption[] = [platform, external];

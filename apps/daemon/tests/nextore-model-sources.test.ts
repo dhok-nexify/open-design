@@ -134,6 +134,77 @@ describe('resolveNextoreRunProvider model sources', () => {
     });
     expect(resolved).toMatchObject({ ok: true, source: 'external', model: 'qwen-token-plan/qwen3.8-flash' });
   });
+
+  it('points a prefixed profile-backed selection at the installation channel', () => {
+    // pi reads its provider from its own file, so the run names a provider the
+    // daemon writes before spawn while the pair itself still comes from the
+    // administrator's channel.
+    const resolved = resolveNextoreRunProvider({
+      config,
+      session: null,
+      agentId: 'pi',
+      protocol: 'acp',
+      source: 'external',
+      tier: 'expert',
+      modelKey: 'nextore-ext/qwen3.8-flash',
+      agentEnv: {
+        OPENAI_BASE_URL: 'https://external.example.test/v1',
+        OPENAI_API_KEY: 'external-key',
+      },
+    });
+    expect(resolved).toMatchObject({
+      ok: true,
+      source: 'external',
+      model: 'nextore-ext/qwen3.8-flash',
+      modelKey: 'nextore-ext/qwen3.8-flash',
+    });
+    expect(resolved.ok && resolved.byokProvider).toMatchObject({
+      protocol: 'openai',
+      apiKey: 'external-key',
+      baseUrl: 'https://external.example.test/v1',
+    });
+  });
+
+  it('keeps an upstream id that already contains a slash intact', () => {
+    const resolved = resolveNextoreRunProvider({
+      config,
+      session: null,
+      agentId: 'deepseek-harness',
+      protocol: 'acp',
+      source: 'external',
+      tier: 'expert',
+      modelKey: 'nextore-ext/anthropic/claude-sonnet-4-5',
+      agentEnv: {
+        OPENAI_BASE_URL: 'https://external.example.test/v1',
+        OPENAI_API_KEY: 'external-key',
+      },
+    });
+    expect(resolved).toMatchObject({
+      ok: true,
+      model: 'nextore-ext/anthropic/claude-sonnet-4-5',
+    });
+  });
+
+  it('leaves an unprefixed profile model on the host profile even with a channel set', () => {
+    const resolved = resolveNextoreRunProvider({
+      config,
+      session: null,
+      agentId: 'pi',
+      protocol: 'acp',
+      source: 'external',
+      tier: 'expert',
+      modelKey: 'deepseek/deepseek-chat',
+      agentEnv: {
+        OPENAI_BASE_URL: 'https://external.example.test/v1',
+        OPENAI_API_KEY: 'external-key',
+      },
+    });
+    expect(resolved).toMatchObject({
+      ok: true,
+      model: 'deepseek/deepseek-chat',
+      modelKey: 'deepseek/deepseek-chat',
+    });
+  });
 });
 
 describe('resolveNextoreAgentPolicy sources', () => {
@@ -199,6 +270,15 @@ describe('nextoreExternalAgentEnv', () => {
     )).toMatchObject({
       ANTHROPIC_BASE_URL: 'https://install.example.test',
       ANTHROPIC_API_KEY: 'install-key',
+    });
+
+    expect(nextoreExternalAgentEnv(
+      'deepseek-harness',
+      { OPENAI_API_KEY: 'config-key' },
+      { OPENAI_BASE_URL: 'https://env.example.test/v1' },
+    )).toEqual({
+      OPENAI_BASE_URL: 'https://env.example.test/v1',
+      OPENAI_API_KEY: 'config-key',
     });
   });
 });

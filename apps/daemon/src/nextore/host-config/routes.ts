@@ -57,15 +57,20 @@ interface AgentEnvSpec {
 
 /**
  * The agents whose provider is described by one base URL plus one credential.
- * Profile-backed runtimes (pi, DeepSeek Harness) read their own configuration
- * files and are intentionally absent: writing an env var for them would look
- * like configuration while doing nothing.
+ *
+ * Profile-backed runtimes (pi, DeepSeek Harness) read their provider from their
+ * own configuration file, so the daemon writes that file for the run. The
+ * value still arrives here as the installation's single OpenAI-compatible
+ * channel, which keeps one administrator action serving every runtime that can
+ * speak it.
  */
 const AGENT_ENV: ReadonlyMap<string, AgentEnvSpec> = new Map([
   ['claude', { protocol: 'anthropic', baseUrlKey: 'ANTHROPIC_BASE_URL', authKey: 'ANTHROPIC_API_KEY' }],
   ['opencode', { protocol: 'openai', baseUrlKey: 'OPENAI_BASE_URL', authKey: 'OPENAI_API_KEY' }],
   ['byok-opencode', { protocol: 'openai', baseUrlKey: 'OPENAI_BASE_URL', authKey: 'OPENAI_API_KEY' }],
   ['codex', { protocol: 'openai', baseUrlKey: 'OPENAI_BASE_URL', authKey: 'CODEX_API_KEY' }],
+  ['pi', { protocol: 'openai', baseUrlKey: 'OPENAI_BASE_URL', authKey: 'OPENAI_API_KEY' }],
+  ['deepseek-harness', { protocol: 'openai', baseUrlKey: 'OPENAI_BASE_URL', authKey: 'OPENAI_API_KEY' }],
 ]);
 
 const CLOCK_SKEW_SECONDS = 300;

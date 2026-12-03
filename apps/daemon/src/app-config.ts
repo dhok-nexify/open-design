@@ -236,7 +236,7 @@ const AGENT_CLI_ENV_KEYS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   // The Harness profile and binary are host facts like CLAUDE_CONFIG_DIR and
   // PI_CODING_AGENT_DIR; without them an administrator had to set systemd
   // environment variables to move either.
-  ['deepseek-harness', new Set(['DSH_BIN', 'DSH_HOME'])],
+  ['deepseek-harness', new Set(['DSH_BIN', 'DSH_HOME', 'OPENAI_BASE_URL', 'OPENAI_API_BASE', 'OPENAI_API_KEY'])],
   ['devin', new Set(['DEVIN_BIN'])],
   ['mimo', new Set(['MIMO_BIN'])],
   ['hermes', new Set(['HERMES_BIN'])],
@@ -260,7 +260,7 @@ const AGENT_CLI_ENV_KEYS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   // for their CLIs. Without it here, a user isolating pi's config had the key
   // dropped on every save and no way to keep it but a wrapper script that sets
   // the variable and is pointed at by PI_BIN (issue #8093).
-  ['pi', new Set(['PI_BIN', 'PI_CODING_AGENT_DIR'])],
+  ['pi', new Set(['PI_BIN', 'PI_CODING_AGENT_DIR', 'OPENAI_BASE_URL', 'OPENAI_API_BASE', 'OPENAI_API_KEY'])],
   ['qoder', new Set(['QODER_BIN'])],
   ['qwen', new Set(['QWEN_BIN'])],
   ['trae-cli', new Set(['TRAE_CLI_BIN'])],
