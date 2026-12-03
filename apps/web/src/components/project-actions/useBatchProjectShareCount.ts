@@ -33,15 +33,18 @@ export function useBatchProjectShareCount(
       const request = ++attempt;
       controller?.abort();
       setResult(null);
-      if (ids.length === 0 || !context) return;
+      if (ids.length === 0) return;
       if (!isFeatureEnabled('collab-cloud')) {
         // NexTore shares through its own module. The Cloud share-state route
         // cannot answer in this edition (409 WORKSPACE_IDENTITY_REQUIRED), and
         // that refusal must not read as "couldn't check, keep delete locked":
-        // there are simply no Cloud shares to count.
+        // there are simply no Cloud shares to count. Checked before the
+        // context early-return so a contextless personal workspace lands here
+        // too instead of staying "unknown".
         setResult({ scope, count: 0, failed: false });
         return;
       }
+      if (!context) return;
       const account = currentWorkspaceAccountGeneration();
       controller = new AbortController();
       void (async () => {
@@ -73,11 +76,14 @@ export function useBatchProjectShareCount(
     };
   }, [scope, context, generation]);
   const needsRead = ids.length > 0;
+  // No Cloud shares exist in this edition, so the count is known (0) and the
+  // confirmation is not waiting on anything — the effect above agrees.
+  const shareStateApplicable = isFeatureEnabled('collab-cloud');
   const current = result?.scope === scope ? result : null;
   return {
-    count: current?.count ?? null,
-    pending: needsRead && !!context && !current,
-    failed: needsRead && (!context || current?.failed === true),
+    count: shareStateApplicable ? current?.count ?? null : needsRead ? 0 : null,
+    pending: shareStateApplicable && needsRead && !!context && !current,
+    failed: shareStateApplicable && needsRead && (!context || current?.failed === true),
     generation: current?.count !== null && current?.count !== undefined ? generation : null,
   };
 }

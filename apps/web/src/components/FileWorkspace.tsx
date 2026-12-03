@@ -4983,10 +4983,15 @@ function DesignSystemProjectPanel({
     deleteRequest && workspaceContext ? deleteRequest.projectId : undefined,
     workspaceContext, 'delete-confirmation',
   );
-  const deleteShareStatus = deleteRequest && (!workspaceContext || deleteRequest.projectId !== projectId
-    || deleteRequest.generation !== currentWorkspaceAccountGeneration()) ? 'error' : deleteHistoryStatus;
-  const deleteActiveShareCount = deleteShareHistory
-    ? deleteShareHistory.publications.filter(publication => publication.status === 'active').length : null;
+  // Same edition rule as the collection delete flow: NexTore has no Cloud
+  // share records, so the confirmation must not wait on (or fail on) one.
+  const deleteCloudSharesApply = isFeatureEnabled('collab-cloud');
+  const deleteShareStatus = !deleteCloudSharesApply ? 'ready'
+    : deleteRequest && (!workspaceContext || deleteRequest.projectId !== projectId
+      || deleteRequest.generation !== currentWorkspaceAccountGeneration()) ? 'error' : deleteHistoryStatus;
+  const deleteActiveShareCount = !deleteCloudSharesApply ? 0
+    : deleteShareHistory
+      ? deleteShareHistory.publications.filter(publication => publication.status === 'active').length : null;
   // Transient feedback for kit edits (upload / refresh / reset / delete) so an
   // action that previously fired-and-forgot now reports success or failure.
   const [kitToast, setKitToast] = useState<{ message: string; tone: DesignKitActionFeedbackTone } | null>(null);

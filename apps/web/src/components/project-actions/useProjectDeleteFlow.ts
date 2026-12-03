@@ -11,6 +11,7 @@ import {
 import type { Project } from '../../types';
 import { useProjectShareHistoryState } from '../share/useProjectShareHistory';
 import { currentWorkspaceAccountGeneration } from '../../collab/workspace-identity';
+import { isFeatureEnabled } from '../../nextore/features';
 
 /** Return `false` (or reject) when the daemon refused or the request failed;
  *  anything else means the project is gone. */
@@ -39,9 +40,19 @@ export function useProjectDeleteFlow(input: {
   const [failed, setFailed] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const accountGeneration = currentWorkspaceAccountGeneration();
+  // NexTore shares through its own module: this edition has no Cloud share
+  // record to read, so "no Cloud shares" is the honest answer, exactly as
+  // activeFileSharesBeforeDelete() treats the same edition. Without this the
+  // confirmation waits on a status that never becomes 'ready' — and with no
+  // workspace context it reports a failure — so Delete can never be confirmed.
+  const cloudSharesApply = isFeatureEnabled('collab-cloud');
   const { history, status } = useProjectShareHistoryState(target && workspaceContext ? target.id : undefined, workspaceContext, 'delete-confirmation');
-  const shareReadStatus = target && !workspaceContext ? 'error' : status;
-  const activeShareCount = history ? history.publications.filter(publication => publication.status === 'active').length : null;
+  const shareReadStatus = !cloudSharesApply
+    ? 'ready'
+    : target && !workspaceContext ? 'error' : status;
+  const activeShareCount = !cloudSharesApply
+    ? 0
+    : history ? history.publications.filter(publication => publication.status === 'active').length : null;
 
   const request = useCallback((project: Project) => {
     setFailed(false);
