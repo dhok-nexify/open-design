@@ -2,7 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useT } from '../../i18n';
 import { copyText } from '../../nextore/clipboard';
+import {
+  ensureProjectRelease,
+  fetchProjectReleases,
+  prepareReleaseShare,
+  type ProjectRelease,
+} from '../../nextore/artifact-client';
 import { Icon } from '../Icon';
+import { ArtifactShareDialog } from './ArtifactShareDialog';
 import styles from './ProjectShareForm.module.css';
 import { designerShareUrl } from '../../nextore/share-url';
 
@@ -26,6 +33,13 @@ export function ProjectShareForm({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Stable version state: a project link points at a folder whose contents move
+  // as the project is republished. A release is the frozen ZIP the share copy
+  // promises, so it is offered first and the folder link stays beside it.
+  const [releases, setReleases] = useState<ProjectRelease[]>([]);
+  const [versionBusy, setVersionBusy] = useState(false);
+  const [versionError, setVersionError] = useState<string | null>(null);
+  const [versionArtifactId, setVersionArtifactId] = useState<string | null>(null);
 
   const endpoint = '/api/nextore/projects/' + encodeURIComponent(projectId) + '/share';
 
@@ -46,9 +60,18 @@ export function ProjectShareForm({ projectId }: { projectId: string }) {
     }
   }, [endpoint]);
 
+  const loadReleases = useCallback(async () => {
+    try {
+      setReleases(await fetchProjectReleases(projectId));
+    } catch {
+      setReleases([]);
+    }
+  }, [projectId]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadReleases();
+  }, [load, loadReleases]);
 
   useEffect(() => {
     if (!copied) return;
@@ -109,12 +132,61 @@ export function ProjectShareForm({ projectId }: { projectId: string }) {
     setCopied(await copyText(state.url, urlInputRef.current));
   };
 
+  // Freeze the current published files (only when the project predates
+  // releases), publish the ZIP artifact, then let the ordinary share form own
+  // expiry, password and the final link. One share contract for zip and file.
+  const readyRelease = releases.find((release) => release.status === 'ready') ?? null;
+  const shareStableVersion = async () => {
+    setVersionBusy(true);
+    setVersionError(null);
+    try {
+      const release = readyRelease ?? await ensureProjectRelease(projectId);
+      if (!release) {
+        setVersionError(t('nextore.project.share.noRelease'));
+        return;
+      }
+      if (!readyRelease) setReleases((previous) => [release, ...previous]);
+      const prepared = await prepareReleaseShare(projectId, release.releaseId);
+      setVersionArtifactId(prepared.artifactId);
+    } catch {
+      setVersionError(t('nextore.project.share.failed'));
+    } finally {
+      setVersionBusy(false);
+    }
+  };
+
   return (
     <section
       className={styles.form}
       aria-label={t('nextore.project.share.title')}
       data-testid="nextore-project-share"
     >
+      <div className={styles.version} data-testid="nextore-project-version">
+        <p className={styles.hint}>{t('nextore.artifact.releases.title')}</p>
+        <p className={styles.hint}>
+          {readyRelease
+            ? t('nextore.project.share.releaseSummary', {
+              version: 'v' + String(readyRelease.version),
+              count: String(readyRelease.files.length),
+            })
+            : t('nextore.project.share.noRelease')}
+        </p>
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={styles.primary}
+            onClick={() => { void shareStableVersion(); }}
+            disabled={versionBusy}
+          >
+            <Icon name="download" size={14} aria-hidden="true" />
+            <span>
+              {versionBusy ? t('nextore.project.share.preparing') : t('nextore.project.share.action')}
+            </span>
+          </button>
+        </div>
+        {versionError ? <p role="alert" className={styles.error}>{versionError}</p> : null}
+      </div>
+
       <p className={styles.hint}>{t('nextore.share.subtitle')}</p>
 
       {state.shared && state.url ? (
@@ -148,6 +220,18 @@ export function ProjectShareForm({ projectId }: { projectId: string }) {
       )}
 
       {error ? <p role="alert" className={styles.error}>{error}</p> : null}
+
+      {versionArtifactId ? (
+        <ArtifactShareDialog
+          projectId={projectId}
+          artifactId={versionArtifactId}
+          onClose={() => {
+            setVersionArtifactId(null);
+            void load();
+            void loadReleases();
+          }}
+        />
+      ) : null}
     </section>
   );
 }

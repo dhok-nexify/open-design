@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../src/i18n';
@@ -85,5 +85,40 @@ describe('ProjectShareForm', () => {
 
     const input = await screen.findByDisplayValue(expectedUrl);
     expect((input as HTMLInputElement).value).toBe(expectedUrl);
+  });
+
+  it('freezes a stable version before opening its share form', async () => {
+    // The project link points at a folder whose contents move on republish. The
+    // stable-version action must freeze and publish a ZIP first, then hand the
+    // ordinary share form that artifact so expiry and password stay one flow.
+    const calls: string[] = [];
+    const release = {
+      releaseId: 'r1',
+      version: 3,
+      status: 'ready',
+      files: [{ relativePath: 'index.html', artifactId: 'a1', mimeType: 'text/html', contentHash: 'h1' }],
+      createdAt: 1,
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push((init?.method ?? 'GET') + ' ' + url);
+      if (url.endsWith('/share')) return jsonResponse({ shared: false, url: null });
+      if (url.endsWith('/releases')) return jsonResponse({ releases: [] });
+      if (url.endsWith('/releases/current') && init?.method === 'POST') return jsonResponse(release);
+      if (url.endsWith('/releases/r1/prepare-share')) {
+        return jsonResponse({ artifactId: 'release:r1', representation: 'source' });
+      }
+      return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+    }));
+
+    renderForm();
+    const version = await screen.findByTestId('nextore-project-version');
+    fireEvent.click(within(version).getByRole('button', { name: 'Share whole project' }));
+
+    await waitFor(() => {
+      expect(calls).toContain('POST /api/nextore/projects/p1/releases/current');
+    });
+    await waitFor(() => {
+      expect(calls).toContain('POST /api/nextore/projects/p1/releases/r1/prepare-share');
+    });
   });
 });

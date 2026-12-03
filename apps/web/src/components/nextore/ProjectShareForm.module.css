@@ -11,6 +11,17 @@
   color: var(--text-muted, inherit);
 }
 
+/* Stable version block: the frozen ZIP leads, the folder link follows as the
+   secondary option. Separated by a hairline so the two scopes never read as
+   one action that produces two link shapes. */
+.version {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.15));
+}
+
 .body {
   display: flex;
   flex-wrap: wrap;

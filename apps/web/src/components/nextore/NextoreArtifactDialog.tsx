@@ -209,11 +209,12 @@ export function NextoreArtifactDialog({
                 <ArtifactStatusChip projectId={projectId} artifactId={primary.artifactId} />
               </div>
 
-              <div className={styles.downloads}>
-                <span className={styles.downloadLabel}>{t('nextore.artifact.download')}</span>
-                {published.length === 0 ? (
-                  <p role="status" aria-live="polite">{t('nextore.artifact.downloadUnavailable')}</p>
-                ) : (
+              {/* With nothing published there is no download to offer, and a
+                  "nothing is published" sentence is a dead end. The status chip
+                  above already names the state and offers retry when it can. */}
+              {published.length > 0 ? (
+                <div className={styles.downloads}>
+                  <span className={styles.downloadLabel}>{t('nextore.artifact.download')}</span>
                   <div className={styles.downloadRow}>
                   {published.map((row) => (
                     <button
@@ -231,8 +232,8 @@ export function NextoreArtifactDialog({
                     </button>
                   ))}
                   </div>
-                )}
-              </div>
+                </div>
+              ) : null}
 
               {/* A one-file release is the file already offered above: a ZIP of it
                   and its own Share… would repeat the two actions this dialog

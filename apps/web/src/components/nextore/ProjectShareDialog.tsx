@@ -81,7 +81,10 @@ export function ProjectShareDialog({
       >
         <header className={styles.header}>
           <h2 id="nextore-project-share-dialog-title" className={styles.title}>
-            {t('nextore.project.share.title')}
+            {/* The dialog hosts both scopes now: the frozen ZIP version and the
+                folder link. The action's own label names both without promising
+                one shape. */}
+            {t('nextore.project.share.action')}
           </h2>
           <button type="button" className={styles.close} onClick={onClose} aria-label={t('common.close')}>
             <Icon name="close" size={16} aria-hidden="true" />
