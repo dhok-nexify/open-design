@@ -119,6 +119,16 @@ for entry in skills design-systems craft prompt-templates data assets plugins; d
 done
 chown -R root:root "$PREFIX"
 
+for required in \
+  apps/daemon/design-systems \
+  apps/daemon/plugins/_official \
+  apps/daemon/plugins/registry/official/open-design-marketplace.json; do
+  if [ ! -e "$PREFIX/$required" ]; then
+    echo "payload is missing required daemon resource: $required" >&2
+    exit 1
+  fi
+done
+
 install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR"
 install -d -m 0750 "$ENV_DIR"
 

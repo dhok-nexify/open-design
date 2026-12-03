@@ -96,10 +96,25 @@ test('tarball packaging includes the vendored assets and bundled content', async
     'design-systems',
     'craft',
     'prompt-templates',
+    'design-templates',
+    'plugins/registry',
+    'assets/frames',
+    'assets/community-pets',
+    'data',
     'plugins/_official',
   ]) {
     assert.ok(build.includes(entry), entry);
   }
+  assert.match(
+    build,
+    /cp -R "\$from" "\$STAGE\/apps\/daemon\/\$to"/,
+    'bundled resources must be staged under the daemon resource root',
+  );
+  assert.doesNotMatch(
+    build,
+    /cp -R "\$entry" "\$STAGE\/\$entry"/,
+    'bundled resources must not be staged at the payload root',
+  );
   assert.match(build, /sha256sum "\$OUT"/);
 });
 

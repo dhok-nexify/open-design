@@ -69,9 +69,25 @@ mkdir -p "$STAGE/apps/web"
 cp -R apps/web/out "$STAGE/apps/web/out"
 cp LICENSE NOTICE "$STAGE/"
 
-for entry in skills design-systems craft prompt-templates data assets/frames assets/community-pets plugins/_official; do
-  mkdir -p "$STAGE/$(dirname "$entry")"
-  cp -R "$entry" "$STAGE/$entry"
+# These are read-only daemon resources. OD_RESOURCE_ROOT points at
+# apps/daemon, so keep every bundled tree under that root instead of the
+# payload root. A root-level copy is invisible to the daemon and makes the
+# native installers ship with zero design systems and zero official plugins.
+for mapping in \
+  'skills:skills' \
+  'design-templates:design-templates' \
+  'design-systems:design-systems' \
+  'craft:craft' \
+  'prompt-templates:prompt-templates' \
+  'plugins/_official:plugins/_official' \
+  'plugins/registry:plugins/registry' \
+  'assets/frames:frames' \
+  'assets/community-pets:community-pets' \
+  'data:data'; do
+  from="${mapping%%:*}"
+  to="${mapping#*:}"
+  mkdir -p "$STAGE/apps/daemon/$(dirname "$to")"
+  cp -R "$from" "$STAGE/apps/daemon/$to"
 done
 
 mkdir -p "$STAGE/install"
