@@ -15879,7 +15879,14 @@ export async function startServer({
       // deployment's Messages surface). That is what makes the member's
       // tier/model choice apply to it, and what keeps model traffic on the
       // platform instead of falling back to that CLI's own vendor account.
-      const nextoreBrokerForRun = edition === 'nextore' && def.id !== 'byok-opencode'
+      // Only a platform run needs the module's protocol verdict. For an external
+      // run `byokProvider.apiKey` is the provider's key, and presenting it as a
+      // NexTore bearer token would hand that credential to the module for no
+      // reason; an external runtime is routed from its own configuration.
+      const nextoreBrokerForRun = edition === 'nextore'
+        && def.id !== 'byok-opencode'
+        && (run as { modelSource?: unknown }).modelSource !== 'external'
+        && (chatBody as { modelSource?: unknown }).modelSource !== 'external'
         ? await nextoreAgentBroker(byokProvider?.apiKey ?? null, def.id)
         : null;
       const nextoreRuntimeEnvForRun = nextoreRuntimeEnv(
