@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, open, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { findRealTagOffset, HTML_TAG_PATTERNS } from '@open-design/contracts/runtime/html-injection-points';
+import { findRealTagOffset, HTML_TAG_PATTERNS, endOfTag } from '@open-design/contracts/runtime/html-injection-points';
+import { buildPreviewSandboxShim } from '@open-design/contracts/runtime/preview-guards';
 
 /**
  * Headless HTML → PDF for the artifact snapshot representation (P04-S).
@@ -305,6 +306,23 @@ export async function renderHtmlToPdf(
   sourceHtml = headClose >= 0
     ? sourceHtml.slice(0, headClose) + printCss + sourceHtml.slice(headClose)
     : printCss + sourceHtml;
+
+  // The print page is a fresh origin. Some client-rendered prototypes access
+  // localStorage at module scope; headless Chromium can make that throw and the
+  // app then never paints. Install the same inert storage/history shim the
+  // sandboxed preview uses before any authored script runs.
+  const sandboxShim = buildPreviewSandboxShim();
+  const headOpen = findRealTagOffset(sourceHtml, HTML_TAG_PATTERNS.headOpen);
+  if (headOpen >= 0) {
+    const headEnd = endOfTag(sourceHtml, headOpen);
+    if (headEnd >= 0) {
+      sourceHtml = sourceHtml.slice(0, headEnd + 1) + sandboxShim + sourceHtml.slice(headEnd + 1);
+    }
+  } else {
+    const doctype = /^\s*<!doctype[^>]*>/iu.exec(sourceHtml);
+    const offset = doctype ? doctype[0].length : 0;
+    sourceHtml = sourceHtml.slice(0, offset) + sandboxShim + sourceHtml.slice(offset);
+  }
 
   let snapshotServer: Server | null = createServer(async (request, response) => {
     try {

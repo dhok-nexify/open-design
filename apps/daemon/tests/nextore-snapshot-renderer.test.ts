@@ -159,6 +159,7 @@ describe('snapshot renderer', () => {
     const injected = printed.indexOf('<style data-od-print>');
     expect(injected).toBeGreaterThan(printed.indexOf('</script>'));
     expect(injected).toBeLessThan(printed.lastIndexOf('</head>'));
+    expect(printed).toContain('data-od-sandbox-shim');
   });
 
   it('serves a multi-file artifact and its relative CSS over the render origin', async () => {
