@@ -8,7 +8,7 @@
 // textarea can live centered in the hero.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Dialog, DialogFooter, DialogTitle } from '@open-design/components';
+import { Button, Dialog, DialogFooter, DialogTitle } from '@open-design/components';
 import type {
   ApplyResult,
   ChatSessionMode,
@@ -28,6 +28,9 @@ import {
   DEFAULT_UNSELECTED_SCENARIO_PLUGIN_ID,
 } from '@open-design/contracts';
 import { useAnalytics } from '../analytics/provider';
+import { Icon } from './Icon';
+import { setProjectScope } from '../nextore/project-scope';
+import { OPEN_WORKSPACE_SWITCHER_EVENT } from '../nextore/workspace-switcher-events';
 import {
   trackCommunityGalleryClick,
   trackHomeChatComposerClick,
@@ -3372,14 +3375,36 @@ export function HomeView({
         // only this mount point is gone.
       />
       ) : createBlockedReason === 'workspace' ? (
-        // One cause, one message: the workspace grant is read-only, so the
-        // account-level "ask an administrator for the right" copy would send
-        // the member to the wrong place.
+        // One cause, one message, plus the two ways out: open the switcher
+        // (the primary path) or look at what this workspace already holds.
         <div className="home-readonly-notice" role="status" data-testid="home-create-blocked">
+          <span className="home-readonly-notice__icon" aria-hidden="true">
+            <Icon name="lock" size={20} />
+          </span>
           <h1 className="home-readonly-notice__title">
             {t('nextoreWorkspace.createForbiddenTitle')}
           </h1>
           <p className="home-readonly-notice__body">{t('nextoreWorkspace.createForbidden')}</p>
+          <div className="home-readonly-notice__actions">
+            <Button
+              variant="primary"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent(OPEN_WORKSPACE_SWITCHER_EVENT));
+              }}
+            >
+              {t('nextoreWorkspace.switchWorkspace')}
+            </Button>
+            <Button
+              variant="default"
+              onClick={() => {
+                if (!nextoreWorkspace) return;
+                setProjectScope({ kind: 'workspace', id: nextoreWorkspace.workspaceId });
+                navigate({ kind: 'home', view: 'projects' });
+              }}
+            >
+              {t('nextoreWorkspace.browseProjects')}
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="home-readonly-notice" data-testid="home-readonly-notice">

@@ -127,6 +127,8 @@ export const koOverlay: LocaleOverlay = {
   "nextoreWorkspace.createHint": "New projects are saved to this space",
   "nextoreWorkspace.createForbiddenTitle": "You can't create projects in this workspace",
   "nextoreWorkspace.createForbidden": "Your group has read-only access here. Ask a workspace manager to grant edit access, or switch to another workspace.",
+  "nextoreWorkspace.switchWorkspace": "Switch workspace",
+  "nextoreWorkspace.browseProjects": "Browse existing projects",
   "nextoreWorkspace.currentSpace": "Current space",
   "nextoreWorkspace.currentUnknown": "No workspace selected",
   "nextoreWorkspace.mine": "My workspaces",

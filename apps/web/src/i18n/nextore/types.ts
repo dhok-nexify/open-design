@@ -118,6 +118,11 @@ export interface NextoreDict {
   'nextoreWorkspace.createForbiddenTitle': string;
 
   'nextoreWorkspace.createForbidden': string;
+
+  /** NexTore edition: the two exits from the read-only workspace state. */
+  'nextoreWorkspace.switchWorkspace': string;
+
+  'nextoreWorkspace.browseProjects': string;
   
   'nextoreWorkspace.switched': string;
   

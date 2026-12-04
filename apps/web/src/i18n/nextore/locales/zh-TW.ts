@@ -168,6 +168,8 @@ export const zhTWOverlay: LocaleOverlay = {
   "nextoreWorkspace.createHint": "新建專案將儲存到此空間",
   "nextoreWorkspace.createForbiddenTitle": "你無法在此工作區建立專案",
   "nextoreWorkspace.createForbidden": "你的群組在此只有檢視權限。請聯絡工作區管理員授予編輯權限，或切換到其他工作區。",
+  "nextoreWorkspace.switchWorkspace": "切換工作區",
+  "nextoreWorkspace.browseProjects": "瀏覽現有專案",
   "nextoreWorkspace.currentSpace": "目前空間",
   "nextoreWorkspace.currentUnknown": "未選擇工作區",
   "nextoreWorkspace.mine": "我的工作區",

@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon';
 import { useT } from '../i18n';
 import { groupProjectsByWorkspace, type NextoreProjectGroup } from '../nextore-projects';
 import { NextoreAccountActions } from './AccountActions';
+import { OPEN_WORKSPACE_SWITCHER_EVENT } from './workspace-switcher-events';
 import { useNextoreProjectListing } from './listing-store';
 import { clearProjectScope } from './project-scope';
 import { useNextoreSessionView } from './session-view';
@@ -43,6 +44,12 @@ export function NextoreWorkspaceSwitcher({
   const session = useNextoreSessionView();
   const stored = useNextoreWorkspaceContext();
   const [open, setOpen] = useState(false);
+  // The home empty state asks for the menu instead of duplicating the trigger.
+  useEffect(() => {
+    const onOpen = (): void => setOpen(true);
+    window.addEventListener(OPEN_WORKSPACE_SWITCHER_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_WORKSPACE_SWITCHER_EVENT, onOpen);
+  }, []);
   const [dialogOpen, setDialogOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);

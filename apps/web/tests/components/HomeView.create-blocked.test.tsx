@@ -51,6 +51,8 @@ describe('HomeView create-blocked state', () => {
 
     expect(await screen.findByTestId('home-create-blocked')).toBeTruthy();
     expect(screen.getByText("You can't create projects in this workspace")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Switch workspace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Browse existing projects' })).toBeTruthy();
     expect(screen.queryByText('Creating projects is not enabled for your account')).toBeNull();
     expect(screen.queryByTestId('home-readonly-notice')).toBeNull();
   });
@@ -62,5 +64,7 @@ describe('HomeView create-blocked state', () => {
     expect(await screen.findByTestId('home-readonly-notice')).toBeTruthy();
     expect(screen.getByText('Creating projects is not enabled for your account')).toBeTruthy();
     expect(screen.queryByTestId('home-create-blocked')).toBeNull();
+    // The workspace exits belong to the workspace cause only.
+    expect(screen.queryByRole('button', { name: 'Switch workspace' })).toBeNull();
   });
 });
