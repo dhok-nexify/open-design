@@ -542,9 +542,16 @@ function ChatArtifactPreview({
     return <ChatArtifactFallback kind={file.kind} />;
   }
 
+  // An artifact card runs in an opaque-origin sandbox, so its relative CSS/JS
+  // requests cannot carry the session cookie. Ask the raw route for the same
+  // preview base + storage shim the full editor preview uses; the preview
+  // scope then authorizes those subresources.
+  const previewBridge = file.kind === 'html'
+    ? '&odPreviewBridge=scroll&odPreviewBridge=sandbox'
+    : '';
   const url = appendResourceQuery(
     projectRawUrl(projectId, file.name, workspaceContext),
-    `v=${Math.round(file.mtime)}`,
+    `v=${Math.round(file.mtime)}${previewBridge}`,
   );
   if (isRenderableSketchJson(file)) {
     return (

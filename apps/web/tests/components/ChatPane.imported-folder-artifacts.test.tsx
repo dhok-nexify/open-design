@@ -122,7 +122,7 @@ describe('ChatPane imported folder artifacts', () => {
 
     const firstCard = screen.getByTestId('chat-design-artifact-0');
     expect(firstCard.querySelector('iframe')?.getAttribute('src')).toBe(
-      '/api/projects/project-1/raw/site/index.html?v=20',
+      '/api/projects/project-1/raw/site/index.html?v=20&odPreviewBridge=scroll&odPreviewBridge=sandbox',
     );
 
     fireEvent.doubleClick(firstCard);
