@@ -1,16 +1,17 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import JSZip from 'jszip';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NextoreClientError, type NextoreArtifactClient } from '../src/nextore/client.js';
 import { registerNextorePublicShareRoutes } from '../src/nextore/public-share-routes.js';
 
 function clientStub(handlers: {
-  describePublicShare?: (key: string) => Promise<unknown>;
-  fetchPublicShareContent?: (key: string) => Promise<Response>;
-  describePublicShareItem?: (key: string, itemId: number) => Promise<unknown>;
-  fetchPublicShareItemContent?: (key: string, itemId: number) => Promise<Response>;
+  describePublicShare?: (key: string, sharePassword?: string) => Promise<unknown>;
+  fetchPublicShareContent?: (key: string, sharePassword?: string) => Promise<Response>;
+  describePublicShareItem?: (key: string, itemId: number, sharePassword?: string) => Promise<unknown>;
+  fetchPublicShareItemContent?: (key: string, itemId: number, sharePassword?: string) => Promise<Response>;
 }): NextoreArtifactClient {
   return {
     describePublicShare: vi.fn(handlers.describePublicShare ?? (async () => ({
@@ -266,6 +267,134 @@ describe('public share routes', () => {
       error: 'share_expired',
       fallbackUrl: 'https://v4.nexify.hk/PublicShare?key=key-2',
     });
+  });
+
+  it('lists and streams entries inside a shared Release ZIP', async () => {
+    const zip = new JSZip();
+    zip.file('index.html', '<html><head></head><body>Zip</body><script src="assets/app.js"></script></html>');
+    zip.file('assets/app.js', 'console.log("zip")');
+    zip.file('assets/app.css', 'body{color:red}');
+    zip.file('README.md', '# readme');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-v3.zip',
+        previewOnly: true,
+        expiresAt: null,
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+
+    const descriptor = await (await fetch(base + '/api/public-share/key-zip')).json() as {
+      archiveUrl?: string;
+    };
+    expect(descriptor.archiveUrl).toBe('/api/public-share/key-zip/archive');
+
+    const listingResponse = await fetch(base + '/api/public-share/key-zip/archive');
+    expect(listingResponse.status).toBe(200);
+    expect(listingResponse.headers.get('cache-control')).toBe('no-store');
+    const listing = await listingResponse.json() as {
+      entryUrl: string;
+      entries: Array<{ path: string; mimeType: string; url: string }>;
+      truncated: boolean;
+    };
+    expect(listing.entryUrl).toBe('/api/public-share/key-zip/archive/index.html');
+    expect(listing.entries.map((entry) => entry.path)).toEqual([
+      'README.md',
+      'assets/app.css',
+      'assets/app.js',
+      'index.html',
+    ]);
+    expect(listing.truncated).toBe(false);
+
+    const html = await fetch(base + listing.entryUrl);
+    expect(html.status).toBe(200);
+    expect(html.headers.get('referrer-policy')).toBe('no-referrer');
+    const htmlBody = await html.text();
+    expect(htmlBody).toContain('data-od-sandbox-shim');
+    expect(htmlBody).toContain('href="/api/public-share/key-zip/archive/"');
+
+    const asset = await fetch(base + '/api/public-share/key-zip/archive/assets/app.js');
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toBe('text/javascript');
+    expect(await asset.text()).toBe('console.log("zip")');
+  });
+
+  it('refuses ZIP entries that escape the archive root', async () => {
+    const zip = new JSZip();
+    zip.file('index.html', '<html></html>');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release.zip',
+        previewOnly: true,
+        expiresAt: null,
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+    const response = await fetch(base + '/api/public-share/key-zip/archive/..%2Fsecret.txt');
+    expect(response.status).toBe(400);
+  });
+
+  it('never reinterprets a shared folder as an archive', async () => {
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        kind: 'folder',
+        fileName: 'Project One',
+        previewOnly: true,
+        expiresAt: null,
+        items: [],
+      }),
+    }));
+    const response = await fetch(base + '/api/public-share/key-folder/archive');
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: 'archive_invalid' });
+  });
+
+  it('requires the unlock token before listing a protected Release ZIP', async () => {
+    const zip = new JSZip();
+    zip.file('index.html', '<html><head></head><body>Protected</body></html>');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async (_key, password) => {
+        if (password !== 'secret') throw new NextoreClientError('nextore_http_error', 'password required', 401, 'unauthorized');
+        return {
+          kind: 'file',
+          fileName: 'protected.zip',
+          previewOnly: true,
+          expiresAt: null,
+        };
+      },
+      fetchPublicShareContent: async (_key, password) => {
+        if (password !== 'secret') throw new NextoreClientError('nextore_http_error', 'password required', 401, 'unauthorized');
+        return new Response(bytes, {
+          status: 200,
+          headers: { 'content-type': 'application/zip' },
+        });
+      },
+    }));
+
+    const denied = await fetch(base + '/api/public-share/key-protected/archive');
+    expect(denied.status).toBe(401);
+
+    const unlock = await fetch(base + '/api/public-share/key-protected/unlock', {
+      method: 'POST',
+      headers: { 'x-share-password': 'secret' },
+    });
+    expect(unlock.status).toBe(200);
+    const { token } = await unlock.json() as { token: string };
+    const listing = await fetch(
+      base + '/api/public-share/key-protected/archive?t=' + encodeURIComponent(token),
+    );
+    expect(listing.status).toBe(200);
+    const payload = await listing.json() as { entryUrl: string };
+    expect(payload.entryUrl).toContain('/archive/t/' + encodeURIComponent(token) + '/index.html');
   });
 
   it('streams the content bytes with the upstream content type', async () => {

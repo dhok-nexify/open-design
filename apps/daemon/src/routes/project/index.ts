@@ -6696,6 +6696,8 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
   function setProjectPreviewHeaders(res: Response) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Scope tokens live in the document URL; never leak them through Referer.
+    res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', projectPreviewCsp);
   }
 
@@ -7841,6 +7843,7 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
             // Use the same CSP the raw URL-preview transport uses instead.
             res.setHeader('Cache-Control', 'no-store');
             res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Referrer-Policy', 'no-referrer');
             applySameOriginPreviewFrameHeaders('nextore', res);
           } else {
             setProjectPreviewHeaders(res);

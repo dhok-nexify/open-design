@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { shareFileKind } from '../../src/nextore/PublicSharePage';
+import { isShareItem, shareFileKind } from '../../src/nextore/PublicSharePage';
 
 describe('shareFileKind', () => {
   it('routes the artifact formats the Designer produces', () => {
@@ -30,8 +30,21 @@ describe('shareFileKind', () => {
     expect(shareFileKind('budget.xlsx')).toBe('sheet');
     expect(shareFileKind('legacy.xls')).toBe('sheet');
     expect(shareFileKind('deck.pptx')).toBe('other');
-    expect(shareFileKind('bundle.zip')).toBe('other');
+    expect(shareFileKind('bundle.zip')).toBe('archive');
     expect(shareFileKind('no-extension')).toBe('other');
+  });
+
+  it('drops malformed share items instead of dereferencing missing fields', () => {
+    expect(isShareItem(null)).toBe(false);
+    expect(isShareItem({ name: 'index.html' })).toBe(false);
+    expect(isShareItem({ id: 1, name: 'index.html', kind: 'file' })).toBe(false);
+    expect(isShareItem({
+      id: 1,
+      name: 'index.html',
+      kind: 'file',
+      contentUrl: null,
+      childrenUrl: null,
+    })).toBe(true);
   });
 
   it('is case-insensitive and tolerates a missing name', () => {

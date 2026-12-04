@@ -24,6 +24,11 @@ describe('official designer prompt', () => {
     expect(OFFICIAL_DESIGNER_PROMPT).toMatch(/decorative elements|spacers?|dividers?/is);
   });
 
+  it('tells prototypes to guard optional async data', () => {
+    expect(OFFICIAL_DESIGNER_PROMPT).toMatch(/Guard async data/i);
+    expect(OFFICIAL_DESIGNER_PROMPT).toMatch(/optional chaining|null check/i);
+  });
+
   it('keeps the copyright guardrail bullet by default', () => {
     // The swap in renderOfficialDesignerPrompt replaces this exact string —
     // if the prompt's inline bullet drifts from the exported constant the

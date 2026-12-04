@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import type {
+  NextorePublicArchiveDescriptor,
+  NextorePublicArchiveEntry,
   NextorePublicShareDescriptor,
   NextorePublicShareItem,
 } from '@open-design/contracts';
@@ -51,6 +53,8 @@ type Copy = {
   passwordSubmit: string;
   passwordBusy: string;
   passwordWrong: string;
+  files: string;
+  archiveTruncated: string;
 };
 
 const ZH: Copy = {
@@ -93,6 +97,8 @@ const ZH: Copy = {
   passwordSubmit: '開啟分享',
   passwordBusy: '驗證中…',
   passwordWrong: '密碼不正確，請再試一次。',
+  files: '個檔案',
+  archiveTruncated: '僅顯示前 500 個檔案。',
 };
 
 const EN: Copy = {
@@ -135,6 +141,8 @@ const EN: Copy = {
   passwordSubmit: 'Open share',
   passwordBusy: 'Checking…',
   passwordWrong: 'That password did not match. Try again.',
+  files: 'files',
+  archiveTruncated: 'Showing the first 500 files only.',
 };
 
 type View =
@@ -175,9 +183,10 @@ function titleOf(fileName: string): string {
   return index > 0 ? fileName.slice(0, index) : fileName;
 }
 
-export function shareFileKind(fileName: string | null): 'pdf' | 'html' | 'image' | 'markdown' | 'docx' | 'sheet' | 'text' | 'other' {
+export function shareFileKind(fileName: string | null): 'pdf' | 'html' | 'image' | 'markdown' | 'docx' | 'sheet' | 'text' | 'archive' | 'other' {
   const extension = extensionOf(fileName ?? '');
   if (extension === 'pdf') return 'pdf';
+  if (extension === 'zip') return 'archive';
   if (extension === 'html' || extension === 'htm') return 'html';
   if (extension === 'md' || extension === 'markdown') return 'markdown';
   if (extension === 'docx') return 'docx';
@@ -217,6 +226,141 @@ function frameProps(fileName: string | null) {
   return shareFileKind(fileName) === 'html'
     ? { sandbox: 'allow-scripts allow-popups allow-forms' }
     : {};
+}
+
+/**
+ * Narrow one descriptor item. The share endpoint is remote input even when it
+ * is same-origin, so a missing field must drop the card, not throw while the
+ * page is rendering.
+ */
+export function isShareItem(value: unknown): value is NextorePublicShareItem {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<NextorePublicShareItem>;
+  return typeof item.id === 'number'
+    && typeof item.name === 'string'
+    && (item.kind === 'file' || item.kind === 'folder')
+    && (item.contentUrl === null || typeof item.contentUrl === 'string')
+    && (item.childrenUrl === null || typeof item.childrenUrl === 'string');
+}
+
+function isArchiveEntry(value: unknown): value is NextorePublicArchiveEntry {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Partial<NextorePublicArchiveEntry>;
+  return typeof entry.path === 'string'
+    && typeof entry.name === 'string'
+    && typeof entry.mimeType === 'string'
+    && typeof entry.url === 'string'
+    && typeof entry.size === 'number';
+}
+
+function formatBytes(size: number): string {
+  if (!Number.isFinite(size) || size <= 0) return '0 B';
+  if (size < 1024) return size + ' B';
+  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+  return (size / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+/**
+ * Release ZIP share: one file list beside a sandboxed entry preview. Opening
+ * the root index.html first keeps the prototype one click away while still
+ * letting the recipient inspect every packaged file.
+ */
+function ArchivePane({ url, name, copy }: { url: string | null; name: string | null; copy: Copy }) {
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [data, setData] = useState<NextorePublicArchiveDescriptor | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!url) {
+      setState('error');
+      return;
+    }
+    let cancelled = false;
+    setState('loading');
+    void (async () => {
+      try {
+        const response = await fetch(url, { headers: { accept: 'application/json' } });
+        const payload = await response.json().catch(() => null) as NextorePublicArchiveDescriptor | null;
+        if (cancelled) return;
+        if (!response.ok || !payload || !Array.isArray(payload.entries)) {
+          setState('error');
+          return;
+        }
+        const entries = payload.entries.filter(isArchiveEntry);
+        const entryUrl = typeof payload.entryUrl === 'string' ? payload.entryUrl : null;
+        setData({ entries, entryUrl, truncated: payload.truncated === true });
+        setSelected(
+          entryUrl
+            ?? entries.find((entry) => entry.mimeType === 'text/html')?.url
+            ?? entries[0]?.url
+            ?? null,
+        );
+        setState('ready');
+      } catch {
+        if (!cancelled) setState('error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  if (state === 'loading') {
+    return (
+      <div className={styles.state} role="status" aria-live="polite">
+        <p className={styles.stateTitle}>{copy.loading}</p>
+        <p className={styles.stateBody}>{copy.loadingHint}</p>
+      </div>
+    );
+  }
+  if (state === 'error' || !data) {
+    return (
+      <div className={styles.state} role="alert">
+        <p className={styles.stateTitle}>{copy.openFailedTitle}</p>
+        <p className={styles.stateBody}>{copy.openFailedBody}</p>
+      </div>
+    );
+  }
+
+  const current = data.entries.find((entry) => entry.url === selected) ?? null;
+  return (
+    <div className={styles.archive}>
+      <div className={styles.archiveBar}>
+        <span>{data.entries.length} {copy.files}</span>
+        {data.truncated ? <span className={styles.archiveNote}>{copy.archiveTruncated}</span> : null}
+      </div>
+      <div className={styles.archiveBody}>
+        <nav className={styles.archiveList} aria-label={copy.files}>
+          {data.entries.map((entry) => (
+            <button
+              key={entry.path}
+              type="button"
+              className={entry.url === selected ? styles.archiveItemActive : styles.archiveItem}
+              aria-current={entry.url === selected ? 'page' : undefined}
+              onClick={() => setSelected(entry.url)}
+              title={entry.path}
+            >
+              <span className={styles.archiveName}>{entry.path}</span>
+              <span className={styles.archiveSize}>{formatBytes(entry.size)}</span>
+            </button>
+          ))}
+        </nav>
+        {selected ? (
+          <iframe
+            className={styles.archiveFrame}
+            src={selected}
+            title={current?.name ?? name ?? copy.files}
+            {...frameProps(current?.name ?? null)}
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <div className={styles.state}>
+            <p className={styles.stateBody}>{copy.previewUnavailable}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function TextPane({ url, name, copy }: { url: string; name: string; copy: Copy }) {
@@ -303,8 +447,9 @@ export function PublicSharePage() {
               previewOnly: payload.previewOnly !== false,
               expiresAt: typeof payload.expiresAt === 'string' ? payload.expiresAt : null,
               contentUrl: withToken(payload.contentUrl),
+              archiveUrl: withToken(payload.archiveUrl),
               items: Array.isArray(payload.items)
-                ? payload.items.map((item) => ({
+                ? payload.items.filter(isShareItem).map((item) => ({
                     ...item,
                     contentUrl: withToken(item.contentUrl),
                     childrenUrl: withToken(item.childrenUrl),
@@ -692,6 +837,8 @@ export function PublicSharePage() {
                 <p className={styles.stateTitle}>{copy.unsupported}</p>
                 <p className={styles.stateBody}>{view.data.fileName}</p>
               </div>
+            ) : shareFileKind(view.data.fileName) === 'archive' && view.data.archiveUrl ? (
+              <ArchivePane url={view.data.archiveUrl} name={view.data.fileName} copy={copy} />
             ) : shareFileKind(view.data.fileName) === 'other' ? (
               <div className={styles.state}>
                 <p className={styles.stateTitle}>{copy.unsupported}</p>

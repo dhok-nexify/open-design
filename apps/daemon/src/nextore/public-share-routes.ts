@@ -1,9 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 import type { Express, Response } from 'express';
+import JSZip from 'jszip';
 
 import type {
   Edition,
+  NextorePublicArchiveDescriptor,
+  NextorePublicArchiveEntry,
   NextorePublicShareDescriptor,
   NextorePublicShareFailure,
   NextorePublicShareItem,
@@ -17,6 +20,7 @@ import {
 } from '@open-design/contracts/runtime/html-injection-points';
 
 import { applySameOriginPreviewFrameHeaders } from '../nextore-frame-guard.js';
+import { mimeTypeFor } from './artifacts/registry.js';
 import { NextoreClientError, type NextoreArtifactClient } from './client.js';
 
 export interface RegisterNextorePublicShareRoutesDeps {
@@ -56,6 +60,16 @@ const UNLOCK_TTL_MS = 15 * 60 * 1000;
 const UNLOCK_LIMIT = 10;
 const UNLOCK_WINDOW_MS = 10 * 60 * 1000;
 const MAX_UNLOCK_ENTRIES = 1000;
+
+// Release ZIP preview limits. A shared prototype is small, so these caps keep a
+// hostile archive from turning the daemon into a decompression engine.
+const ARCHIVE_TTL_MS = 10 * 60 * 1000;
+const ARCHIVE_MAX_BYTES = 64 * 1024 * 1024;
+const ARCHIVE_MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+const ARCHIVE_MAX_ENTRY_BYTES = 48 * 1024 * 1024;
+const ARCHIVE_MAX_ENTRIES = 2000;
+const ARCHIVE_LIST_LIMIT = 500;
+const ARCHIVE_CACHE_LIMIT = 4;
 
 interface UnlockEntry {
   key: string;
@@ -117,6 +131,230 @@ function passwordForToken(key: string, token: string | null): string | undefined
 
 function passwordFor(request: { query: unknown; params: unknown }, key: string): string | undefined {
   return passwordForToken(key, tokenFor(request));
+}
+
+interface ArchiveRecord {
+  entries: Map<string, JSZip.JSZipObject>;
+  order: string[];
+  sizes: Map<string, number>;
+  entryPath: string | null;
+  expiresAt: number;
+}
+
+const archives = new Map<string, ArchiveRecord>();
+
+function sweepArchives(now: number): void {
+  for (const [cacheKey, record] of archives) {
+    if (record.expiresAt <= now) archives.delete(cacheKey);
+  }
+}
+
+function archiveCacheKey(key: string, password: string | undefined): string {
+  // Only the digest lives in the map key; the password itself never appears in
+  // a cache key, a log line, or a response.
+  return createHash('sha256')
+    .update(key)
+    .update('\u0000')
+    .update(password ?? '')
+    .digest('hex');
+}
+
+function normalizeArchivePath(value: string): string | null {
+  if (!value || value.length > 1024) return null;
+  if (value.startsWith('/') || value.includes('\\') || value.includes('\u0000')) return null;
+  const segments = value.split('/');
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return null;
+  return segments.join('/');
+}
+
+function archiveEntrySize(entry: JSZip.JSZipObject): number {
+  const size = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data?.uncompressedSize;
+  return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : 0;
+}
+
+async function loadArchive(
+  client: NextoreArtifactClient,
+  key: string,
+  password: string | undefined,
+): Promise<ArchiveRecord> {
+  const now = Date.now();
+  sweepArchives(now);
+  const cacheKey = archiveCacheKey(key, password);
+  const cached = archives.get(cacheKey);
+  if (cached && cached.expiresAt > now) return cached;
+
+  const upstream = await client.fetchPublicShareContent(key, password);
+  if (!upstream.ok) {
+    throw new NextoreClientError(
+      'nextore_http_error',
+      'upstream rejected the archive request',
+      upstream.status,
+    );
+  }
+  const declared = Number(upstream.headers.get('content-length') ?? '');
+  if (Number.isFinite(declared) && declared > ARCHIVE_MAX_BYTES) {
+    throw new NextoreClientError('nextore_response_invalid', 'the shared archive is too large to preview', 413, 'archive_too_large');
+  }
+  const body = Buffer.from(await upstream.arrayBuffer());
+  if (body.length > ARCHIVE_MAX_BYTES) {
+    throw new NextoreClientError('nextore_response_invalid', 'the shared archive is too large to preview', 413, 'archive_too_large');
+  }
+
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(body);
+  } catch {
+    throw new NextoreClientError('nextore_response_invalid', 'the shared file is not a readable ZIP archive', 422, 'archive_invalid');
+  }
+
+  const entries = new Map<string, JSZip.JSZipObject>();
+  const sizes = new Map<string, number>();
+  const order: string[] = [];
+  let total = 0;
+  for (const [rawPath, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue;
+    const path = normalizeArchivePath(rawPath);
+    if (!path) continue;
+    if (entries.size >= ARCHIVE_MAX_ENTRIES) {
+      throw new NextoreClientError('nextore_response_invalid', 'the shared archive has too many files', 413, 'archive_too_many_entries');
+    }
+    const size = archiveEntrySize(entry);
+    if (size > ARCHIVE_MAX_ENTRY_BYTES) {
+      throw new NextoreClientError('nextore_response_invalid', 'an archive entry is too large to preview', 413, 'archive_entry_too_large');
+    }
+    total += size;
+    if (total > ARCHIVE_MAX_UNCOMPRESSED_BYTES) {
+      throw new NextoreClientError('nextore_response_invalid', 'the shared archive expands beyond the preview limit', 413, 'archive_too_large');
+    }
+    entries.set(path, entry);
+    sizes.set(path, size);
+    order.push(path);
+  }
+
+  order.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const entryPath = order.includes('index.html')
+    ? 'index.html'
+    : order.find((path) => /^[^/]+\.html?$/iu.test(path)) ?? null;
+
+  while (archives.size >= ARCHIVE_CACHE_LIMIT) {
+    const oldest = archives.keys().next().value;
+    if (oldest === undefined) break;
+    archives.delete(oldest);
+  }
+  const record: ArchiveRecord = {
+    entries,
+    order,
+    sizes,
+    entryPath,
+    expiresAt: now + ARCHIVE_TTL_MS,
+  };
+  archives.set(cacheKey, record);
+  return record;
+}
+
+async function openArchive(
+  client: NextoreArtifactClient,
+  key: string,
+  password: string | undefined,
+): Promise<ArchiveRecord> {
+  // Re-validate the share on every archive request before the cache answers.
+  // A revoked or expired key must stop serving even when the ZIP bytes are
+  // still in memory, and a folder share must never be reinterpreted as one.
+  const node = await client.describePublicShare<ModuleNode>(key, password);
+  if (node?.kind === 'folder'
+    || typeof node?.fileName !== 'string'
+    || !/\.zip$/iu.test(node.fileName)) {
+    throw new NextoreClientError(
+      'nextore_response_invalid',
+      'the shared file is not a ZIP archive',
+      422,
+      'archive_invalid',
+    );
+  }
+  return loadArchive(client, key, password);
+}
+
+function archiveBasePath(key: string, token: string | null, directory: string): string {
+  const encodedDirectory = directory
+    ? directory.split('/').map((segment) => encodeURIComponent(segment)).join('/') + '/'
+    : '';
+  const tokenSegment = token ? 't/' + encodeURIComponent(token) + '/' : '';
+  return '/api/public-share/' + encodeURIComponent(key) + '/archive/' + tokenSegment + encodedDirectory;
+}
+
+function encodeArchiveEntryPath(path: string): string {
+  return path.split('/').map((segment) => encodeURIComponent(segment)).join('/');
+}
+
+function archiveDescriptor(
+  key: string,
+  record: ArchiveRecord,
+  token: string | null,
+): NextorePublicArchiveDescriptor {
+  const base = archiveBasePath(key, token, '');
+  const entries: NextorePublicArchiveEntry[] = record.order
+    .slice(0, ARCHIVE_LIST_LIMIT)
+    .map((path) => ({
+      path,
+      name: path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path,
+      size: record.sizes.get(path) ?? 0,
+      mimeType: mimeTypeFor(path),
+      url: base + encodeArchiveEntryPath(path),
+    }));
+  return {
+    entries,
+    entryUrl: record.entryPath ? base + encodeArchiveEntryPath(record.entryPath) : null,
+    truncated: record.order.length > ARCHIVE_LIST_LIMIT,
+  };
+}
+
+async function sendArchiveEntry(
+  res: Response,
+  key: string,
+  record: ArchiveRecord,
+  entryPath: string,
+  token: string | null,
+  edition: Edition,
+): Promise<void> {
+  const entry = record.entries.get(entryPath);
+  if (!entry) {
+    res.status(404).json({ error: 'entry_not_found' });
+    return;
+  }
+  const size = record.sizes.get(entryPath) ?? 0;
+  if (size > ARCHIVE_MAX_ENTRY_BYTES) {
+    res.status(413).json({ error: 'archive_entry_too_large' });
+    return;
+  }
+  let body: Buffer;
+  try {
+    body = Buffer.from(await entry.async('uint8array'));
+  } catch {
+    res.status(422).json({ error: 'archive_entry_unreadable' });
+    return;
+  }
+  if (body.length > ARCHIVE_MAX_ENTRY_BYTES) {
+    res.status(413).json({ error: 'archive_entry_too_large' });
+    return;
+  }
+  const mimeType = mimeTypeFor(entryPath);
+  if (/^text\/html(?:;|$)/iu.test(mimeType)) {
+    const directory = entryPath.includes('/')
+      ? entryPath.slice(0, entryPath.lastIndexOf('/'))
+      : '';
+    body = Buffer.from(
+      injectDocumentSupport(body.toString('utf8'), archiveBasePath(key, token, directory)),
+      'utf8',
+    );
+  }
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('content-type', mimeType);
+  res.setHeader('content-length', String(body.length));
+  res.setHeader('content-disposition', 'inline');
+  res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('x-content-type-options', 'nosniff');
+  applySameOriginPreviewFrameHeaders(edition, res);
+  res.end(body);
 }
 
 function shareItems(node: ModuleNode | null): Array<{ id: number; name: string; kind: 'file' | 'folder' }> {
@@ -209,6 +447,10 @@ function statusFor(error: unknown): number {
   if (!(error instanceof NextoreClientError)) return 502;
   if (error.statusCode === 410) return 410;
   if (error.statusCode === 404) return 404;
+  if (error.statusCode === 403) return 403;
+  if (error.statusCode === 401) return 401;
+  if (error.statusCode === 413) return 413;
+  if (error.statusCode === 422) return 422;
   if (error.statusCode === 400) return 400;
   return 502;
 }
@@ -248,13 +490,16 @@ export function registerNextorePublicShareRoutes(
           childrenUrl: itemKind === 'folder' ? root + '/item/' + String(entry.id) : null,
         };
       });
+    const fileName = typeof node?.fileName === 'string' ? node.fileName : null;
+    const isArchive = kind === 'file' && typeof fileName === 'string' && /\.zip$/iu.test(fileName);
     return {
       kind,
-      fileName: typeof node?.fileName === 'string' ? node.fileName : null,
+      fileName,
       previewOnly: node?.previewOnly === true,
       expiresAt: typeof node?.expiresAt === 'string' ? node.expiresAt : null,
       contentUrl: kind === 'file' ? selfContent : null,
       items: kind === 'folder' ? items : [],
+      ...(isArchive ? { archiveUrl: root + '/archive' } : {}),
     };
   }
 
@@ -363,6 +608,67 @@ export function registerNextorePublicShareRoutes(
     );
   });
 
+  app.get('/api/public-share/:key/archive', async (req, res: Response) => {
+    const key = String(req.params.key ?? '').trim();
+    if (!key) {
+      res.status(400).json({ error: 'invalid_key' });
+      return;
+    }
+    try {
+      const record = await openArchive(deps.client, key, passwordFor(req, key));
+      res.setHeader('cache-control', 'no-store');
+      res.json(archiveDescriptor(key, record, tokenFor(req)));
+    } catch (error) {
+      res.status(statusFor(error)).json(failure(deps.client, key, error));
+    }
+  });
+
+  const serveArchiveEntry = async (
+    res: Response,
+    key: string,
+    token: string | null,
+    relativePath: string,
+  ): Promise<void> => {
+    try {
+      const record = await openArchive(deps.client, key, passwordForToken(key, token));
+      await sendArchiveEntry(res, key, record, relativePath, token, deps.edition);
+    } catch (error) {
+      res.status(statusFor(error)).json(failure(deps.client, key, error));
+    }
+  };
+
+  app.get(/^\/api\/public-share\/([^/]+)\/archive\/t\/([^/]+)\/(.+)$/u, async (req, res: Response) => {
+    const params = req.params as unknown as { 0?: string; 1?: string; 2?: string };
+    let key = String(params[0] ?? '');
+    try {
+      key = decodeURIComponent(key);
+    } catch {
+      // Keep the encoded key; the module will reject it.
+    }
+    const relativePath = normalizeSharePath(String(params[2] ?? ''));
+    if (!key || !relativePath) {
+      res.status(400).json({ error: 'invalid_archive_path' });
+      return;
+    }
+    await serveArchiveEntry(res, key, String(params[1] ?? ''), relativePath);
+  });
+
+  app.get(/^\/api\/public-share\/([^/]+)\/archive\/(.+)$/u, async (req, res: Response) => {
+    const params = req.params as unknown as { 0?: string; 1?: string };
+    let key = String(params[0] ?? '');
+    try {
+      key = decodeURIComponent(key);
+    } catch {
+      // Keep the encoded key; the module will reject it.
+    }
+    const relativePath = normalizeSharePath(String(params[1] ?? ''));
+    if (!key || !relativePath) {
+      res.status(400).json({ error: 'invalid_archive_path' });
+      return;
+    }
+    await serveArchiveEntry(res, key, tokenFor(req), relativePath);
+  });
+
   const serveAsset = async (
     req: Parameters<typeof passwordFor>[0],
     res: Response,
@@ -447,6 +753,10 @@ export function registerNextorePublicShareRoutes(
       // The shell denies framing, but the share page frames this document on
       // purpose: allow the same origin only, never the shell itself.
       applySameOriginPreviewFrameHeaders(routeDeps.edition, res);
+      // The unlock token travels in the asset path. A no-referrer policy keeps
+      // an authored external image or font from learning it.
+      res.setHeader('referrer-policy', 'no-referrer');
+      res.setHeader('x-robots-tag', 'noindex');
       res.setHeader('content-type', contentType);
       res.setHeader('content-length', String(body.length));
       res.setHeader('content-disposition', 'inline');

@@ -24,6 +24,16 @@ describe('preview scope entry resolution', () => {
     expect(registry.acquire('project-1', null, { memberId: 7 })).toBe(admin);
   });
 
+  it('keys reusable scopes by project, workspace and member', () => {
+    const registry = createProjectPreviewScopeRegistry();
+    const base = { workspaceId: 'w1', workspaceMemberId: 'm1' } as never;
+    const a = registry.acquire('project-1', base, { memberId: 7 });
+    const b = registry.acquire('project-2', base, { memberId: 7 });
+    const c = registry.acquire('project-1', { workspaceId: 'w2', workspaceMemberId: 'm1' } as never, { memberId: 7 });
+    const d = registry.acquire('project-1', { workspaceId: 'w1', workspaceMemberId: 'm2' } as never, { memberId: 7 });
+    expect(new Set([a, b, c, d]).size).toBe(4);
+  });
+
   it('treats an expired scope as absent', () => {
     const registry = createProjectPreviewScopeRegistry();
     const scope = registry.mint('project-1', null, { memberId: 7, ttlMs: -1 });
