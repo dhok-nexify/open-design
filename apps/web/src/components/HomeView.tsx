@@ -282,6 +282,13 @@ interface Props {
    */
   canCreateProject?: boolean;
   /**
+   * Why creation is unavailable, so the empty state can name the right cause.
+   * 'account' — the member lacks DesignerCreateProject; 'workspace' — the
+   * member has the right but this workspace's group grant is read-only.
+   * Absent keeps the historical account-level copy.
+   */
+  createBlockedReason?: 'account' | 'workspace';
+  /**
    * NexTore edition: projectId -> the workspace that owns it (NXD-D40). Home
    * keeps its recents global, so the card label is what tells the member that
    * switching workspace did not delete anything.
@@ -523,6 +530,7 @@ export function HomeView({
   isActive = true,
   projects,
   canCreateProject = true,
+  createBlockedReason,
   projectWorkspaceLabels,
   projectsLoading,
   designSystems = EMPTY_DESIGN_SYSTEMS,
@@ -3228,24 +3236,10 @@ export function HomeView({
         // the workspace, so the bar cannot wait on a value only it can produce.
         <div className="home-workspace-bar" data-testid="home-workspace-bar">
           <NextoreWorkspaceSwitcher variant="chip" />
-          {nextoreWorkspace ? (
-            <span className="home-workspace-bar__hint">
-              {canCreateProject
-                ? t('nextoreWorkspace.createHint')
-                : t('nextoreWorkspace.createForbidden')}
-            </span>
+          {nextoreWorkspace && canCreateProject ? (
+            <span className="home-workspace-bar__hint">{t('nextoreWorkspace.createHint')}</span>
           ) : null}
           <span className="sr-only" role="status" aria-live="polite">{workspaceAnnouncement}</span>
-        </div>
-      ) : null}
-      {NEXTORE_WEB_EDITION === 'nextore' && !canCreateProject ? (
-        <div className="home-create-blocked" role="status" data-testid="home-create-blocked">
-          <span className="home-create-blocked__title">
-            {t('nextoreWorkspace.createForbiddenTitle')}
-          </span>
-          <span className="home-create-blocked__body">
-            {t('nextoreWorkspace.createForbidden')}
-          </span>
         </div>
       ) : null}
       {canCreateProject ? (
@@ -3377,6 +3371,16 @@ export function HomeView({
         // recommendation engine and `RecommendedStartRegion` are left intact;
         // only this mount point is gone.
       />
+      ) : createBlockedReason === 'workspace' ? (
+        // One cause, one message: the workspace grant is read-only, so the
+        // account-level "ask an administrator for the right" copy would send
+        // the member to the wrong place.
+        <div className="home-readonly-notice" role="status" data-testid="home-create-blocked">
+          <h1 className="home-readonly-notice__title">
+            {t('nextoreWorkspace.createForbiddenTitle')}
+          </h1>
+          <p className="home-readonly-notice__body">{t('nextoreWorkspace.createForbidden')}</p>
+        </div>
       ) : (
         <div className="home-readonly-notice" data-testid="home-readonly-notice">
           <h1 className="home-readonly-notice__title">{t('home.noCreateTitle')}</h1>

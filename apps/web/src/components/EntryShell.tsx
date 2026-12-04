@@ -1119,13 +1119,20 @@ export function EntryShell({
   const nextoreCreateTargetGroup = nextoreWorkspaceContext
     ? nextoreGroups.find((group) => group.workspaceId === nextoreWorkspaceContext.workspaceId)
     : undefined;
-  const nextoreCreateTargetAllows = !nextoreCreateTargetGroup
-    || nextoreCreateTargetGroup.canCreateProject !== false;
-  const canCreateNextoreProject = (NEXTORE_WEB_EDITION !== 'nextore'
+  const nextoreAccountCanCreate = NEXTORE_WEB_EDITION !== 'nextore'
     || nextoreSession === null
     || nextoreSession.rights.createProject
-    || nextoreSession.rights.admin)
-    && nextoreCreateTargetAllows;
+    || nextoreSession.rights.admin;
+  const nextoreWorkspaceAllows = !nextoreCreateTargetGroup
+    || nextoreCreateTargetGroup.canCreateProject !== false;
+  const canCreateNextoreProject = nextoreAccountCanCreate && nextoreWorkspaceAllows;
+  // The empty state names the cause; merging the two into one boolean showed
+  // the account-level "ask an administrator" copy for a workspace-level
+  // restriction the member cannot fix that way.
+  const nextoreCreateBlockedReason: 'account' | 'workspace' | null =
+    canCreateNextoreProject
+      ? null
+      : nextoreAccountCanCreate ? 'workspace' : 'account';
   const nextoreScopeLabel = nextoreScope.kind === 'all'
     ? t('nextoreWorkspace.allProjects')
     : nextoreScope.kind === 'shared'
@@ -2533,6 +2540,7 @@ export function EntryShell({
                 isActive={view === 'home'}
                 projects={homeProjectsList}
                 canCreateProject={canCreateNextoreProject}
+                createBlockedReason={nextoreCreateBlockedReason ?? undefined}
                 projectsLoading={projectsLoading}
                 designSystems={designSystems}
                 designSystemsLoading={designSystemsLoading}
