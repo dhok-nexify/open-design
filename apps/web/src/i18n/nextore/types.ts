@@ -113,6 +113,11 @@ export interface NextoreDict {
   'projectSpace.shared': string;
   
   'nextoreWorkspace.createHint': string;
+
+  /** NexTore edition: the current workspace's group grant cannot create. */
+  'nextoreWorkspace.createForbiddenTitle': string;
+
+  'nextoreWorkspace.createForbidden': string;
   
   'nextoreWorkspace.switched': string;
   

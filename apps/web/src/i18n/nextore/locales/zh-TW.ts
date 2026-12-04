@@ -166,6 +166,8 @@ export const zhTWOverlay: LocaleOverlay = {
   "nextoreTeam.truncated": "只顯示前 500 個結果，請輸入關鍵字縮小範圍。",
   "nextoreWorkspace.allProjects": "全部專案",
   "nextoreWorkspace.createHint": "新建專案將儲存到此空間",
+  "nextoreWorkspace.createForbiddenTitle": "你無法在此工作區建立專案",
+  "nextoreWorkspace.createForbidden": "你的群組在此只有檢視權限。請聯絡工作區管理員授予編輯權限，或切換到其他工作區。",
   "nextoreWorkspace.currentSpace": "目前空間",
   "nextoreWorkspace.currentUnknown": "未選擇工作區",
   "nextoreWorkspace.mine": "我的工作區",

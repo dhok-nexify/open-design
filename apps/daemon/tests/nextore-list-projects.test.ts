@@ -38,7 +38,7 @@ describe('listNextoreProjects', () => {
   it('lists projects across workspaces and marks local content', async () => {
     const workspaces = vi.fn().mockResolvedValue({
       workspaces: [
-        { id: 1, name: 'Me', type: 'personal' },
+        { id: 1, name: 'Me', type: 'personal', access: { canCreateProject: true } },
         { id: 2, name: 'Team', type: 'team' },
       ],
     });
@@ -68,9 +68,27 @@ describe('listNextoreProjects', () => {
       ownerMemberId: 7,
     });
     expect(listing.workspaces).toEqual([
-      { id: 1, name: 'Me', type: 'personal', readable: true, projectIds: ['local-a'], sharedOnly: false },
-      { id: 2, name: 'Team', type: 'team', readable: true, projectIds: ['remote-b'], sharedOnly: false },
+      {
+        id: 1,
+        name: 'Me',
+        type: 'personal',
+        readable: true,
+        canCreateProject: true,
+        projectIds: ['local-a'],
+        sharedOnly: false,
+      },
+      {
+        id: 2,
+        name: 'Team',
+        type: 'team',
+        readable: true,
+        canCreateProject: false,
+        projectIds: ['remote-b'],
+        sharedOnly: false,
+      },
     ]);
+    // A workspace the module did not mark writable must not offer create.
+    expect(listing.workspaces.map((workspace) => workspace.canCreateProject)).toEqual([true, false]);
     expect(listing.workspaces.map((workspace) => workspace.sharedOnly)).toEqual([false, false]);
     expect(listing.remoteWithoutLocal).toEqual(['remote-b']);
     expect(listing.localWithoutRemote).toEqual(['local-c']);
@@ -115,7 +133,7 @@ describe('listNextoreProjects', () => {
     });
 
     expect(listing.workspaces).toEqual([
-      { id: 9, name: 'admin Workspace', type: 'personal', readable: true, projectIds: [], sharedOnly: true },
+      { id: 9, name: 'admin Workspace', type: 'personal', readable: true, canCreateProject: false, projectIds: [], sharedOnly: true },
     ]);
   });
 
@@ -152,8 +170,8 @@ describe('listNextoreProjects', () => {
     });
     expect(listing.projects.map((p) => p.designerProjectId)).toEqual(['remote-b']);
     expect(listing.workspaces).toEqual([
-      { id: 1, name: 'A', type: 'personal', readable: false, projectIds: [], sharedOnly: false },
-      { id: 2, name: 'B', type: 'team', readable: true, projectIds: ['remote-b'], sharedOnly: false },
+      { id: 1, name: 'A', type: 'personal', readable: false, canCreateProject: false, projectIds: [], sharedOnly: false },
+      { id: 2, name: 'B', type: 'team', readable: true, canCreateProject: false, projectIds: ['remote-b'], sharedOnly: false },
     ]);
   });
 
@@ -169,7 +187,7 @@ describe('listNextoreProjects', () => {
     });
     expect(listing.projects).toEqual([]);
     expect(listing.workspaces).toEqual([
-      { id: 3, name: 'Empty team', type: 'team', readable: true, projectIds: [], sharedOnly: false },
+      { id: 3, name: 'Empty team', type: 'team', readable: true, canCreateProject: false, projectIds: [], sharedOnly: false },
     ]);
   });
 

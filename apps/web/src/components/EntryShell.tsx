@@ -1092,12 +1092,6 @@ export function EntryShell({
   const nextoreWorkspaceContext = useNextoreWorkspaceContext();
   const nextoreSession = useNextoreSessionView(NEXTORE_WEB_EDITION === 'nextore');
   const urlScope = useNextoreProjectScope();
-  // T-D46: a member without DesignerCreateProject must not see a create entry.
-  // A not-yet-loaded session keeps the entry (it is a ceiling, not a gate).
-  const canCreateNextoreProject = NEXTORE_WEB_EDITION !== 'nextore'
-    || nextoreSession === null
-    || nextoreSession.rights.createProject
-    || nextoreSession.rights.admin;
   const nextoreGroups = useMemo(() => groupProjectsByWorkspace(nextoreListing), [nextoreListing]);
   // The URL is the browsing scope; with no parameter the Projects view follows
   // the workspace the switcher is standing in (NXD-D40). Memoized because a
@@ -1112,6 +1106,26 @@ export function EntryShell({
   const nextoreScopeGroup = nextoreScope.kind === 'workspace'
     ? nextoreGroups.find((group) => group.workspaceId === nextoreScope.id)
     : undefined;
+  // T-D46: a member without DesignerCreateProject must not see a create entry.
+  // A not-yet-loaded session keeps the entry (it is a ceiling, not a gate).
+  // NXD-D40 follow-up: the workspace itself can also forbid creation — a group
+  // granted reader only — and the create call then answers "You cannot create
+  // projects in that workspace." Gate on both so the home composer never
+  // submits into that denial and bounces back from an optimistic project frame.
+  // The switcher is the write target, not the URL's browsing scope: creating
+  // from Home while browsing "all projects" still lands in the selected
+  // workspace. Gate on that workspace's own right so the composer never posts
+  // into the denial.
+  const nextoreCreateTargetGroup = nextoreWorkspaceContext
+    ? nextoreGroups.find((group) => group.workspaceId === nextoreWorkspaceContext.workspaceId)
+    : undefined;
+  const nextoreCreateTargetAllows = !nextoreCreateTargetGroup
+    || nextoreCreateTargetGroup.canCreateProject !== false;
+  const canCreateNextoreProject = (NEXTORE_WEB_EDITION !== 'nextore'
+    || nextoreSession === null
+    || nextoreSession.rights.createProject
+    || nextoreSession.rights.admin)
+    && nextoreCreateTargetAllows;
   const nextoreScopeLabel = nextoreScope.kind === 'all'
     ? t('nextoreWorkspace.allProjects')
     : nextoreScope.kind === 'shared'

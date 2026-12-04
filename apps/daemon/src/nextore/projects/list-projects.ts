@@ -42,6 +42,12 @@ export interface ListedNextoreWorkspace {
   type: string;
   /** False when this member could not read this workspace's project list. */
   readable: boolean;
+  /**
+   * True when the module reports CanCreateFolder here. The shell uses it to
+   * keep the create entry out of a workspace the member can only read, instead
+   * of letting the click fail after an optimistic navigation.
+   */
+  canCreateProject: boolean;
   /** Deduped project ids that resolved into this workspace. */
   projectIds: string[];
   /** True when only a shared project makes this workspace reachable (NXD-D40). */
@@ -58,7 +64,15 @@ function normalizeWorkspace(value: unknown): NextoreWorkspaceSummary | null {
     sharedOnly:
       (value as { sharedOnly?: unknown }).sharedOnly === true
       || (value as { SharedOnly?: unknown }).SharedOnly === true,
+    canCreateProject: readCanCreateProject(value),
   };
+}
+
+function readCanCreateProject(value: unknown): boolean {
+  const access = (value as { access?: unknown }).access ?? (value as { Access?: unknown }).Access;
+  if (!access || typeof access !== 'object') return false;
+  return (access as { canCreateProject?: unknown }).canCreateProject === true
+    || (access as { CanCreateProject?: unknown }).CanCreateProject === true;
 }
 
 function normalizeProject(value: unknown): NextoreProjectSummary | null {
@@ -112,6 +126,7 @@ export async function listNextoreProjects(input: {
     name: workspace.name?.trim() || '',
     type: workspace.type?.trim() || '',
     readable: true,
+    canCreateProject: workspace.canCreateProject === true,
     projectIds: [],
     sharedOnly: workspace.sharedOnly === true,
   }));

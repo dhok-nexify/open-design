@@ -31,6 +31,11 @@ export interface NextoreWorkspaceEntry {
    * groups those under "Shared with you" instead of the member's own spaces.
    */
   sharedOnly?: boolean;
+  /**
+   * False when the module says this member may not create a project here.
+   * Older daemons omit it, which reads as "unknown" and keeps the entry.
+   */
+  canCreateProject?: boolean;
 }
 
 export interface NextoreProjectListing {
@@ -46,6 +51,11 @@ export interface NextoreProjectGroup {
   workspaceName: string;
   workspaceType: string;
   sharedOnly: boolean;
+  /**
+   * False when this member may not create a project in this workspace. Absent
+   * on older listings, which the shell treats as "unknown, keep the entry".
+   */
+  canCreateProject?: boolean;
   projects: NextoreProjectEntry[];
 }
 
@@ -74,6 +84,7 @@ export function groupProjectsByWorkspace(
       workspaceName: workspace.name?.trim() || '',
       workspaceType: workspace.type?.trim() || '',
       sharedOnly: workspace.sharedOnly === true,
+      canCreateProject: workspace.canCreateProject !== false,
       projects: [],
     }));
   const byId = new Map<number, NextoreProjectGroup>(
@@ -84,6 +95,7 @@ export function groupProjectsByWorkspace(
     workspaceName: '',
     workspaceType: '',
     sharedOnly: false,
+    canCreateProject: true,
     projects: [],
   };
   for (const project of listing.projects ?? []) {
@@ -96,6 +108,7 @@ export function groupProjectsByWorkspace(
         workspaceName: project.workspaceName?.trim() || '',
         workspaceType: project.workspaceType?.trim() || '',
         sharedOnly: false,
+        canCreateProject: true,
         projects: [],
       };
       if (workspaceId == null) {

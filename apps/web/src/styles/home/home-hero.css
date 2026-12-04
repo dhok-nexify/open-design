@@ -91,6 +91,33 @@
   min-inline-size: 0;
 }
 
+/* The workspace is readable but the member's group cannot create here. Shown
+   in place of the composer so the page never looks broken or empty. */
+.home-create-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 520px;
+  margin: 24px auto 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  text-align: center;
+}
+
+.home-create-blocked__title {
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.home-create-blocked__body {
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 /* Hero — large centered prompt input */
 .home-hero {
   --home-hero-composer-width: 728px;

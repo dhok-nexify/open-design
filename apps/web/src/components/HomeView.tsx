@@ -3229,9 +3229,23 @@ export function HomeView({
         <div className="home-workspace-bar" data-testid="home-workspace-bar">
           <NextoreWorkspaceSwitcher variant="chip" />
           {nextoreWorkspace ? (
-            <span className="home-workspace-bar__hint">{t('nextoreWorkspace.createHint')}</span>
+            <span className="home-workspace-bar__hint">
+              {canCreateProject
+                ? t('nextoreWorkspace.createHint')
+                : t('nextoreWorkspace.createForbidden')}
+            </span>
           ) : null}
           <span className="sr-only" role="status" aria-live="polite">{workspaceAnnouncement}</span>
+        </div>
+      ) : null}
+      {NEXTORE_WEB_EDITION === 'nextore' && !canCreateProject ? (
+        <div className="home-create-blocked" role="status" data-testid="home-create-blocked">
+          <span className="home-create-blocked__title">
+            {t('nextoreWorkspace.createForbiddenTitle')}
+          </span>
+          <span className="home-create-blocked__body">
+            {t('nextoreWorkspace.createForbidden')}
+          </span>
         </div>
       ) : null}
       {canCreateProject ? (

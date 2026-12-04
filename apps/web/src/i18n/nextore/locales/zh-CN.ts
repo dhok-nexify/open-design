@@ -166,6 +166,8 @@ export const zhCNOverlay: LocaleOverlay = {
   "nextoreTeam.truncated": "只显示前 500 个结果，请输入关键字缩小范围。",
   "nextoreWorkspace.allProjects": "全部项目",
   "nextoreWorkspace.createHint": "新建项目将保存到此空间",
+  "nextoreWorkspace.createForbiddenTitle": "你无法在此工作区创建项目",
+  "nextoreWorkspace.createForbidden": "你的群组在此只有查看权限。请联系工作区管理员授予编辑权限，或切换到其他工作区。",
   "nextoreWorkspace.currentSpace": "当前空间",
   "nextoreWorkspace.currentUnknown": "未选择工作区",
   "nextoreWorkspace.mine": "我的工作区",

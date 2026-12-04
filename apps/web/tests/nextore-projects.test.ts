@@ -60,6 +60,20 @@ describe('groupProjectsByWorkspace', () => {
       .toEqual([['local-a'], ['remote-b']]);
   });
 
+  it('carries the workspace create right and defaults it to allowed', () => {
+    const groups = groupProjectsByWorkspace({
+      workspaces: [
+        { id: 1, name: 'Read only team', type: 'team', canCreateProject: false },
+        { id: 2, name: 'Old daemon team', type: 'team' },
+      ],
+      projects: [],
+      remoteWithoutLocal: [],
+      localWithoutRemote: [],
+    });
+
+    expect(groups.map((group) => group.canCreateProject)).toEqual([false, true]);
+  });
+
   it('keeps empty workspaces and adds unassigned projects once', () => {
     const groups = groupProjectsByWorkspace({
       workspaces: [{ id: 1, name: 'Me', type: 'personal' }],

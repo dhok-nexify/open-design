@@ -125,6 +125,8 @@ export const esESOverlay: LocaleOverlay = {
   "nextoreTeam.truncated": "Showing the first 500 matches. Type to narrow the list.",
   "nextoreWorkspace.allProjects": "All projects",
   "nextoreWorkspace.createHint": "New projects are saved to this space",
+  "nextoreWorkspace.createForbiddenTitle": "You can't create projects in this workspace",
+  "nextoreWorkspace.createForbidden": "Your group has read-only access here. Ask a workspace manager to grant edit access, or switch to another workspace.",
   "nextoreWorkspace.currentSpace": "Current space",
   "nextoreWorkspace.currentUnknown": "No workspace selected",
   "nextoreWorkspace.mine": "My workspaces",
