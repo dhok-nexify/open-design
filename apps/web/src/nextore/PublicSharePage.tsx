@@ -789,7 +789,7 @@ export function PublicSharePage() {
                               alt=""
                               loading="lazy"
                             />
-                          ) : shareFileKind(item.name) === 'text' || shareFileKind(item.name) === 'markdown' || shareFileKind(item.name) === 'docx' || shareFileKind(item.name) === 'sheet' || shareFileKind(item.name) === 'other' ? (
+                          ) : shareFileKind(item.name) === 'text' || shareFileKind(item.name) === 'markdown' || shareFileKind(item.name) === 'docx' || shareFileKind(item.name) === 'sheet' || shareFileKind(item.name) === 'archive' || shareFileKind(item.name) === 'other' ? (
                             <span className={styles.cardThumbText}>
                               <span className={styles.cardThumbExt}>
                                 {extensionOf(item.name).toUpperCase() || 'FILE'}
@@ -921,7 +921,7 @@ export function PublicSharePage() {
               </button>
             </div>
           </div>
-          {shareFileKind(openItem.name) === 'other' || !openItem.contentUrl ? (
+          {shareFileKind(openItem.name) === 'archive' || shareFileKind(openItem.name) === 'other' || !openItem.contentUrl ? (
             <div className={styles.viewerState}>
               <p className={styles.stateTitle}>{copy.unsupported}</p>
               <p className={styles.stateBody}>{openItem.name}</p>
