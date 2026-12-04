@@ -5,7 +5,6 @@ import { createReadStream, existsSync, readFileSync, realpathSync, statSync } fr
 import { mkdir, mkdtemp, open, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
 
 import { findRealTagOffset, HTML_TAG_PATTERNS } from '@open-design/contracts/runtime/html-injection-points';
 
@@ -290,11 +289,7 @@ export async function renderHtmlToPdf(
   if (!relativeHtmlPath || relativeHtmlPath.startsWith('..') || isAbsolute(relativeHtmlPath)) {
     throw new SnapshotRenderError('source_missing', 'The artifact file is outside its project root.');
   }
-  // A random prefix keeps the short-lived loopback server from exposing the
-  // whole project to any local process that happens to scan the port. Every
-  // relative URL in the print document stays under this prefix.
-  const assetPrefix = '/__od-snapshot-' + randomUUID() + '/';
-  const printUrlPath = assetPrefix + relativeHtmlPath.split(sep).map(encodeURIComponent).join('/');
+  const printUrlPath = '/' + relativeHtmlPath.split(sep).map(encodeURIComponent).join('/');
 
   // A page the width of the design (nothing clipped or scaled), no browser
   // header/footer, and exact colours (artifacts use gradients and dark
@@ -316,10 +311,6 @@ export async function renderHtmlToPdf(
       const requestPath = decodeURIComponent(
         new URL(request.url ?? '/', 'http://127.0.0.1').pathname,
       );
-      if (!requestPath.startsWith(assetPrefix)) {
-        response.writeHead(404).end();
-        return;
-      }
       if (requestPath === printUrlPath) {
         const body = Buffer.from(sourceHtml, 'utf8');
         response.writeHead(200, {
@@ -329,7 +320,7 @@ export async function renderHtmlToPdf(
         response.end(request.method === 'HEAD' ? undefined : body);
         return;
       }
-      const requested = requestPath.slice(assetPrefix.length).replace(/^\/+/, '');
+      const requested = requestPath.replace(/^\/+/, '');
       const absolute = resolve(projectRoot, requested);
       if (absolute !== projectRoot && !absolute.startsWith(projectRoot + sep)) {
         response.writeHead(404).end();
@@ -381,7 +372,10 @@ export async function renderHtmlToPdf(
     '--print-to-pdf-no-header',
     '--disable-extensions',
     '--user-data-dir=' + profileDir,
-    '--virtual-time-budget=5000',
+    // Client-rendered prototypes need more than the raw document load before
+    // their first view exists. Give scripts/fonts a real window to settle.
+    '--virtual-time-budget=15000',
+    '--run-all-compositor-stages-before-draw',
     '--print-to-pdf=' + pdfPath,
     ...((options.noSandbox ?? process.env.OD_CHROMIUM_NO_SANDBOX === '1') ? ['--no-sandbox'] : []),
     targetUrl,

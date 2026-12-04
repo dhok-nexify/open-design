@@ -60,7 +60,7 @@ describe('snapshot renderer', () => {
     expect(result.bytes).toBeGreaterThan(0);
     expect(seen.args).toContain('--headless=new');
     expect(seen.args).toContain('--no-pdf-header-footer');
-    expect(seen.args.some((arg) => /^http:\/\/127\.0\.0\.1:\d+\/__od-snapshot-[^/]+\/artifact\.html$/u.test(arg))).toBe(true);
+    expect(seen.args.some((arg) => /^http:\/\/127\.0\.0\.1:\d+\/artifact\.html$/u.test(arg))).toBe(true);
     expect(existsSync(result.path)).toBe(true);
     await rm(result.workDir, { recursive: true, force: true });
   });
@@ -150,7 +150,7 @@ describe('snapshot renderer', () => {
       executable: process.execPath,
       run: async (_executable, args) => {
         const pdfTarget = args.find((arg) => arg.startsWith('--print-to-pdf='))!.slice('--print-to-pdf='.length);
-        const printUrl = args.find((arg) => /^http:\/\/127\.0\.0\.1:\d+\/__od-snapshot-[^/]+\/artifact\.html$/u.test(arg))!;
+        const printUrl = args.find((arg) => /^http:\/\/127\.0\.0\.1:\d+\/artifact\.html$/u.test(arg))!;
         printed = await (await fetch(printUrl)).text();
         await writeFile(pdfTarget, textPdf());
       },
@@ -176,7 +176,7 @@ describe('snapshot renderer', () => {
       executable: process.execPath,
       run: async (_executable, args) => {
         const pdfTarget = args.find((arg) => arg.startsWith('--print-to-pdf='))!.slice('--print-to-pdf='.length);
-        const printUrl = args.find((arg) => /^http:\/\/127\.0\.0\.1:\d+\/__od-snapshot-[^/]+\/index\.html$/u.test(arg))!;
+        const printUrl = args.find((arg) => /^http:\/\/127\.0\.0\.1:\d+\/index\.html$/u.test(arg))!;
         const assetUrl = new URL('assets/site.css', printUrl).toString();
         assetBody = await (await fetch(assetUrl)).text();
         await writeFile(pdfTarget, textPdf());
