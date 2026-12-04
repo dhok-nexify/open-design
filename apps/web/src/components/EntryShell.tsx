@@ -1103,9 +1103,6 @@ export function EntryShell({
       : { kind: 'all' }),
     [urlScope, nextoreWorkspaceContext],
   );
-  const nextoreScopeGroup = nextoreScope.kind === 'workspace'
-    ? nextoreGroups.find((group) => group.workspaceId === nextoreScope.id)
-    : undefined;
   // T-D46: a member without DesignerCreateProject must not see a create entry.
   // A not-yet-loaded session keeps the entry (it is a ceiling, not a gate).
   // NXD-D40 follow-up: the workspace itself can also forbid creation — a group
@@ -1133,11 +1130,6 @@ export function EntryShell({
     canCreateNextoreProject
       ? null
       : nextoreAccountCanCreate ? 'workspace' : 'account';
-  const nextoreScopeLabel = nextoreScope.kind === 'all'
-    ? t('nextoreWorkspace.allProjects')
-    : nextoreScope.kind === 'shared'
-      ? t('nextoreShared.title')
-      : nextoreScopeGroup?.workspaceName || t('nextoreWorkspace.currentUnknown');
   const projectsViewList = useMemo(() => {
     if (NEXTORE_WEB_EDITION !== 'nextore') return projects;
     // Do not blank the grid while the listing is still landing.
@@ -2567,9 +2559,10 @@ export function EntryShell({
                 <div className="entry-section">
                   <header className="entry-section__head">
                     <div className="entry-section__head-row">
-                      <h1 className="entry-section__title">
-                        {NEXTORE_WEB_EDITION === 'nextore' ? nextoreScopeLabel : t('entry.navProjects')}
-                      </h1>
+                      {/* A stable page name. The scope label used to double as
+                          the title, so "All projects" appeared twice (title and
+                          active tab) and a workspace name did the same. */}
+                      <h1 className="entry-section__title">{t('entry.navProjects')}</h1>
                       {NEXTORE_WEB_EDITION === 'nextore' ? (
                         <div className="nextore-scope-tabs" role="group" aria-label={t('entry.navProjects')}>
                           <button

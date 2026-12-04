@@ -3329,6 +3329,55 @@ body[data-web-modal-scroll-lock] .entry-main--scroll {
   min-width: 0;
 }
 
+/* Scope switch: one segmented control instead of three loose buttons. Only the
+   active segment is filled, so the current scope reads at a glance; the focus
+   ring matches the global button primitive. */
+.nextore-scope-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--bg-subtle);
+}
+
+.nextore-scope-tabs__tab {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.nextore-scope-tabs__tab:hover:not([aria-pressed='true']) {
+  background: color-mix(in srgb, var(--bg-panel, #fff) 70%, transparent);
+  color: var(--text-strong);
+}
+
+.nextore-scope-tabs__tab[aria-pressed='true'] {
+  /* White on the grey track is the segmented-control idiom; --bg-elevated is
+     only #fafafa here, which was too close to the track to read as selected. */
+  background: var(--bg, #fff);
+  color: var(--text-strong);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 12%),
+    0 0 0 1px rgb(0 0 0 / 5%);
+}
+
+.nextore-scope-tabs__tab:focus-visible {
+  outline: 2px solid var(--accent, #0e4656);
+  outline-offset: 2px;
+}
+
 .entry-section__title {
   margin: 0;
   font-family: var(--serif);
