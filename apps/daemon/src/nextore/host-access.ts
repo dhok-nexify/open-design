@@ -35,6 +35,12 @@ export type NextoreAccessOptions = {
   isRunScopedExportRequest: (req: Request) => boolean;
   /** Optional hook to resume publication work that was waiting for a session. */
   onSessionEstablished?: ((input: { sid: string; memberId: number }) => void) | undefined;
+  /**
+   * Scope-bound preview documents and their subresources are opened by
+   * sandboxed iframes that cannot carry the SameSite session cookie. The route
+   * validates the scope itself, so let those paths pass the coarse API gate.
+   */
+  allowPreviewRequest?: (req: Request) => boolean;
 };
 
 /**
@@ -87,7 +93,8 @@ export function mountNextoreAccess(options: NextoreAccessOptions): NextoreAccess
         store: createNextoreSessionStore(getDb, secrets),
         allowRequest: (req) => isRunScopedExportRequest(req)
           || isNextoreEventPushRequest(req)
-          || isNextoreInternalSignedRequest(req),
+          || isNextoreInternalSignedRequest(req)
+          || (options.allowPreviewRequest?.(req) ?? false),
         // A re-issued browser session is the same authorization for the same
         // member, so CLI tokens bound to the old sid move with it. Without this
         // a silent re-auth would cut every CLI token off from NexTore.

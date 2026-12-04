@@ -7834,14 +7834,16 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
         relPath,
         project.metadata,
         () => {
-          setProjectPreviewHeaders(res);
-          // NEXTORE: the scoped preview document is iframed by the shell, so
-          // the edition middleware's `X-Frame-Options: DENY` must not survive.
-          // `projectPreviewCsp` deliberately has no frame-ancestors directive
-          // (the sandbox CSP governs the document), so only the deny header
-          // needs clearing — not the CSP.
           if (resolveEdition(process.env.OD_EDITION) === 'nextore') {
-            res.removeHeader('X-Frame-Options');
+            // The scoped document is already sandboxed by its iframe. Its
+            // opaque origin makes `'self'` in projectPreviewCsp refer to an
+            // opaque origin, which blocks the document's own relative CSS/JS.
+            // Use the same CSP the raw URL-preview transport uses instead.
+            res.setHeader('Cache-Control', 'no-store');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            applySameOriginPreviewFrameHeaders('nextore', res);
+          } else {
+            setProjectPreviewHeaders(res);
           }
         },
         async (file) => {

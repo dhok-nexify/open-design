@@ -3491,6 +3491,7 @@ export async function startServer({
       + (sandboxRelayActive ? '' : ' (OD_BYOK_PROXY override, no egress relay)'));
   }
   let resumeNextorePublishForMember: ((memberId: number) => void) | null = null;
+  const projectPreviewScopes = createProjectPreviewScopeRegistry();
   const { auth: nextoreAuth, secrets: nextoreSecrets } = mountNextoreAccess({
     app,
     edition,
@@ -3507,6 +3508,19 @@ export async function startServer({
       }).ok,
     onSessionEstablished: ({ memberId }) => {
       resumeNextorePublishForMember?.(memberId);
+    },
+    allowPreviewRequest: (req) => {
+      if (req.baseUrl !== '/api') return false;
+      const match = /^\/projects\/([^/]+)\/preview\/([^/]+)(?:\/|$)/u.exec(req.path);
+      if (!match) return false;
+      try {
+        return projectPreviewScopes.resolveEntry(
+          decodeURIComponent(match[1]!),
+          match[2]!,
+        ) !== null;
+      } catch {
+        return false;
+      }
     },
   });
   // Clipper page captures are self-contained HTML with inlined images plus a
@@ -3608,8 +3622,6 @@ export async function startServer({
     nextoreAuth.registerRoutes(app);
     registerCliAuthRoutes(app, { db: () => db, enabled: process.env.NEXTORE_CLI_AUTH === 'on' });
   }
-  const projectPreviewScopes = createProjectPreviewScopeRegistry();
-
   // Plan §3.K1 — API-token middleware.
   //
   // Active only when OD_API_TOKEN is set and API auth is not disabled.
