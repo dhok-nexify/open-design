@@ -16,6 +16,14 @@ describe('preview scope entry resolution', () => {
     expect(registry.resolve('project-1', scope, 7)).toEqual({ workspaceId: 'w1', workspaceMemberId: 'm1' });
   });
 
+  it("never reuses one member's reusable scope for another member", () => {
+    const registry = createProjectPreviewScopeRegistry();
+    const admin = registry.acquire('project-1', null, { memberId: 7 });
+    const reader = registry.acquire('project-1', null, { memberId: 8 });
+    expect(reader).not.toBe(admin);
+    expect(registry.acquire('project-1', null, { memberId: 7 })).toBe(admin);
+  });
+
   it('treats an expired scope as absent', () => {
     const registry = createProjectPreviewScopeRegistry();
     const scope = registry.mint('project-1', null, { memberId: 7, ttlMs: -1 });

@@ -2776,6 +2776,7 @@ export function createProjectPreviewScopeRegistry() {
       const wantedWorkspace = workspace
         ? `${workspace.workspaceId}\u0000${workspace.workspaceMemberId}`
         : '';
+      const wantedMember = typeof options.memberId === 'number' ? options.memberId : null;
       for (const [scope, entry] of scopes) {
         // A one-shot scope's owner will revoke it; adopting it here would let
         // that teardown blank a preview that is still using it.
@@ -2785,6 +2786,11 @@ export function createProjectPreviewScopeRegistry() {
           ? `${entry.workspace.workspaceId}\u0000${entry.workspace.workspaceMemberId}`
           : '';
         if (entryWorkspace !== wantedWorkspace) continue;
+        // A reusable preview scope is bound to the member who minted it. Two
+        // signed-in members opening the same project must not share one scope:
+        // the reader's asset reads would otherwise carry the admin's binding
+        // and fail the member check.
+        if ((typeof entry.memberId === 'number' ? entry.memberId : null) !== wantedMember) continue;
         // Deliberately does NOT renew `expiresAt`. The expiry is serialized
         // into the bridge script of the document this scope is about to be
         // injected into, so bumping it here changes the served bytes on every
