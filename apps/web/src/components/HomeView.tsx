@@ -30,7 +30,7 @@ import {
 import { useAnalytics } from '../analytics/provider';
 import { Icon } from './Icon';
 import { setProjectScope } from '../nextore/project-scope';
-import { OPEN_WORKSPACE_SWITCHER_EVENT } from '../nextore/workspace-switcher-events';
+import { requestOpenWorkspaceSwitcher } from '../nextore/workspace-switcher-events';
 import {
   trackCommunityGalleryClick,
   trackHomeChatComposerClick,
@@ -3389,7 +3389,9 @@ export function HomeView({
             <Button
               variant="primary"
               onClick={() => {
-                window.dispatchEvent(new CustomEvent(OPEN_WORKSPACE_SWITCHER_EVENT));
+                // The home chip is the trigger in this bar; naming it keeps the
+                // sidebar's switcher from opening its own menu at the same time.
+                requestOpenWorkspaceSwitcher('chip');
               }}
             >
               {t('nextoreWorkspace.switchWorkspace')}

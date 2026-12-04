@@ -6,7 +6,13 @@ import { Icon } from '../components/Icon';
 import { useT } from '../i18n';
 import { groupProjectsByWorkspace, type NextoreProjectGroup } from '../nextore-projects';
 import { NextoreAccountActions } from './AccountActions';
-import { OPEN_WORKSPACE_SWITCHER_EVENT } from './workspace-switcher-events';
+import {
+  announceWorkspaceSwitcherOpen,
+  OPEN_WORKSPACE_SWITCHER_EVENT,
+  WORKSPACE_SWITCHER_STATE_EVENT,
+  workspaceSwitcherRequestTargets,
+  workspaceSwitcherStateClosesThis,
+} from './workspace-switcher-events';
 import { useNextoreProjectListing } from './listing-store';
 import { clearProjectScope } from './project-scope';
 import { useNextoreSessionView } from './session-view';
@@ -44,12 +50,29 @@ export function NextoreWorkspaceSwitcher({
   const session = useNextoreSessionView();
   const stored = useNextoreWorkspaceContext();
   const [open, setOpen] = useState(false);
-  // The home empty state asks for the menu instead of duplicating the trigger.
+  const switcherId = useId();
+  // Two switchers live in the shell (sidebar row + home chip). A request that
+  // names a variant opens only that one, and any opener closes the other, so
+  // the page can never show two menus at once.
   useEffect(() => {
-    const onOpen = (): void => setOpen(true);
+    const onOpen = (event: Event): void => {
+      const detail = (event as CustomEvent<{ variant?: 'rail' | 'chip' }>).detail;
+      if (!workspaceSwitcherRequestTargets(detail, variant)) return;
+      setOpen(true);
+      announceWorkspaceSwitcherOpen(switcherId);
+    };
+    const onState = (event: Event): void => {
+      const detail = (event as CustomEvent<{ open?: boolean; owner?: string }>).detail;
+      if (!workspaceSwitcherStateClosesThis(detail, switcherId)) return;
+      setOpen(false);
+    };
     window.addEventListener(OPEN_WORKSPACE_SWITCHER_EVENT, onOpen);
-    return () => window.removeEventListener(OPEN_WORKSPACE_SWITCHER_EVENT, onOpen);
-  }, []);
+    window.addEventListener(WORKSPACE_SWITCHER_STATE_EVENT, onState);
+    return () => {
+      window.removeEventListener(OPEN_WORKSPACE_SWITCHER_EVENT, onOpen);
+      window.removeEventListener(WORKSPACE_SWITCHER_STATE_EVENT, onState);
+    };
+  }, [variant, switcherId]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -170,7 +193,11 @@ export function NextoreWorkspaceSwitcher({
       aria-expanded={open}
       aria-controls={open ? menuId : undefined}
       title={currentName}
-      onClick={() => setOpen((value) => !value)}
+      onClick={() => {
+        const next = !open;
+        setOpen(next);
+        if (next) announceWorkspaceSwitcherOpen(switcherId);
+      }}
       data-testid="nextore-workspace-switcher"
     >
       {variant === 'rail' ? (
