@@ -3318,6 +3318,17 @@ body[data-web-modal-scroll-lock] .entry-main--scroll {
   justify-content: space-between;
   gap: 12px;
 }
+/* Title and the NexTore scope tabs share one row. Without this the wrapper is
+   a plain block, so the tabs sat flush against the title's baseline with no
+   gap at all; wrapping keeps them readable when the viewport is narrow. */
+.entry-section__head-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  min-width: 0;
+}
+
 .entry-section__title {
   margin: 0;
   font-family: var(--serif);
