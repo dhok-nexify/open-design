@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/providers/registry', () => ({
   projectFileUrl: (projectId: string, fileName: string) =>
     `/api/projects/${projectId}/files/${fileName}`,
+  fetchProjectPreviewDocumentUrl: async () => null,
 }));
 
 import { HtmlProjectCoverFrame } from '../../src/components/project-cover';

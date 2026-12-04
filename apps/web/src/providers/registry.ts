@@ -2746,6 +2746,33 @@ export async function fetchProjectPreviewBaseHref(
   }
 }
 
+/**
+ * Resolve an HTML preview document URL that a sandboxed iframe can open
+ * without carrying the host session. The preview route authorizes the
+ * document and its relative assets by the minted scope.
+ */
+export async function fetchProjectPreviewDocumentUrl(
+  projectId: string,
+  name: string,
+): Promise<string | null> {
+  const params = new URLSearchParams({ file: name });
+  try {
+    const response = await fetch(
+      `/api/projects/${encodeURIComponent(projectId)}/preview-url?${params.toString()}`,
+      { cache: 'no-store' },
+    );
+    if (!response.ok) return null;
+    const body = (await response.json()) as ProjectPreviewUrlResponse;
+    if (typeof body.url !== 'string' || !body.url.startsWith('/')) return null;
+    const parsed = new URL(body.url, 'http://open-design.local');
+    const expectedPrefix = `/api/projects/${encodeURIComponent(projectId)}/preview/`;
+    if (!parsed.pathname.startsWith(expectedPrefix)) return null;
+    return appendResourceQuery(body.url, 'odPreviewBridge=scroll&odPreviewBridge=sandbox');
+  } catch {
+    return null;
+  }
+}
+
 export async function renewProjectPreviewBaseScope(
   projectId: string,
   href: string,

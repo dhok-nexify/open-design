@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { forwardRef, useImperativeHandle } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -92,7 +92,7 @@ describe('ChatPane starter prompts', () => {
 });
 
 describe('ChatPane imported folder artifacts', () => {
-  it('replaces empty starter prompts with design artifact previews', () => {
+  it('replaces empty starter prompts with design artifact previews', async () => {
     const onRequestOpenFile = vi.fn();
     const metadata: ProjectMetadata = {
       kind: 'prototype',
@@ -121,9 +121,11 @@ describe('ChatPane imported folder artifacts', () => {
     expect(within(artifactGrid).queryByText('bundle.js.map')).toBeNull();
 
     const firstCard = screen.getByTestId('chat-design-artifact-0');
-    expect(firstCard.querySelector('iframe')?.getAttribute('src')).toBe(
-      '/api/projects/project-1/raw/site/index.html?v=20&odPreviewBridge=scroll&odPreviewBridge=sandbox',
-    );
+    await waitFor(() => {
+      expect(firstCard.querySelector('iframe')?.getAttribute('src')).toBe(
+        '/api/projects/project-1/raw/site/index.html?v=20&odPreviewBridge=scroll&odPreviewBridge=sandbox',
+      );
+    });
 
     fireEvent.doubleClick(firstCard);
     expect(onRequestOpenFile).toHaveBeenCalledTimes(1);

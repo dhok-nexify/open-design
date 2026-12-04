@@ -3,7 +3,7 @@ import { appendResourceQuery } from '../collab/workspace-identity';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { bindMotionPreviewActivity, unbindMotionPreviewActivity } from '../runtime/motion-preview-activity';
 import type { WorkspaceCollabContext } from '@open-design/contracts';
-import { projectFileUrl } from '../providers/registry';
+import { fetchProjectPreviewDocumentUrl, projectFileUrl } from '../providers/registry';
 import type { ProjectFile } from '../types';
 import {
   THUMBNAIL_OVERSCAN_MARGIN,
@@ -216,16 +216,37 @@ export function HtmlProjectCoverFrame({
   // Old daemons can still use explicit Motion metadata as a fallback.
   const motionVideo = (detectedMotion?.src === src ? detectedMotion?.video : undefined)
     ?? (motionThumbnail && Boolean(motionSize));
-  let frameSrc = src;
-  if (src && motionVideo) {
-    frameSrc = appendResourceQuery(src, 'odMotionPreview=1&odMotionThumbnail=1');
-  } else if (src && !/[?&]odPreviewBridge=/.test(src)) {
-    // Cover iframes are sandboxed without allow-same-origin. Their relative
-    // stylesheets/scripts would otherwise hit /raw/assets without a session and
-    // be blocked by ORB. Ask for the preview base + storage shim so those
-    // subresources use the scope-authorized /preview path.
-    frameSrc = appendResourceQuery(src, 'odPreviewBridge=scroll&odPreviewBridge=sandbox');
-  }
+  const [previewDocumentUrl, setPreviewDocumentUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setPreviewDocumentUrl(null);
+    if (!src || motionVideo) return () => { cancelled = true; };
+    let parsed: URL;
+    try {
+      parsed = new URL(src, typeof location === 'undefined' ? 'http://open-design.local' : location.href);
+    } catch {
+      setPreviewDocumentUrl(src);
+      return () => { cancelled = true; };
+    }
+    const match = /^\/api\/projects\/([^/]+)\/raw\/(.+)$/u.exec(parsed.pathname);
+    if (!match) {
+      setPreviewDocumentUrl(src);
+      return () => { cancelled = true; };
+    }
+    const projectId = decodeURIComponent(match[1]!);
+    const filePath = match[2]!.split('/').map((segment) => decodeURIComponent(segment)).join('/');
+    void fetchProjectPreviewDocumentUrl(projectId, filePath).then((url) => {
+      if (cancelled) return;
+      // Older daemons/tests may not expose preview-url; keep the previous
+      // bridge-on-raw transport as a fallback instead of dropping the cover.
+      setPreviewDocumentUrl(url ?? appendResourceQuery(src, 'odPreviewBridge=scroll&odPreviewBridge=sandbox'));
+    });
+    return () => { cancelled = true; };
+  }, [src, motionVideo]);
+
+  const frameSrc = motionVideo && src
+    ? appendResourceQuery(src, 'odMotionPreview=1&odMotionThumbnail=1')
+    : previewDocumentUrl;
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const onSizeRef = useRef(onMotionSize);
   onSizeRef.current = onMotionSize;
@@ -346,7 +367,7 @@ export function HtmlProjectCoverFrame({
    * 落在同一张脸上 —— 产物卡是像素液体,项目网格是它本来的首字母 + 底色。
    * 不出占位、不出「预览不可用」(产品 2026-09-02 否掉)。
    */
-  if (!verified || !canLoad) return pendingFace;
+  if (!verified || !canLoad || !frameSrc) return pendingFace;
 
   const holdingPendingFace = keepsPendingFaceUntilLoaded && !loaded;
   // Keep Motion's viewport at the canvas ratio, then fit both axes into the

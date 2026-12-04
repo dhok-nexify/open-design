@@ -100,7 +100,7 @@ import {
 import type { Dict } from '../i18n/types';
 import { copyToClipboard } from '../lib/copy-to-clipboard';
 import { useLiquidGlass } from '../hooks/useLiquidGlass';
-import { fetchProjectMediaTasks, projectRawUrl } from '../providers/registry';
+import { fetchProjectMediaTasks, fetchProjectPreviewDocumentUrl, projectRawUrl } from '../providers/registry';
 import { appendResourceQuery } from '../collab/workspace-identity';
 import { useProjectCollabContext } from '../collab/collab-context';
 import { takeComposerSeedFor } from '../state/libraryHandoff';
@@ -538,20 +538,30 @@ function ChatArtifactPreview({
   file: ProjectFile;
 }) {
   const { workspaceContext } = useProjectCollabContext();
+  const [previewDocumentUrl, setPreviewDocumentUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setPreviewDocumentUrl(null);
+    if (!projectId || file.kind !== 'html') return () => { cancelled = true; };
+    // The iframe is sandboxed without allow-same-origin. A scope URL is the
+    // capability that authorizes both the document and its relative assets.
+    void fetchProjectPreviewDocumentUrl(projectId, file.name).then((url) => {
+      if (cancelled) return;
+      setPreviewDocumentUrl(url ?? appendResourceQuery(
+        projectRawUrl(projectId, file.name, workspaceContext),
+        `v=${Math.round(file.mtime)}&odPreviewBridge=scroll&odPreviewBridge=sandbox`,
+      ));
+    });
+    return () => { cancelled = true; };
+  }, [projectId, file.kind, file.name, file.mtime]);
+
   if (!projectId) {
     return <ChatArtifactFallback kind={file.kind} />;
   }
 
-  // An artifact card runs in an opaque-origin sandbox, so its relative CSS/JS
-  // requests cannot carry the session cookie. Ask the raw route for the same
-  // preview base + storage shim the full editor preview uses; the preview
-  // scope then authorizes those subresources.
-  const previewBridge = file.kind === 'html'
-    ? '&odPreviewBridge=scroll&odPreviewBridge=sandbox'
-    : '';
   const url = appendResourceQuery(
     projectRawUrl(projectId, file.name, workspaceContext),
-    `v=${Math.round(file.mtime)}${previewBridge}`,
+    `v=${Math.round(file.mtime)}`,
   );
   if (isRenderableSketchJson(file)) {
     return (
@@ -566,10 +576,11 @@ function ChatArtifactPreview({
     return <img src={url} alt="" loading="lazy" />;
   }
   if (file.kind === 'html') {
+    if (!previewDocumentUrl) return <ChatArtifactFallback kind="html" />;
     return (
       <iframe
         title={file.name}
-        src={url}
+        src={previewDocumentUrl}
         sandbox="allow-scripts allow-downloads"
         loading="lazy"
       />

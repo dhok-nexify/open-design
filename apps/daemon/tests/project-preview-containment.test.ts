@@ -344,6 +344,19 @@ describe('project preview containment routes', () => {
     expect(html).toContain(`url("${scopedAssetUrl('assets/background.png')}")`);
   });
 
+  it('injects the requested sandbox shim into a scoped preview document', async () => {
+    const projectId = await createProject({ entryFile: 'index.html' });
+    await writeProjectFile(projectId, 'index.html', '<!doctype html><html><head></head><body>Preview</body></html>');
+    const urlResponse = await fetch(
+      `${baseUrl}/api/projects/${projectId}/preview-url?file=index.html`,
+    );
+    expect(urlResponse.ok).toBe(true);
+    const body = await urlResponse.json() as { url: string };
+    const response = await fetch(`${baseUrl}${body.url}?odPreviewBridge=sandbox`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('data-od-sandbox-shim');
+  });
+
   it('serves generated PNG assets through preview scopes and clearly 404s missing image references', async () => {
     const projectId = await createProject({ entryFile: 'index.html' });
     await writeProjectFile(
