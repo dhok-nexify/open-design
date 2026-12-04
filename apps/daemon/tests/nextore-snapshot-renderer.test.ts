@@ -38,6 +38,18 @@ function textPdf(): Buffer {
   ]);
 }
 
+/** A PDF whose first (empty) stream would confuse a naive "stream" scan. */
+function pdfWithEmptyStreamThenText(): Buffer {
+  const content = deflateSync(Buffer.from('BT /F1 12 Tf (QA) Tj ET', 'latin1'));
+  return Buffer.concat([
+    Buffer.from('%PDF-1.7\n', 'latin1'),
+    Buffer.from('1 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n', 'latin1'),
+    Buffer.from('2 0 obj\n<< /Length ' + content.length + ' >>\nstream\n', 'latin1'),
+    content,
+    Buffer.from('\nendstream\nendobj\ntrailer\n%%EOF\n', 'latin1'),
+  ]);
+}
+
 /** A PDF with backgrounds only: the shape a page renders when its text is hidden. */
 function blankPdf(): Buffer {
   return Buffer.from('%PDF-1.7\n1 0 obj\n<< >>\nstream\n0 0 100 100 re f\nendstream\nendobj\n%%EOF\n', 'latin1');
@@ -74,6 +86,17 @@ describe('snapshot renderer', () => {
         await writeFile(target, blankPdf());
       },
     })).rejects.toMatchObject({ code: 'render_empty' });
+  });
+
+  it('finds text after an empty stream without treating endstream as a stream start', async () => {
+    const source = await htmlFile();
+    await expect(renderHtmlToPdf(source, {
+      executable: process.execPath,
+      run: async (_executable, args) => {
+        const target = args.find((arg) => arg.startsWith('--print-to-pdf='))!.slice('--print-to-pdf='.length);
+        await writeFile(target, pdfWithEmptyStreamThenText());
+      },
+    })).resolves.toMatchObject({ bytes: expect.any(Number) });
   });
 
   it('reports a missing binary instead of spawning', async () => {

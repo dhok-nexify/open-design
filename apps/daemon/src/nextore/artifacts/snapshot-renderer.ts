@@ -42,9 +42,12 @@ export class SnapshotRenderError extends Error {
  */
 function pdfHasTextOperators(pdf: Buffer): boolean {
   const raw = pdf.toString('latin1');
-  const marker = /stream\r?\n/g;
+  // Do not match the "stream" suffix of "endstream". The previous marker did,
+  // which could desynchronise the scan and report a styled PDF as empty.
+  const marker = /(?<![A-Za-z])stream(?:\r\n|\n|\r)/g;
   let match: RegExpExecArray | null;
   while ((match = marker.exec(raw)) !== null) {
+    if (raw.slice(match.index - 3, match.index) === 'end') continue;
     const start = match.index + match[0].length;
     const end = raw.indexOf('endstream', start);
     if (end < 0) break;
@@ -330,6 +333,7 @@ export async function renderHtmlToPdf(
         new URL(request.url ?? '/', 'http://127.0.0.1').pathname,
       );
       if (requestPath === printUrlPath) {
+        options.log?.('snapshot document ' + requestPath);
         const body = Buffer.from(sourceHtml, 'utf8');
         response.writeHead(200, {
           'content-type': 'text/html; charset=utf-8',
@@ -346,9 +350,11 @@ export async function renderHtmlToPdf(
       }
       const info = await stat(absolute);
       if (!info.isFile()) {
+        options.log?.('snapshot missing ' + requestPath);
         response.writeHead(404).end();
         return;
       }
+      options.log?.('snapshot asset ' + requestPath);
       response.writeHead(200, {
         'content-type': snapshotMimeType(absolute),
         'content-length': String(info.size),
