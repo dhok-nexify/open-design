@@ -9,6 +9,13 @@ import type {
   NextorePublicShareItem,
 } from '@open-design/contracts';
 
+import { buildPreviewSandboxShim } from '@open-design/contracts/runtime/preview-guards';
+import {
+  HTML_TAG_PATTERNS,
+  endOfTag,
+  findRealTagOffset,
+} from '@open-design/contracts/runtime/html-injection-points';
+
 import { applySameOriginPreviewFrameHeaders } from '../nextore-frame-guard.js';
 import { NextoreClientError, type NextoreArtifactClient } from './client.js';
 
@@ -103,6 +110,91 @@ function passwordFor(request: { query: unknown; params: unknown }, key: string):
     return undefined;
   }
   return entry.password;
+}
+
+function shareItems(node: ModuleNode | null): Array<{ id: number; name: string; kind: 'file' | 'folder' }> {
+  const raw = Array.isArray(node?.items) ? node.items : [];
+  return raw
+    .map((entry) => entry as { id?: unknown; name?: unknown; kind?: unknown })
+    .filter((entry) => typeof entry?.id === 'number' && typeof entry?.name === 'string')
+    .map((entry) => ({
+      id: entry.id as number,
+      name: entry.name as string,
+      kind: entry.kind === 'folder' ? 'folder' : 'file',
+    }));
+}
+
+function normalizeSharePath(value: string): string | null {
+  const decoded = value
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    });
+  if (decoded.length === 0 || decoded.some((segment) => segment === '.' || segment === '..' || segment.includes('\\'))) {
+    return null;
+  }
+  return decoded.join('/');
+}
+
+function assetBaseHref(key: string, relativePath: string): string {
+  const directory = relativePath.includes('/')
+    ? relativePath.slice(0, relativePath.lastIndexOf('/'))
+    : '';
+  const suffix = directory
+    ? directory.split('/').map((segment) => encodeURIComponent(segment)).join('/') + '/'
+    : '';
+  return '/api/public-share/' + encodeURIComponent(key) + '/asset/' + suffix;
+}
+
+/**
+ * Public HTML runs in an opaque-origin sandbox. Two things must be true before
+ * an authored script sees the document: storage APIs must not throw (many
+ * prototypes call localStorage on boot), and relative CSS/JS/image URLs must
+ * resolve to the shared folder rather than to the branded page's /share route.
+ */
+function injectDocumentSupport(html: string, baseHref: string | null): string {
+  let next = html;
+  let injection = '';
+  if (baseHref && findRealTagOffset(next, /<base(?=[\t\n\f\r />])/iu) < 0) {
+    injection += '<base href="' + baseHref.replace(/"/g, '&quot;') + '">';
+  }
+  if (!next.includes('data-od-sandbox-shim')) injection += buildPreviewSandboxShim();
+  if (!injection) return next;
+
+  const headOpen = findRealTagOffset(next, HTML_TAG_PATTERNS.headOpen);
+  if (headOpen >= 0) {
+    const headEnd = endOfTag(next, headOpen);
+    if (headEnd >= 0) return next.slice(0, headEnd + 1) + injection + next.slice(headEnd + 1);
+  }
+  const doctype = /^\s*<!doctype[^>]*>/iu.exec(next);
+  const offset = doctype ? doctype[0].length : 0;
+  return next.slice(0, offset) + injection + next.slice(offset);
+}
+
+async function resolveAssetItem(
+  client: NextoreArtifactClient,
+  key: string,
+  relativePath: string,
+  password: string | undefined,
+): Promise<number | null> {
+  const segments = relativePath.split('/');
+  let node = await client.describePublicShare<ModuleNode>(key, password);
+  if (node?.kind !== 'folder') return null;
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index]!;
+    const item = shareItems(node).find((entry) => entry.name.toLowerCase() === segment.toLowerCase());
+    if (!item) return null;
+    const last = index === segments.length - 1;
+    if (last) return item.kind === 'file' ? item.id : null;
+    if (item.kind !== 'folder') return null;
+    node = await client.describePublicShareItem<ModuleNode>(key, item.id, password);
+  }
+  return null;
 }
 
 function statusFor(error: unknown): number {
@@ -241,6 +333,7 @@ export function registerNextorePublicShareRoutes(
       () => deps.client.fetchPublicShareContent(key, passwordFor(req, key)),
       deps,
       res,
+      null,
     );
   });
 
@@ -251,12 +344,46 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_item' });
       return;
     }
+    const rawPath = typeof req.query.path === 'string' ? req.query.path : '';
+    const relativePath = rawPath ? normalizeSharePath(rawPath) : null;
     await sendContent(
       key,
       () => deps.client.fetchPublicShareItemContent(key, itemId, passwordFor(req, key)),
       deps,
       res,
+      relativePath ? assetBaseHref(key, relativePath) : null,
     );
+  });
+
+  app.get(/^\/api\/public-share\/([^/]+)\/asset\/(.+)$/u, async (req, res: Response) => {
+    const params = req.params as unknown as { 0?: string; 1?: string };
+    let key = String(params[0] ?? '');
+    try {
+      key = decodeURIComponent(key);
+    } catch {
+      // Keep the encoded key; the module will reject it.
+    }
+    const relativePath = normalizeSharePath(String(params[1] ?? ''));
+    if (!key || !relativePath) {
+      res.status(400).json({ error: 'invalid_asset' });
+      return;
+    }
+    try {
+      const itemId = await resolveAssetItem(deps.client, key, relativePath, passwordFor(req, key));
+      if (itemId === null) {
+        res.status(404).json({ error: 'asset_not_found' });
+        return;
+      }
+      await sendContent(
+        key,
+        () => deps.client.fetchPublicShareItemContent(key, itemId, passwordFor(req, key)),
+        deps,
+        res,
+        null,
+      );
+    } catch (error) {
+      res.status(statusFor(error)).json(failure(deps.client, key, error));
+    }
   });
 
   async function sendContent(
@@ -264,6 +391,7 @@ export function registerNextorePublicShareRoutes(
     load: () => Promise<globalThis.Response>,
     routeDeps: RegisterNextorePublicShareRoutesDeps,
     res: Response,
+    baseHref: string | null,
   ): Promise<void> {
     res.setHeader('cache-control', 'no-store');
     try {
@@ -277,11 +405,15 @@ export function registerNextorePublicShareRoutes(
         res.status(statusFor(code)).json(failure(routeDeps.client, key, code));
         return;
       }
-      const body = Buffer.from(await upstream.arrayBuffer());
+      const contentType = upstream.headers.get('content-type') ?? 'application/octet-stream';
+      let body = Buffer.from(await upstream.arrayBuffer());
+      if (/^text\/html(?:;|$)/iu.test(contentType)) {
+        body = Buffer.from(injectDocumentSupport(body.toString('utf8'), baseHref), 'utf8');
+      }
       // The shell denies framing, but the share page frames this document on
       // purpose: allow the same origin only, never the shell itself.
       applySameOriginPreviewFrameHeaders(routeDeps.edition, res);
-      res.setHeader('content-type', upstream.headers.get('content-type') ?? 'application/octet-stream');
+      res.setHeader('content-type', contentType);
       res.setHeader('content-length', String(body.length));
       res.setHeader('content-disposition', 'inline');
       res.end(body);

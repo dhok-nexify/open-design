@@ -375,6 +375,51 @@ describe('NextoreArtifactRuntime', () => {
     expect(again?.sha256).toBe(zip?.sha256);
   });
 
+  it('freezes referenced static assets even when the run did not export them', async () => {
+    await mkdir(join(projectRoot, 'assets', 'css'), { recursive: true });
+    await mkdir(join(projectRoot, 'assets', 'img'), { recursive: true });
+    await mkdir(join(projectRoot, 'assets', 'js'), { recursive: true });
+    await writeFile(
+      join(projectRoot, 'index.html'),
+      '<!doctype html><link rel="stylesheet" href="assets/css/site.css">'
+        + '<script src="assets/js/app.js"></script><img src="assets/img/hero.png">',
+      'utf8',
+    );
+    await writeFile(join(projectRoot, 'assets', 'css', 'site.css'), 'body{background:url("../img/bg.png")}', 'utf8');
+    await writeFile(join(projectRoot, 'assets', 'img', 'bg.png'), 'background-bytes', 'utf8');
+    await writeFile(join(projectRoot, 'assets', 'img', 'hero.png'), 'hero-bytes', 'utf8');
+    await writeFile(join(projectRoot, 'assets', 'img', 'extra.png'), 'runtime-only-bytes', 'utf8');
+    await writeFile(join(projectRoot, 'assets', 'js', 'app.js'), 'console.log("app");', 'utf8');
+    const zipDir = join(dir, 'release-asset-zips');
+    const { runtime: worker } = runtime('publish', undefined, { releaseZipDir: zipDir });
+    worker.enqueueRun({
+      projectId: 'project-1',
+      artifactId: 'artifact-1',
+      projectRoot,
+      runId: 'run-assets',
+      tier: null,
+      memberId: 7,
+      deliverable,
+    });
+
+    for (let i = 0; i < 5; i += 1) await worker.drainOnce();
+
+    const release = worker.releases('project-1').find((item) => item.runId === 'run-assets')!;
+    expect(release.files.map((file) => file.relativePath)).toEqual([
+      'index.html',
+      'assets/css/site.css',
+      'assets/img/bg.png',
+      'assets/img/extra.png',
+      'assets/img/hero.png',
+      'assets/js/app.js',
+    ]);
+    const zip = await worker.releaseZip('project-1', release.releaseId);
+    const archive = await JSZip.loadAsync(zip!.buffer);
+    expect(archive.file('assets/css/site.css')).not.toBeNull();
+    expect(archive.file('assets/js/app.js')).not.toBeNull();
+    expect(archive.file('manifest.json')).not.toBeNull();
+  });
+
   it('backfills a legacy project from its published source files', async () => {
     const zipDir = join(dir, 'legacy-release-zips');
     const { runtime: worker } = runtime('publish', undefined, { releaseZipDir: zipDir });

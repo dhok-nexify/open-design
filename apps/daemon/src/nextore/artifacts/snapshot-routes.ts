@@ -137,7 +137,7 @@ export function registerNextoreSnapshotRoutes(
 
     let rendered: RenderedPdf;
     try {
-      rendered = await limiter.run(() => render(sourcePath));
+      rendered = await limiter.run(() => render(sourcePath, { projectRoot: root }));
     } catch (error) {
       if (error instanceof SnapshotBusyError) {
         fail(res, 429, 'snapshot_busy', error.message);

@@ -17,6 +17,16 @@ describe('MEM-5276CF5002 local comment caller identity', () => {
     })).toMatchObject({ ok: false, status: 400, code: 'WORKSPACE_CONTEXT_REQUIRED' });
   });
 
+  it('lets an ACL-authorized Nextore reader comment on a team project without a workspace identity', () => {
+    expect(resolveLocalProjectCommentWorkspaceContext({
+      binding, revoked: false, local: local(), allowMissingLocalContext: true,
+    })).toEqual({ ok: true, context: null });
+    expect(resolveLocalProjectCommentWorkspaceContext({
+      binding: { ...binding, visibility: 'personal' }, revoked: false, local: local(),
+      allowMissingLocalContext: true,
+    })).toMatchObject({ ok: false, status: 400, code: 'WORKSPACE_CONTEXT_REQUIRED' });
+  });
+
   it('keeps unbound local-only projects available without a member identity', () => {
     expect(resolveLocalProjectCommentWorkspaceContext({
       binding: undefined, revoked: false, local: local(),

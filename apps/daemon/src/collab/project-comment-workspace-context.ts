@@ -17,6 +17,12 @@ export function resolveLocalProjectCommentWorkspaceContext(input: {
   binding: LocalProjectCommentWorkspaceBinding | undefined;
   revoked: boolean;
   local: ProjectCommentWorkspaceContextResolution;
+  /**
+   * The NexTore edition authorizes a reader against the project ACL instead of
+   * a workspace directory. Such a caller has no workspace member identity, so
+   * a team-bound project must stay commentable without inventing one.
+   */
+  allowMissingLocalContext?: boolean;
 }): ProjectCommentWorkspaceContextResolution {
   const { binding, revoked, local } = input;
   if (revoked || binding?.resourceState === 'deleted') {
@@ -30,6 +36,9 @@ export function resolveLocalProjectCommentWorkspaceContext(input: {
   if (!binding?.workspaceId) return { ok: true, context: null };
   if (!local.ok) return local;
   if (!local.context) {
+    if (input.allowMissingLocalContext && binding.visibility === 'team') {
+      return { ok: true, context: null };
+    }
     return {
       ok: false,
       status: 400,

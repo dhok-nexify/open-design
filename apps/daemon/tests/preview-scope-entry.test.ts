@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+
+import { createProjectPreviewScopeRegistry } from '../src/server.js';
+
+describe('preview scope entry resolution', () => {
+  it('returns the bound member and workspace so an opaque preview asset can be authorized', () => {
+    const registry = createProjectPreviewScopeRegistry();
+    const scope = registry.mint('project-1', { workspaceId: 'w1', workspaceMemberId: 'm1' } as never, { memberId: 7 });
+
+    expect(registry.resolveEntry('project-1', scope)).toEqual({
+      workspace: { workspaceId: 'w1', workspaceMemberId: 'm1' },
+      memberId: 7,
+    });
+    expect(registry.resolveEntry('other-project', scope)).toBeNull();
+    expect(registry.resolve('project-1', scope, null)).toBeUndefined();
+    expect(registry.resolve('project-1', scope, 7)).toEqual({ workspaceId: 'w1', workspaceMemberId: 'm1' });
+  });
+
+  it('treats an expired scope as absent', () => {
+    const registry = createProjectPreviewScopeRegistry();
+    const scope = registry.mint('project-1', null, { memberId: 7, ttlMs: -1 });
+    expect(registry.resolveEntry('project-1', scope)).toBeNull();
+  });
+});

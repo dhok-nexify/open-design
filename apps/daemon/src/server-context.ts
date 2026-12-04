@@ -140,6 +140,17 @@ export interface ProjectPreviewScopeDeps {
     scope: string,
     memberId?: number | null,
   ) => { workspaceId: string; workspaceMemberId: string } | null | undefined;
+  /**
+   * Resolve a scope without requiring the current request to repeat its member
+   * id. Preview documents run in an opaque-origin sandbox, so their CSS/JS
+   * subresource requests do not carry the SameSite browser session. A
+   * scope-bound preview is the capability for those reads; callers must still
+   * compare `memberId` themselves when a session is available.
+   */
+  resolveEntry: (projectId: string, scope: string) => {
+    workspace: { workspaceId: string; workspaceMemberId: string } | null;
+    memberId: number | null;
+  } | null;
 }
 
 export interface TelemetryDeps {

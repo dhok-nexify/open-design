@@ -16,6 +16,8 @@ import {
 } from '../src/db.js';
 import { previewCommentToCloud } from '../src/collab/collab-cloud-service.js';
 import { registerProjectCommentRoutes } from '../src/routes/project/comments.js';
+import { prepareLocalProjectCommentFile } from '../src/collab/local-comment-files.js';
+import { resolveLocalProjectCommentWorkspaceContext } from '../src/collab/project-comment-workspace-context.js';
 
 // NEXTORE (NXD-D22): a comment's author in the edition is a NexTore member id,
 // stored in its own column beside the upstream workspaceMemberId. Comments are
@@ -70,14 +72,24 @@ async function startServer({
   canWrite = true,
   canRead = true,
   canManage = false,
+  boundTeam = false,
 }: {
   canWrite?: boolean;
   canRead?: boolean;
   canManage?: boolean;
+  boundTeam?: boolean;
 } = {}) {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'od-nextore-comment-'));
   const db = seedDatabase(tempDir);
   const projectWrites: Array<Record<string, unknown>> = [];
+  const teamBinding = boundTeam
+    ? {
+        workspaceId: 'workspace-a',
+        visibility: 'team',
+        resourceState: 'active',
+        createdByWorkspaceMemberId: 'creator',
+      }
+    : null;
 
   const app = express();
   app.use(express.json());
@@ -96,7 +108,7 @@ async function startServer({
     projectStore: {
       updateProject: () => undefined,
       getWorkspaceProject: () => null,
-      getWorkspaceProjectByProjectId: () => null,
+      getWorkspaceProjectByProjectId: () => teamBinding,
     } as any,
     conversations: {
       getConversation: (_db: unknown, id: string) => (
@@ -110,8 +122,24 @@ async function startServer({
       deletePreviewComment: () => true,
       reorderPreviewComment: () => null,
     } as any,
-    // No workspace identity: the edition never has one.
+    // No workspace identity: the edition authorizes through the project ACL.
     isSharedProject: async () => false,
+    ...(boundTeam ? {
+      resolveWorkspaceContext: async () => resolveLocalProjectCommentWorkspaceContext({
+        binding: teamBinding!,
+        revoked: false,
+        local: { ok: true, context: null },
+        allowMissingLocalContext: true,
+      }),
+      prepareCommentFile: async (projectId: string, filePath: string, context: { workspaceId: string; workspaceMemberId: string } | null) =>
+        prepareLocalProjectCommentFile({
+          db,
+          projectId,
+          filePath,
+          context,
+          requireWorkspaceAuthority: false,
+        }),
+    } : {}),
     resolveProjectCanManage: async () => canManage,
     authorizeProjectRequest: async (_req, res, _projectId, options) => {
       projectWrites.push(options as unknown as Record<string, unknown>);
@@ -422,6 +450,23 @@ describe('NexTore comment author migration', () => {
 });
 
 describe('project-scoped comment surface (NXD-D22)', () => {
+  it('lets a read-only NexTore reader comment on a team-bound project without a workspace identity', async () => {
+    const api = await startServer({ canWrite: false, canRead: true, boundTeam: true });
+    const projectRoute = `/api/projects/${PROJECT}/comments`;
+    const created = await api.json(projectRoute, {
+      method: 'POST',
+      nextoreMember: MEMBER,
+      body: { target: target(), note: 'reader note on a team project' },
+    });
+    expect(created.status).toBe(200);
+    expect(created.body.comment.sourceFileId).toBeTruthy();
+
+    const listed = await api.json(projectRoute, { nextoreMember: MEMBER });
+    expect(listed.status).toBe(200);
+    expect(listed.body.comments).toHaveLength(1);
+    expect(listed.body.comments[0].note).toBe('reader note on a team project');
+  });
+
   it('lets a read-only member list and create comments without conversation access', async () => {
     const api = await startServer({ canWrite: false, canRead: true });
     const projectRoute = `/api/projects/${PROJECT}/comments`;

@@ -3,9 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CommentFileState, CommentFileMutation } from '@open-design/contracts';
-import { closeDatabase, openDatabase, insertProject, ensureWorkspaceProject, getProject, updateProject, insertConversation, mergeSyncedPreviewComment, getProjectPreviewComment, upsertPreviewComment } from '../src/db.js';
+import { closeDatabase, openDatabase, insertProject, ensureWorkspaceProject, getProject, updateProject, insertConversation, mergeSyncedPreviewComment, getProjectPreviewComment, listProjectPreviewComments, upsertPreviewComment } from '../src/db.js';
 import { ensureWorkspaceArtifactForPath, getWorkspaceArtifact } from '../src/chat-artifacts/store.js';
-import { createLocalCommentFiles, trackedCommentFilePaths } from '../src/collab/local-comment-files.js';
+import { createLocalCommentFiles, prepareLocalProjectCommentFile, trackedCommentFilePaths } from '../src/collab/local-comment-files.js';
 import { normalizeCurrentFileComment } from '../src/collab/comment-file-facts.js';
 import { createCommentInboundStore } from '../src/collab/comment-inbound-store.js';
 import { parseMemberPage } from '../src/integrations/collab-cloud.js';
@@ -258,6 +258,25 @@ it('rename tracking includes only exact durable new-protocol UUID/path associati
   upsertPreviewComment(db, 'p', 'c', { sourceFileId: foreign, note: 'not this artifact', target: target('foreign.html') });
   expect(trackedCommentFilePaths(db, 'p')).toEqual(['offline.html']);
   expect(trackedCommentFilePaths(db, 'other')).toEqual(['foreign.html']);
+});
+
+it('creates a durable local identity for an ACL-authorized reader without workspace context', () => {
+  const db = setup();
+  const sourceFileId = prepareLocalProjectCommentFile({
+    db, projectId: 'p', filePath: 'index.html', context: null, requireWorkspaceAuthority: false,
+  });
+  expect(sourceFileId).toBeTruthy();
+  const saved = upsertPreviewComment(db, 'p', 'c', {
+    sourceFileId,
+    authorNextoreMemberId: 7,
+    note: 'reader note',
+    target: {
+      filePath: 'index.html', elementId: 'hero', selector: '#hero', label: 'Hero',
+      position: { x: 1, y: 2, width: 3, height: 4 },
+    },
+  });
+  expect(saved?.id).toBeTruthy();
+  expect(listProjectPreviewComments(db, 'p').map((comment) => comment.id)).toContain(saved?.id);
 });
 
 it('cannot mint/admit creator facts as a commenting member', async () => {

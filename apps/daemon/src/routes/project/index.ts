@@ -27,6 +27,7 @@ import { hasValidShareGrant } from '../../nextore/share/service.js';
 import { normalizeAccess, normalizePermissionUrl } from '../../nextore/wire.js';
 import { invalidateAllProjectAccess } from '../../nextore/acl/invalidation.js';
 import { applySameOriginPreviewFrameHeaders } from '../../nextore-frame-guard.js';
+import { previewScopeMemberMismatch } from '../../preview-scope-member.js';
 import { resolveNextorePermissionUrl } from '../../nextore/authorization.js';
 import { resolveProductBrandName } from '../../nextore/branding-state.js';
 import { replaceLegacyDocumentTemplateBrand } from '../../nextore/legacy-document-brand.js';
@@ -7787,31 +7788,42 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
       const previewMemberId = (res.locals as {
         nextoreSession?: { memberId?: number };
       }).nextoreSession?.memberId;
-      const previewWorkspace = projectPreviewScopes.resolve(
-        project.id,
-        scope,
-        typeof previewMemberId === 'number' ? previewMemberId : null,
-      );
-      if (previewWorkspace === undefined) {
+      const scopeEntry = projectPreviewScopes.resolveEntry(project.id, scope);
+      if (!scopeEntry) {
         sendApiError(res, 404, 'PREVIEW_SCOPE_NOT_FOUND', 'preview scope not found');
         return;
       }
-      const authorityRequest = previewWorkspace
-        ? {
-            query: {
-              ...req.query,
-              workspaceId: previewWorkspace.workspaceId,
-              workspaceMemberId: previewWorkspace.workspaceMemberId,
-            },
-            get: req.get.bind(req),
-          }
-        : req;
-      if (!await authorizeProjectRequest(
-        authorityRequest,
-        res,
-        projectId,
-        { mode: 'read', allowNavigationQuery: true },
-      )) return;
+      // NEXTORE (NXD-D25): when a session is present it must be the member the
+      // scope was minted for. Opaque-origin preview documents cannot carry the
+      // SameSite session on their CSS/JS/font subresource requests, so for a
+      // scope-bound Nextore preview those reads authorize by the unguessable,
+      // short-lived scope itself. The scope is minted only after the normal
+      // project read check and remains read-only.
+      const hasSessionMember = typeof previewMemberId === 'number';
+      if (hasSessionMember && previewScopeMemberMismatch(scopeEntry, previewMemberId)) {
+        sendApiError(res, 404, 'PREVIEW_SCOPE_NOT_FOUND', 'preview scope not found');
+        return;
+      }
+      const scopeAuthorizesAsset = !hasSessionMember
+        && typeof scopeEntry.memberId === 'number';
+      if (!scopeAuthorizesAsset) {
+        const authorityRequest = scopeEntry.workspace
+          ? {
+              query: {
+                ...req.query,
+                workspaceId: scopeEntry.workspace.workspaceId,
+                workspaceMemberId: scopeEntry.workspace.workspaceMemberId,
+              },
+              get: req.get.bind(req),
+            }
+          : req;
+        if (!await authorizeProjectRequest(
+          authorityRequest,
+          res,
+          projectId,
+          { mode: 'read', allowNavigationQuery: true },
+        )) return;
+      }
       if (req.headers.origin === 'null') {
         res.header('Access-Control-Allow-Origin', '*');
       }

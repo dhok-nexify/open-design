@@ -2713,7 +2713,7 @@ const PROJECT_PREVIEW_ASSET_PATH_RE = /^\/projects\/([^/]+)\/preview\/([^/]+)\/.
 const PROJECT_RUN_SCOPED_EXPORT_PATH_RE =
   /^\/projects\/[^/]+\/export(?:\/(?:pptx|pdf-image|image))?$/u;
 
-function createProjectPreviewScopeRegistry() {
+export function createProjectPreviewScopeRegistry() {
   const scopes = new Map();
 
   function pruneExpired(now = Date.now()) {
@@ -2860,6 +2860,20 @@ function createProjectPreviewScopeRegistry() {
       if (entry.projectId !== String(projectId)) return undefined;
       if (previewScopeMemberMismatch(entry, memberId)) return undefined;
       return entry.workspace ?? null;
+    },
+    resolveEntry(projectId, scope) {
+      const key = String(scope || '');
+      const entry = scopes.get(key);
+      if (!entry) return null;
+      if (entry.expiresAt <= Date.now()) {
+        scopes.delete(key);
+        return null;
+      }
+      if (entry.projectId !== String(projectId)) return null;
+      return {
+        workspace: entry.workspace ?? null,
+        memberId: typeof entry.memberId === 'number' ? entry.memberId : null,
+      };
     },
   };
 }
@@ -5785,6 +5799,7 @@ export async function startServer({
       local: binding?.workspaceId
         ? resolveOptionalLocalWorkspaceRequestAuthority(req)
         : { ok: true, context: null },
+      allowMissingLocalContext: resolveEdition(process.env.OD_EDITION) === 'nextore',
     });
   };
   const resolveProjectCommentWorkspaceContext = (
@@ -10046,7 +10061,11 @@ export async function startServer({
     // status change, tombstone) to the cross-daemon relay.
     prepareCommentFile: async (projectId, filePath, context) => prepareLocalProjectCommentFile({
       db, projectId, filePath, context,
-      requireWorkspaceAuthority: Boolean(velaCliTeamProjectCatalog),
+      // The Nextore ACL already authorized the comment. Its readers have no
+      // workspace member identity to prove, so a local comment-file lifetime is
+      // the correct durable identity until Vela admission, if any, arrives.
+      requireWorkspaceAuthority: Boolean(velaCliTeamProjectCatalog)
+        && resolveEdition(process.env.OD_EDITION) !== 'nextore',
     }),
     resolveWorkspaceContext: resolveProjectCommentWorkspaceContext,
     resolveCurrentAuthorDisplayName: () => {

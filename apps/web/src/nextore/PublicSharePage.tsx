@@ -190,6 +190,11 @@ export function shareFileKind(fileName: string | null): 'pdf' | 'html' | 'image'
   return 'other';
 }
 
+function withSharePath(contentUrl: string | null, path: string | null): string | null {
+  if (!contentUrl || !path) return contentUrl;
+  return contentUrl + (contentUrl.includes('?') ? '&' : '?') + 'path=' + encodeURIComponent(path);
+}
+
 function viewerUrl(contentUrl: string, fileName: string | null): string {
   // Keep the browser's own PDF toolbar: readers use it for page jumps, zoom and
   // printing. Only the initial view is set, so the page fits the frame width.
@@ -419,6 +424,11 @@ export function PublicSharePage() {
   const previewOnly = view.status === 'ready' ? view.data.previewOnly : true;
   const isFolder = view.status === 'ready' && view.data.kind === 'folder';
   const openIndex = openItem ? currentItems.findIndex((entry) => entry.id === openItem.id) : -1;
+  // Folder shares serve HTML through an asset proxy. The item's path gives the
+  // daemon the base directory for its relative CSS/JS/font requests.
+  const openItemPath = openItem && isFolder
+    ? [...trail.map((entry) => entry.name), openItem.name].join('/')
+    : null;
 
   return (
     <div className={styles.shell}>
@@ -801,7 +811,13 @@ export function PublicSharePage() {
           ) : (
             <iframe
               className={styles.viewerFrame}
-              src={viewerUrl(openItem.contentUrl, openItem.name)}
+              src={viewerUrl(
+                withSharePath(
+                  openItem.contentUrl,
+                  shareFileKind(openItem.name) === 'html' ? openItemPath : null,
+                ) ?? '',
+                openItem.name,
+              )}
               title={openItem.name}
               {...frameProps(openItem.name)}
               referrerPolicy="no-referrer"

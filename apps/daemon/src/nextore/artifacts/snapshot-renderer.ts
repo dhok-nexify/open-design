@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
 import { inflateSync } from 'node:zlib';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdir, mkdtemp, open, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import { findRealTagOffset, HTML_TAG_PATTERNS } from '@open-design/contracts/runtime/html-injection-points';
@@ -75,6 +75,11 @@ export interface ChromiumRenderOptions {
   /** Print page size in CSS pixels; defaults to 1200 x 1600 (desktop width). */
   pageWidth?: number;
   pageHeight?: number;
+  /**
+   * Root that every relative asset URL is allowed to read. The snapshot route
+   * passes the project root; a direct caller defaults to the HTML's directory.
+   */
+  projectRoot?: string;
   /** Containers without a user namespace need this; off unless asked for. */
   noSandbox?: boolean;
   log?: (message: string) => void;
@@ -87,6 +92,39 @@ export interface RenderedPdf {
   bytes: number;
   /** Temp directory that owns `path`; the caller removes it when done. */
   workDir: string;
+}
+
+const SNAPSHOT_MIME_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.cjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.pdf': 'application/pdf',
+};
+
+function snapshotMimeType(filePath: string): string {
+  return SNAPSHOT_MIME_TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
 }
 
 /** Names tried on PATH and in the usual install locations, in order. */
@@ -242,24 +280,98 @@ export async function renderHtmlToPdf(
   // keeps snap-confined Chromium working under systemd.
   const xdgDir = join(workDir, 'xdg');
   await mkdir(xdgDir, { recursive: true, mode: 0o700 }).catch(() => {});
-  // Render a copy that carries the print rules: a page the width of the design
-  // (nothing clipped or scaled), no browser header/footer, and exact colours
-  // (artifacts use gradients and dark surfaces). The <base> keeps relative
-  // CSS/images/fonts resolving from the artifact's own directory.
+  // Serve the project over loopback instead of opening a file:// URL. Chromium
+  // restricts relative stylesheets, module scripts and fetches from file
+  // documents even with --allow-file-access-from-files; an HTTP origin gives
+  // the print copy the same asset resolution a reader gets, so a multi-file
+  // prototype's PDF is styled rather than a bare shell.
+  const projectRoot = resolve(options.projectRoot ?? dirname(htmlPath));
+  const relativeHtmlPath = relative(projectRoot, htmlPath);
+  if (!relativeHtmlPath || relativeHtmlPath.startsWith('..') || isAbsolute(relativeHtmlPath)) {
+    throw new SnapshotRenderError('source_missing', 'The artifact file is outside its project root.');
+  }
+  // A random prefix keeps the short-lived loopback server from exposing the
+  // whole project to any local process that happens to scan the port. Every
+  // relative URL in the print document stays under this prefix.
+  const assetPrefix = '/__od-snapshot-' + randomUUID() + '/';
+  const printUrlPath = assetPrefix + relativeHtmlPath.split(sep).map(encodeURIComponent).join('/');
+
+  // A page the width of the design (nothing clipped or scaled), no browser
+  // header/footer, and exact colours (artifacts use gradients and dark
+  // surfaces). Relative URLs now resolve against the loopback URL, so no
+  // <base> override is needed.
   const pageWidth = options.pageWidth ?? 1200;
   const pageHeight = options.pageHeight ?? 1600;
   const printCss = '<style data-od-print>@page{size:' + pageWidth + 'px ' + pageHeight
     + 'px;margin:0}html,body{margin:0!important;padding:0!important;background:#fff!important}'
     + '*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}</style>';
   let sourceHtml = await readFile(htmlPath, 'utf8');
-  const baseHref = pathToFileURL(dirname(htmlPath) + sep).href;
-  const baseTag = '<base href="' + baseHref + '">';
   const headClose = findRealTagOffset(sourceHtml, HTML_TAG_PATTERNS.headClose);
   sourceHtml = headClose >= 0
-    ? sourceHtml.slice(0, headClose) + baseTag + printCss + sourceHtml.slice(headClose)
-    : baseTag + printCss + sourceHtml;
-  const printPath = join(workDir, 'print-' + randomUUID() + '.html');
-  await writeFile(printPath, sourceHtml, 'utf8');
+    ? sourceHtml.slice(0, headClose) + printCss + sourceHtml.slice(headClose)
+    : printCss + sourceHtml;
+
+  let snapshotServer: Server | null = createServer(async (request, response) => {
+    try {
+      const requestPath = decodeURIComponent(
+        new URL(request.url ?? '/', 'http://127.0.0.1').pathname,
+      );
+      if (!requestPath.startsWith(assetPrefix)) {
+        response.writeHead(404).end();
+        return;
+      }
+      if (requestPath === printUrlPath) {
+        const body = Buffer.from(sourceHtml, 'utf8');
+        response.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-length': String(body.length),
+        });
+        response.end(request.method === 'HEAD' ? undefined : body);
+        return;
+      }
+      const requested = requestPath.slice(assetPrefix.length).replace(/^\/+/, '');
+      const absolute = resolve(projectRoot, requested);
+      if (absolute !== projectRoot && !absolute.startsWith(projectRoot + sep)) {
+        response.writeHead(404).end();
+        return;
+      }
+      const info = await stat(absolute);
+      if (!info.isFile()) {
+        response.writeHead(404).end();
+        return;
+      }
+      response.writeHead(200, {
+        'content-type': snapshotMimeType(absolute),
+        'content-length': String(info.size),
+      });
+      if (request.method === 'HEAD') {
+        response.end();
+        return;
+      }
+      createReadStream(absolute).pipe(response);
+    } catch {
+      if (!response.headersSent) response.writeHead(404);
+      response.end();
+    }
+  });
+  await new Promise<void>((resolveListen, rejectListen) => {
+    snapshotServer!.once('error', rejectListen);
+    snapshotServer!.listen(0, '127.0.0.1', () => resolveListen());
+  });
+  const serverAddress = snapshotServer.address();
+  if (!serverAddress || typeof serverAddress === 'string') {
+    snapshotServer.close();
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    throw new SnapshotRenderError('render_failed', 'The snapshot asset server did not bind a port.');
+  }
+  const targetUrl = 'http://127.0.0.1:' + serverAddress.port + printUrlPath;
+  const closeServer = async (): Promise<void> => {
+    const active = snapshotServer;
+    snapshotServer = null;
+    if (!active) return;
+    active.closeAllConnections?.();
+    await new Promise<void>((resolveClose) => active.close(() => resolveClose()));
+  };
 
   const args = [
     '--headless=new',
@@ -269,12 +381,10 @@ export async function renderHtmlToPdf(
     '--print-to-pdf-no-header',
     '--disable-extensions',
     '--user-data-dir=' + profileDir,
-    // Local assets (CSS, images, fonts) sit next to the HTML file.
-    '--allow-file-access-from-files',
     '--virtual-time-budget=5000',
     '--print-to-pdf=' + pdfPath,
     ...((options.noSandbox ?? process.env.OD_CHROMIUM_NO_SANDBOX === '1') ? ['--no-sandbox'] : []),
-    pathToFileURL(printPath).href,
+    targetUrl,
   ];
 
   try {
@@ -305,8 +415,10 @@ export async function renderHtmlToPdf(
         'The rendered page contains no text. The artifact likely relies on client-side rendering or animations that did not finish; publish the source again and retry.',
       );
     }
+    await closeServer();
     return { path: pdfPath, bytes: info.size, workDir };
   } catch (error) {
+    await closeServer().catch(() => {});
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
     if (error instanceof SnapshotRenderError) throw error;
     throw new SnapshotRenderError('render_failed',

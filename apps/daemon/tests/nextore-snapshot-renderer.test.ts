@@ -1,8 +1,7 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -61,7 +60,7 @@ describe('snapshot renderer', () => {
     expect(result.bytes).toBeGreaterThan(0);
     expect(seen.args).toContain('--headless=new');
     expect(seen.args).toContain('--no-pdf-header-footer');
-    expect(seen.args.some((arg) => arg.startsWith('file://'))).toBe(true);
+    expect(seen.args.some((arg) => /^http:\/\/127\.0\.0\.1:\d+\/__od-snapshot-[^/]+\/artifact\.html$/u.test(arg))).toBe(true);
     expect(existsSync(result.path)).toBe(true);
     await rm(result.workDir, { recursive: true, force: true });
   });
@@ -151,15 +150,39 @@ describe('snapshot renderer', () => {
       executable: process.execPath,
       run: async (_executable, args) => {
         const pdfTarget = args.find((arg) => arg.startsWith('--print-to-pdf='))!.slice('--print-to-pdf='.length);
-        const printUrl = args.find((arg) => arg.startsWith('file://') && arg.endsWith('.html'))!;
-        printed = await readFile(fileURLToPath(printUrl), 'utf8');
+        const printUrl = args.find((arg) => /^http:\/\/127\.0\.0\.1:\d+\/__od-snapshot-[^/]+\/artifact\.html$/u.test(arg))!;
+        printed = await (await fetch(printUrl)).text();
         await writeFile(pdfTarget, textPdf());
       },
     });
 
-    const injected = printed.indexOf('<base ');
+    const injected = printed.indexOf('<style data-od-print>');
     expect(injected).toBeGreaterThan(printed.indexOf('</script>'));
     expect(injected).toBeLessThan(printed.lastIndexOf('</head>'));
+  });
+
+  it('serves a multi-file artifact and its relative CSS over the render origin', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'od-snapshot-assets-'));
+    await mkdir(join(dir, 'assets'), { recursive: true });
+    const file = join(dir, 'index.html');
+    await writeFile(
+      file,
+      '<!doctype html><html><head><link rel="stylesheet" href="assets/site.css"></head><body>Styled</body></html>',
+      'utf8',
+    );
+    await writeFile(join(dir, 'assets', 'site.css'), 'body{background:#123456}', 'utf8');
+    let assetBody = '';
+    await renderHtmlToPdf(file, {
+      executable: process.execPath,
+      run: async (_executable, args) => {
+        const pdfTarget = args.find((arg) => arg.startsWith('--print-to-pdf='))!.slice('--print-to-pdf='.length);
+        const printUrl = args.find((arg) => /^http:\/\/127\.0\.0\.1:\d+\/__od-snapshot-[^/]+\/index\.html$/u.test(arg))!;
+        const assetUrl = new URL('assets/site.css', printUrl).toString();
+        assetBody = await (await fetch(assetUrl)).text();
+        await writeFile(pdfTarget, textPdf());
+      },
+    });
+    expect(assetBody).toBe('body{background:#123456}');
   });
 
   it('resolves an explicit existing binary and rejects a missing one', () => {

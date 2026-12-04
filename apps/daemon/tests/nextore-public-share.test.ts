@@ -155,6 +155,56 @@ describe('public share routes', () => {
     expect(client.fetchPublicShareItemContent).toHaveBeenCalledWith('key-folder', 12, undefined);
   });
 
+  it('serves a folder HTML with a shared base and the opaque-origin storage shim', async () => {
+    const client = clientStub({
+      fetchPublicShareItemContent: async () => new Response(
+        '<!doctype html><html><head><link rel="stylesheet" href="assets/site.css"></head><body>Shared</body></html>',
+        { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
+      ),
+    });
+    const base = await startApp(client);
+    const response = await fetch(base + '/api/public-share/key-folder/item/11/content?path=index.html');
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<base href="/api/public-share/key-folder/asset/">');
+    expect(html).toContain('data-od-sandbox-shim');
+    expect(html).toContain('Shared');
+  });
+
+  it('resolves and streams a relative asset inside a shared folder', async () => {
+    const client = clientStub({
+      describePublicShare: async () => ({
+        kind: 'folder',
+        fileName: 'Project One',
+        previewOnly: true,
+        expiresAt: null,
+        items: [
+          { id: 11, name: 'index.html', kind: 'file' },
+          { id: 20, name: 'assets', kind: 'folder' },
+        ],
+      }),
+      describePublicShareItem: async (_key, itemId) => itemId === 20
+        ? {
+            kind: 'folder',
+            fileName: 'assets',
+            previewOnly: true,
+            expiresAt: null,
+            items: [{ id: 21, name: 'site.css', kind: 'file' }],
+          }
+        : { kind: 'file', fileName: 'x', previewOnly: true, expiresAt: null, items: [] },
+      fetchPublicShareItemContent: async (_key, itemId) => new Response(
+        itemId === 21 ? 'body{background:#fff}' : 'wrong',
+        { status: 200, headers: { 'content-type': 'text/css; charset=utf-8' } },
+      ),
+    });
+    const base = await startApp(client);
+    const response = await fetch(base + '/api/public-share/key-folder/asset/assets/site.css');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/css; charset=utf-8');
+    expect(await response.text()).toBe('body{background:#fff}');
+    expect(client.fetchPublicShareItemContent).toHaveBeenCalledWith('key-folder', 21, undefined);
+  });
+
   it('answers 410 with the NexTore fallback when the key is gone', async () => {
     const base = await startApp(clientStub({
       describePublicShare: async () => {

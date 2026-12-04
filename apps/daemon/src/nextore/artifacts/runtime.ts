@@ -42,6 +42,7 @@ import {
   resolvePublishableArtifacts,
   type NextoreDeliverableSnapshot,
 } from './registry.js';
+import { collectReleaseStaticAssets, releaseAssetArtifactId } from './release-assets.js';
 import { resolveMemberAccessToken } from './session-access.js';
 import { buildNextoreArtifactStatus } from './status.js';
 import {
@@ -235,6 +236,26 @@ export class NextoreArtifactRuntime {
         artifactId: artifact.artifactId,
         mimeType: artifact.mimeType,
         contentHash: contentHash ?? '',
+      });
+    }
+    // Releases also need the static tree the HTML references. The agent's
+    // exportedFiles list is not a complete dependency map: prototypes commonly
+    // keep CSS/JS under assets/ and fonts/images beside or below it. Freeze
+    // those bytes with the manifest so the ZIP and the public page are not a
+    // shell that points at files the recipient does not have.
+    const staticAssets = collectReleaseStaticAssets(
+      input.projectRoot,
+      artifacts.map((artifact) => artifact.relativePath),
+    );
+    const manifestPaths = new Set(manifest.map((file) => file.relativePath));
+    for (const asset of staticAssets) {
+      if (manifestPaths.has(asset.relativePath)) continue;
+      manifestPaths.add(asset.relativePath);
+      manifest.push({
+        relativePath: asset.relativePath,
+        artifactId: releaseAssetArtifactId(asset.relativePath),
+        mimeType: asset.mimeType,
+        contentHash: asset.contentHash,
       });
     }
     if (artifacts.length > 0) {
@@ -745,7 +766,12 @@ export class NextoreArtifactRuntime {
     const projectRoot = this.deps.resolveProjectRoot?.(projectId);
     if (!projectRoot) return null;
 
-    const files = [];
+    const files: Array<{
+      relativePath: string;
+      artifactId: string;
+      mimeType: string;
+      contentHash: string;
+    }> = [];
     for (const row of listNextoreArtifacts(this.deps.db, projectId)) {
       if (row.representation !== 'source' || row.status !== 'published') continue;
       if (row.artifactId.startsWith('release:') || row.relativePath.startsWith('Releases/')) {
@@ -761,6 +787,21 @@ export class NextoreArtifactRuntime {
         artifactId: row.artifactId,
         mimeType: mimeTypeFor(row.relativePath),
         contentHash,
+      });
+    }
+    const staticAssets = collectReleaseStaticAssets(
+      projectRoot,
+      files.map((file) => file.relativePath),
+    );
+    const filePaths = new Set(files.map((file) => file.relativePath));
+    for (const asset of staticAssets) {
+      if (filePaths.has(asset.relativePath)) continue;
+      filePaths.add(asset.relativePath);
+      files.push({
+        relativePath: asset.relativePath,
+        artifactId: releaseAssetArtifactId(asset.relativePath),
+        mimeType: asset.mimeType,
+        contentHash: asset.contentHash,
       });
     }
     if (files.length === 0) return null;
