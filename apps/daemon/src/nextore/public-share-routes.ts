@@ -99,9 +99,12 @@ function mintUnlock(key: string, password: string): string {
   return token;
 }
 
-function passwordFor(request: { query: unknown; params: unknown }, key: string): string | undefined {
+function tokenFor(request: { query: unknown; params: unknown }): string | null {
   const query = request.query as { t?: unknown };
-  const token = typeof query?.t === 'string' ? query.t : '';
+  return typeof query?.t === 'string' && query.t ? query.t : null;
+}
+
+function passwordForToken(key: string, token: string | null): string | undefined {
   if (!token) return undefined;
   const entry = unlockTokens.get(token);
   if (!entry) return undefined;
@@ -110,6 +113,10 @@ function passwordFor(request: { query: unknown; params: unknown }, key: string):
     return undefined;
   }
   return entry.password;
+}
+
+function passwordFor(request: { query: unknown; params: unknown }, key: string): string | undefined {
+  return passwordForToken(key, tokenFor(request));
 }
 
 function shareItems(node: ModuleNode | null): Array<{ id: number; name: string; kind: 'file' | 'folder' }> {
@@ -141,14 +148,15 @@ function normalizeSharePath(value: string): string | null {
   return decoded.join('/');
 }
 
-function assetBaseHref(key: string, relativePath: string): string {
+function assetBaseHref(key: string, relativePath: string, token: string | null): string {
   const directory = relativePath.includes('/')
     ? relativePath.slice(0, relativePath.lastIndexOf('/'))
     : '';
   const suffix = directory
     ? directory.split('/').map((segment) => encodeURIComponent(segment)).join('/') + '/'
     : '';
-  return '/api/public-share/' + encodeURIComponent(key) + '/asset/' + suffix;
+  const tokenSegment = token ? 't/' + encodeURIComponent(token) + '/' : '';
+  return '/api/public-share/' + encodeURIComponent(key) + '/asset/' + tokenSegment + suffix;
 }
 
 /**
@@ -351,8 +359,49 @@ export function registerNextorePublicShareRoutes(
       () => deps.client.fetchPublicShareItemContent(key, itemId, passwordFor(req, key)),
       deps,
       res,
-      relativePath ? assetBaseHref(key, relativePath) : null,
+      relativePath ? assetBaseHref(key, relativePath, tokenFor(req)) : null,
     );
+  });
+
+  const serveAsset = async (
+    req: Parameters<typeof passwordFor>[0],
+    res: Response,
+    key: string,
+    relativePath: string,
+    password: string | undefined,
+  ): Promise<void> => {
+    try {
+      const itemId = await resolveAssetItem(deps.client, key, relativePath, password);
+      if (itemId === null) {
+        res.status(404).json({ error: 'asset_not_found' });
+        return;
+      }
+      await sendContent(
+        key,
+        () => deps.client.fetchPublicShareItemContent(key, itemId, password),
+        deps,
+        res,
+        null,
+      );
+    } catch (error) {
+      res.status(statusFor(error)).json(failure(deps.client, key, error));
+    }
+  };
+
+  app.get(/^\/api\/public-share\/([^/]+)\/asset\/t\/([^/]+)\/(.+)$/u, async (req, res: Response) => {
+    const params = req.params as unknown as { 0?: string; 1?: string; 2?: string };
+    let key = String(params[0] ?? '');
+    try {
+      key = decodeURIComponent(key);
+    } catch {
+      // Keep the encoded key; the module will reject it.
+    }
+    const relativePath = normalizeSharePath(String(params[2] ?? ''));
+    if (!key || !relativePath) {
+      res.status(400).json({ error: 'invalid_asset' });
+      return;
+    }
+    await serveAsset(req, res, key, relativePath, passwordForToken(key, String(params[1] ?? '')));
   });
 
   app.get(/^\/api\/public-share\/([^/]+)\/asset\/(.+)$/u, async (req, res: Response) => {
@@ -368,22 +417,7 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_asset' });
       return;
     }
-    try {
-      const itemId = await resolveAssetItem(deps.client, key, relativePath, passwordFor(req, key));
-      if (itemId === null) {
-        res.status(404).json({ error: 'asset_not_found' });
-        return;
-      }
-      await sendContent(
-        key,
-        () => deps.client.fetchPublicShareItemContent(key, itemId, passwordFor(req, key)),
-        deps,
-        res,
-        null,
-      );
-    } catch (error) {
-      res.status(statusFor(error)).json(failure(deps.client, key, error));
-    }
+    await serveAsset(req, res, key, relativePath, passwordFor(req, key));
   });
 
   async function sendContent(

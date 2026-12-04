@@ -171,6 +171,55 @@ describe('public share routes', () => {
     expect(html).toContain('Shared');
   });
 
+  it('propagates the unlock token through the HTML base and asset path', async () => {
+    const client = clientStub({
+      describePublicShare: async () => ({
+        kind: 'folder',
+        fileName: 'Protected project',
+        previewOnly: true,
+        expiresAt: null,
+        items: [
+          { id: 11, name: 'index.html', kind: 'file' },
+          { id: 20, name: 'assets', kind: 'folder' },
+        ],
+      }),
+      describePublicShareItem: async (_key, itemId) => itemId === 20
+        ? {
+            kind: 'folder',
+            fileName: 'assets',
+            previewOnly: true,
+            expiresAt: null,
+            items: [{ id: 21, name: 'site.css', kind: 'file' }],
+          }
+        : { kind: 'file', fileName: 'x', previewOnly: true, expiresAt: null, items: [] },
+      fetchPublicShareItemContent: async (_key, itemId) => new Response(
+        itemId === 11 ? '<html><head></head><body>Protected</body></html>' : 'body{color:#000}',
+        { status: 200, headers: { 'content-type': itemId === 11 ? 'text/html' : 'text/css' } },
+      ),
+    });
+    const base = await startApp(client);
+    const unlock = await fetch(base + '/api/public-share/key-protected/unlock', {
+      method: 'POST',
+      headers: { 'x-share-password': 'secret' },
+    });
+    expect(unlock.status).toBe(200);
+    const { token } = await unlock.json() as { token: string };
+    expect(token).toBeTruthy();
+
+    const html = await fetch(
+      base + '/api/public-share/key-protected/item/11/content?path=index.html&t=' + encodeURIComponent(token),
+    );
+    expect(html.status).toBe(200);
+    const htmlBody = await html.text();
+    expect(htmlBody).toContain('/asset/t/' + encodeURIComponent(token) + '/');
+
+    const asset = await fetch(
+      base + '/api/public-share/key-protected/asset/t/' + encodeURIComponent(token) + '/assets/site.css',
+    );
+    expect(asset.status).toBe(200);
+    expect(await asset.text()).toBe('body{color:#000}');
+  });
+
   it('resolves and streams a relative asset inside a shared folder', async () => {
     const client = clientStub({
       describePublicShare: async () => ({
