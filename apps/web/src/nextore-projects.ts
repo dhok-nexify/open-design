@@ -163,6 +163,10 @@ export async function fetchNextoreProjectListing(
               name: workspace.name,
               type: workspace.type,
               sharedOnly: workspace.sharedOnly === true,
+              // Keep the module's create right: the create gate reads it, and
+              // rebuilding the object without it silently re-enabled creation
+              // in read-only workspaces.
+              canCreateProject: workspace.canCreateProject !== false,
             }))
         : [],
       remoteWithoutLocal: Array.isArray(body.remoteWithoutLocal) ? body.remoteWithoutLocal : [],

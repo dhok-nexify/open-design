@@ -16,6 +16,26 @@ const listing = {
   localWithoutRemote: [],
 };
 
+describe('fetchNextoreProjectListing', () => {
+  it('keeps the workspace create right through the response parse', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      projects: [],
+      workspaces: [
+        { id: 288082, name: 'test', type: 'team', readable: true, canCreateProject: false },
+        { id: 331062, name: 'Mine', type: 'personal', readable: true, canCreateProject: true },
+        { id: 7, name: 'Old daemon', type: 'team' },
+      ],
+      remoteWithoutLocal: [],
+      localWithoutRemote: [],
+    }), { status: 200, headers: { 'content-type': 'application/json' } }));
+
+    const parsed = await fetchNextoreProjectListing(fetchImpl as unknown as typeof fetch);
+
+    expect(parsed?.workspaces?.map((workspace) => workspace.canCreateProject))
+      .toEqual([false, true, true]);
+  });
+});
+
 describe('remoteOnlyProjects', () => {
   it('keeps only projects without local content and with a name', () => {
     expect(remoteOnlyProjects(listing).map((p) => p.designerProjectId)).toEqual(['local-b']);
@@ -110,7 +130,13 @@ describe('fetchNextoreProjectListing', () => {
     const result = await fetchNextoreProjectListing(fetchImpl as never);
     expect(result?.projects).toHaveLength(1);
     expect(result?.workspaces).toEqual([
-      { id: 9, name: 'admin Workspace', type: 'personal', sharedOnly: true },
+      {
+        id: 9,
+        name: 'admin Workspace',
+        type: 'personal',
+        sharedOnly: true,
+        canCreateProject: true,
+      },
     ]);
     expect(result?.remoteWithoutLocal).toEqual([]);
     expect(fetchImpl).toHaveBeenCalledWith('/api/nextore/projects', expect.anything());
