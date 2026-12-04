@@ -216,8 +216,16 @@ export function HtmlProjectCoverFrame({
   // Old daemons can still use explicit Motion metadata as a fallback.
   const motionVideo = (detectedMotion?.src === src ? detectedMotion?.video : undefined)
     ?? (motionThumbnail && Boolean(motionSize));
-  const frameSrc = motionVideo && src
-    ? appendResourceQuery(src, 'odMotionPreview=1&odMotionThumbnail=1') : src;
+  let frameSrc = src;
+  if (src && motionVideo) {
+    frameSrc = appendResourceQuery(src, 'odMotionPreview=1&odMotionThumbnail=1');
+  } else if (src && !/[?&]odPreviewBridge=/.test(src)) {
+    // Cover iframes are sandboxed without allow-same-origin. Their relative
+    // stylesheets/scripts would otherwise hit /raw/assets without a session and
+    // be blocked by ORB. Ask for the preview base + storage shim so those
+    // subresources use the scope-authorized /preview path.
+    frameSrc = appendResourceQuery(src, 'odPreviewBridge=scroll&odPreviewBridge=sandbox');
+  }
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const onSizeRef = useRef(onMotionSize);
   onSizeRef.current = onMotionSize;

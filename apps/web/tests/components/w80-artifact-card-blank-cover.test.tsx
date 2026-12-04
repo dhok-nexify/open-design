@@ -251,7 +251,7 @@ describe('反向对照 · 产品行为原样', () => {
       return found!;
     });
     // 降级读的是工作区**最新**那一份。
-    expect(frame.getAttribute('src')).toBe(raw('landing.html'));
+    expect(frame.getAttribute('src')).toBe(`${raw('landing.html')}&odPreviewBridge=scroll&odPreviewBridge=sandbox`);
     // 不是文档卡那种「图标 + 文件名」的兜底。
     expect(card.querySelector('.artifact-card-doc')).toBeNull();
     // 一个字的失败文案都不许有。

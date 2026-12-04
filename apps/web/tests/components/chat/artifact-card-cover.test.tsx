@@ -112,7 +112,7 @@ describe('产物卡的封面', () => {
     const card = screen.getByTestId('artifact-card-index.html');
     await waitFor(() => expect(card.querySelector('iframe')).not.toBeNull());
     const iframe = card.querySelector('iframe')!;
-    expect(iframe.getAttribute('src')).toBe('/api/projects/proj-1/raw/index.html');
+    expect(iframe.getAttribute('src')).toBe('/api/projects/proj-1/raw/index.html?odPreviewBridge=scroll&odPreviewBridge=sandbox');
     expect(iframe.hasAttribute('data-od-active')).toBe(false);
     expect(iframe.style.height).toBe('');
   });
