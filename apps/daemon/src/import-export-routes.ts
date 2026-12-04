@@ -46,6 +46,11 @@ import {
   type StandaloneVendorAssetReader,
 } from './artifacts/standalone-html.js';
 import {
+  OfflineSnapshotError,
+  createOfflineSnapshotStore,
+} from './artifacts/offline-snapshot.js';
+import { mimeFor, resolveProjectDir } from './projects.js';
+import {
   buildDeckRenderInput,
   buildScreenshotPdf,
   buildScreenshotPptx,
@@ -682,6 +687,10 @@ export function registerProjectExportRoutes(app: Express, ctx: RegisterProjectEx
   const { db } = ctx;
   const { sendApiError } = ctx.http;
   const { PROJECTS_DIR, RUNTIME_DATA_DIR_CANONICAL } = ctx.paths;
+  const offlineSnapshots = createOfflineSnapshotStore({
+    dataDir: RUNTIME_DATA_DIR_CANONICAL,
+    mimeFor,
+  });
   const { fs, path } = ctx.node;
   const { randomId } = ctx.ids;
   const { getProject } = ctx.projectStore;
@@ -1691,6 +1700,112 @@ export function registerProjectExportRoutes(app: Express, ctx: RegisterProjectEx
     }
 
     await handleScreenshotExport(res, 'image', req.params.id, { authority, body: req.body });
+  });
+
+  // Project-scoped offline snapshot for multi-page artifacts. The entry and
+  // every same-project file are frozen under an unguessable token, so links,
+  // module imports, and relative asset URLs keep working without cookies and
+  // without falling back to the live /raw tree.
+  app.post('/api/projects/:id/offline-snapshots', async (req, res) => {
+    const authority = await authorizeExportRead(req, res, {
+      deriveWorkspaceFromProject: true,
+      toolEndpoint: PROJECT_EXPORT_TOOL_ENDPOINT,
+    });
+    if (!authority) return;
+    const projectId = req.params.id;
+    if (!isSafeId(projectId)) {
+      return sendApiError(res, 400, 'BAD_REQUEST', 'invalid project id');
+    }
+    const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : '';
+    if (!fileName) {
+      return sendApiError(res, 400, 'BAD_REQUEST', 'fileName required');
+    }
+    const project = getProject(db, projectId);
+    if (!project) {
+      return sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'project not found');
+    }
+    const files = await listFiles(PROJECTS_DIR, projectId, { metadata: project.metadata }) as Array<{
+      path: string;
+      mime: string;
+      size: number;
+      mtime: number;
+    }>;
+    const entry = files.find((file) => file.path === fileName);
+    if (!entry) {
+      return sendApiError(res, 404, 'FILE_NOT_FOUND', 'HTML entry not found: ' + fileName);
+    }
+    if (!entry.mime.startsWith('text/html')) {
+      return sendApiError(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'offline snapshots only support HTML entry files');
+    }
+    const projectRoot = resolveProjectDir(PROJECTS_DIR, projectId, project.metadata);
+    try {
+      const snapshot = await offlineSnapshots.create({
+        projectId,
+        projectRoot,
+        entryPath: fileName,
+        files: files.map((file) => ({ path: file.path, size: file.size, mtime: file.mtime })),
+      });
+      res.status(201).json(snapshot);
+    } catch (error) {
+      if (error instanceof OfflineSnapshotError) {
+        return sendApiError(
+          res,
+          error.status,
+          error.code,
+          error.message,
+          error.details ? { details: error.details } : undefined,
+        );
+      }
+      return sendApiError(res, 500, 'INTERNAL_ERROR', String((error as Error)?.message || error));
+    }
+  });
+
+  // Token-scoped snapshot reads live outside /api so the opaque-origin
+  // artifact iframe can load CSS, module scripts, fonts, and images without a
+  // session cookie or the /api Origin guard. Tokens are unguessable and expire.
+  app.use('/offline-snapshots', async (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const mounted = req.path.replace(/^\/+/, '');
+    const slash = mounted.indexOf('/');
+    if (slash <= 0) {
+      res.status(404).type('text/plain').send('Snapshot not found');
+      return;
+    }
+    const token = mounted.slice(0, slash);
+    const requestPath = mounted.slice(slash + 1);
+    try {
+      const file = await offlineSnapshots.resolve(token, requestPath);
+      const textual = /^(?:text\/|application\/(?:javascript|json|xml)|image\/svg)/iu.test(file.mime);
+      const contentType = /charset=/iu.test(file.mime)
+        ? file.mime
+        : file.mime + (textual ? '; charset=utf-8' : '');
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', String(file.size));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      if (/^text\/html/iu.test(file.mime)) {
+        res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms');
+      }
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      createReadStream(file.absolutePath)
+        .once('error', (error) => {
+          if (!res.headersSent) res.status(500).end();
+          else res.destroy(error);
+        })
+        .pipe(res);
+    } catch (error) {
+      if (error instanceof OfflineSnapshotError) {
+        res.status(error.status).type('text/plain').send(error.message);
+        return;
+      }
+      res.status(500).type('text/plain').send('Snapshot read failed');
+    }
   });
 
   // A true one-file HTML export: every required same-project dependency is

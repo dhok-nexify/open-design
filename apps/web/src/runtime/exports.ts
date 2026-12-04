@@ -27,7 +27,10 @@ import {
   printHostPdf,
   subscribeHostDownloads,
 } from '@open-design/host';
-import type { WorkspaceCollabContext } from '@open-design/contracts';
+import type {
+  OfflineSnapshotResponse,
+  WorkspaceCollabContext,
+} from '@open-design/contracts';
 import { NEXTORE_WEB_EDITION } from '../nextore/features';
 import {
   workspaceProjectHeaders,
@@ -117,13 +120,18 @@ export function exportAsHtml(html: string, title: string): void {
   triggerDownload(blob, `${safeFilename(title, 'artifact')}.html`);
 }
 
-export async function exportProjectAsHtml(opts: {
+type StandaloneHtmlExportOptions = {
   projectId: string;
   filePath: string;
   fallbackTitle: string;
   versionId?: string;
   workspaceContext?: WorkspaceCollabContext | null;
-}): Promise<DownloadExportResult> {
+};
+
+async function requestStandaloneHtmlBlob(opts: StandaloneHtmlExportOptions): Promise<{
+  blob: Blob;
+  filename: string;
+}> {
   const url = `/api/projects/${encodeURIComponent(opts.projectId)}/export/html`;
   const resp = await fetch(url, {
     method: 'POST',
@@ -150,7 +158,60 @@ export async function exportProjectAsHtml(opts: {
   const blob = await resp.blob();
   const filename = filenameFromContentDisposition(resp)
     ?? `${safeFilename(opts.fallbackTitle, 'artifact')}.html`;
+  return { blob, filename };
+}
+
+/**
+ * Fetch the daemon's self-contained HTML bundle for an artifact instead of
+ * the raw entry file. Every same-project dependency is embedded, so a
+ * Blob-backed preview tab does not depend on live /raw or preview-scope
+ * requests.
+ */
+export async function fetchStandaloneArtifactHtml(
+  opts: StandaloneHtmlExportOptions,
+): Promise<string> {
+  const { blob } = await requestStandaloneHtmlBlob(opts);
+  return blob.text();
+}
+
+export async function exportProjectAsHtml(
+  opts: StandaloneHtmlExportOptions,
+): Promise<DownloadExportResult> {
+  const { blob, filename } = await requestStandaloneHtmlBlob(opts);
   return saveExportDownload(blob, filename);
+}
+
+/**
+ * Create an immutable, token-scoped snapshot of a multi-page project. The
+ * daemon freezes the whole project tree and returns a same-origin entry URL,
+ * so page-to-page navigation and relative resources work without live /raw
+ * requests or cookies.
+ */
+export async function createOfflineSnapshot(opts: {
+  projectId: string;
+  filePath: string;
+  workspaceContext?: WorkspaceCollabContext | null;
+}): Promise<OfflineSnapshotResponse> {
+  const url = `/api/projects/${encodeURIComponent(opts.projectId)}/offline-snapshots`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(opts.workspaceContext ? workspaceProjectHeaders(opts.workspaceContext) : {}),
+    },
+    body: JSON.stringify({ fileName: opts.filePath }),
+  });
+  if (!resp.ok) {
+    let message = `offline snapshot request failed (${resp.status})`;
+    try {
+      const body = await resp.json();
+      if (body?.error?.message) message = String(body.error.message);
+    } catch {
+      // Keep the status-based fallback when the response is not JSON.
+    }
+    throw new Error(message);
+  }
+  return await resp.json() as OfflineSnapshotResponse;
 }
 
 // A file is treated as a preview-chrome wrapper only when it lives inside
@@ -1100,6 +1161,24 @@ function sourceLooksLikeStructuredDeck(source: string): boolean {
   );
 }
 
+/**
+ * True when the entry document links or posts to another local HTML page.
+ * Those navigations cannot be represented by a single-file bundle, so Present
+ * routes them through the daemon's multi-page offline snapshot instead.
+ */
+export function sourceNeedsOfflineSnapshot(source: string | null | undefined): boolean {
+  if (!source) return false;
+  const referenceRe = /(?:^|[\s<])(?:href|action)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/giu;
+  for (const match of source.matchAll(referenceRe)) {
+    const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+    if (!raw || raw.startsWith('#') || raw.startsWith('?')) continue;
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(raw)) continue;
+    const pathname = raw.split(/[?#]/u, 1)[0] ?? '';
+    if (/\.html?$/iu.test(pathname)) return true;
+  }
+  return false;
+}
+
 export function sourceLooksLikeExportableDeck(source: string | null | undefined): boolean {
   if (!source) return false;
   return sourceLooksLikeStructuredDeck(source) || /\bdata-screen-label\s*=/i.test(source);
@@ -1471,6 +1550,122 @@ export function openSandboxedPreviewInNewTab(
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank', 'noopener,noreferrer');
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function buildPreviewErrorDocument(title: string, message: string): string {
+  const safeTitle = escapeHtmlAttribute(title || 'Preview');
+  const safeMessage = escapeHtmlAttribute(message);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${safeTitle}</title>
+  <style>
+    :root{color-scheme:light dark}html,body{margin:0;min-height:100%;background:#f7f7f8;color:#1f2933;font:15px/1.55 ui-sans-serif,system-ui,sans-serif}
+    main{max-width:640px;margin:12vh auto;padding:28px;border:1px solid #d9dde3;border-radius:14px;background:#fff;box-shadow:0 18px 50px rgba(15,23,42,.08)}
+    h1{margin:0 0 12px;font-size:22px}p{margin:0 0 12px}code{white-space:pre-wrap;word-break:break-word;font-size:13px}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Preview could not be prepared</h1>
+    <p>The artifact was not opened because its offline bundle is incomplete. This avoids showing a broken or unstyled page.</p>
+    <p><code>${safeMessage}</code></p>
+    <p>Retry, or download the artifact as a site ZIP.</p>
+  </main>
+</body>
+</html>`;
+}
+
+export function buildSandboxedPreviewUrlDocument(url: string, title: string): string {
+  const safeTitle = escapeHtmlAttribute(title || 'Preview');
+  const safeUrl = escapeHtmlAttribute(url);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${safeTitle}</title>
+  <style>html,body,iframe{margin:0;width:100%;height:100%;border:0}body{overflow:hidden;background:#fff}</style>
+</head>
+<body>
+  <iframe title="${safeTitle}" sandbox="allow-scripts allow-forms" src="${safeUrl}" referrerpolicy="no-referrer"></iframe>
+</body>
+</html>`;
+}
+
+function navigatePreviewWindow(win: Window, doc: string): void {
+  const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  win.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/**
+ * Open a preview tab synchronously, then navigate it to a sandboxed Blob
+ * document built from a self-contained HTML bundle. Opening the tab before the
+ * async bundle request keeps the user gesture valid, so the browser does not
+ * treat the new tab as a popup. Bundle failures render an explicit error page
+ * instead of falling back to live asset URLs, which could produce a silently
+ * unstyled preview.
+ */
+export function openBundledSandboxedPreviewInNewTab(
+  loadHtml: () => Promise<string>,
+  title: string,
+  srcdocOptions?: SrcdocOptions,
+): void {
+  if (typeof window === 'undefined') return;
+  const win = window.open('', '_blank');
+  if (!win) return;
+  try {
+    win.opener = null;
+  } catch {
+    // Embedded contexts may reject opener writes. The sandbox wrapper still
+    // keeps generated code away from this window's DOM.
+  }
+  void loadHtml()
+    .then((html) => {
+      navigatePreviewWindow(
+        win,
+        buildSandboxedPreviewDocument(buildBlobSafeSrcdoc(html, srcdocOptions), title),
+      );
+    })
+    .catch((err) => {
+      console.warn('[preview] standalone bundle unavailable:', err);
+      navigatePreviewWindow(win, buildPreviewErrorDocument(title, errorMessage(err)));
+    });
+}
+
+/**
+ * Multi-page preview path: the daemon freezes the project tree under a
+ * short-lived token, and the sandboxed iframe loads that snapshot URL directly.
+ * Because the document URL is inside the snapshot, relative links and assets
+ * resolve exactly as they do in the original project.
+ */
+export function openSnapshotPreviewInNewTab(
+  loadSnapshot: () => Promise<{ entryUrl: string }>,
+  title: string,
+): void {
+  if (typeof window === 'undefined') return;
+  const win = window.open('', '_blank');
+  if (!win) return;
+  try {
+    win.opener = null;
+  } catch {
+    // See the bundled-preview path above; the iframe still isolates content.
+  }
+  void loadSnapshot()
+    .then((snapshot) => {
+      navigatePreviewWindow(win, buildSandboxedPreviewUrlDocument(snapshot.entryUrl, title));
+    })
+    .catch((err) => {
+      console.warn('[preview] offline snapshot unavailable:', err);
+      navigatePreviewWindow(win, buildPreviewErrorDocument(title, errorMessage(err)));
+    });
 }
 
 // Open the artifact in a new tab via a Blob URL with a self-printing

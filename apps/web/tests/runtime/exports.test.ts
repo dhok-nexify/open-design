@@ -7,6 +7,8 @@ import {
   buildDesignManifestContent,
   downloadImageDataUrl,
   buildSandboxedPreviewDocument,
+  buildSandboxedPreviewUrlDocument,
+  createOfflineSnapshot,
   downloadDesignSystemArchive,
   downloadProjectArchive,
   exportAsImage,
@@ -19,12 +21,16 @@ import {
   exportProjectAsPdf,
   exportProjectAsPptx,
   exportProjectAsZip,
+  fetchStandaloneArtifactHtml,
+  openBundledSandboxedPreviewInNewTab,
   openSandboxedPreviewInNewTab,
+  openSnapshotPreviewInNewTab,
   prepareImageExportTarget,
   planDeckImageCapture,
   requestPreviewSnapshot,
   sourceLooksLikeExportableDeck,
   sourceLooksLikeNavigableDeck,
+  sourceNeedsOfflineSnapshot,
 } from '../../src/runtime/exports';
 import { workspaceContextFixture } from '../helpers/workspace-context';
 
@@ -1147,6 +1153,106 @@ describe('exportAsMd', () => {
   });
 });
 
+describe('fetchStandaloneArtifactHtml', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('returns the daemon-bundled HTML instead of the raw entry file', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      '<!doctype html><html><head><style>body{color:red}</style></head><body>bundled</body></html>',
+      { headers: { 'content-type': 'text/html' }, status: 200 },
+    )));
+
+    const html = await fetchStandaloneArtifactHtml({
+      projectId: 'proj 1',
+      filePath: 'screens/main page.html',
+      fallbackTitle: 'Main Page',
+    });
+
+    expect(fetch).toHaveBeenCalledWith('/api/projects/proj%201/export/html', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fileName: 'screens/main page.html', title: 'Main Page' }),
+    });
+    expect(html).toContain('<style>body{color:red}</style>');
+  });
+
+  it('surfaces daemon bundle failures before opening a liveless preview', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: { message: 'missing local dependency: assets/hero.png' },
+    }, { status: 422 })));
+
+    await expect(fetchStandaloneArtifactHtml({
+      projectId: 'proj-1',
+      filePath: 'index.html',
+      fallbackTitle: 'Fallback',
+    })).rejects.toThrow('missing local dependency: assets/hero.png');
+  });
+});
+
+describe('createOfflineSnapshot', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('requests a project snapshot with the entry path and workspace headers', async () => {
+    const body = {
+      token: 'token',
+      entryUrl: '/offline-snapshots/token/index.html',
+      expiresAt: '2026-12-04T12:00:00.000Z',
+      files: ['index.html', 'pricing.html'],
+      warnings: [],
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body, { status: 201 })));
+
+    const result = await createOfflineSnapshot({
+      projectId: 'proj 1',
+      filePath: 'index.html',
+    });
+
+    expect(fetch).toHaveBeenCalledWith('/api/projects/proj%201/offline-snapshots', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fileName: 'index.html' }),
+    });
+    expect(result).toEqual(body);
+  });
+
+  it('surfaces snapshot failures instead of opening a broken preview', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: { code: 'SNAPSHOT_ENTRY_NOT_FOUND', message: 'Snapshot entry not found: missing.html' },
+    }, { status: 404 })));
+
+    await expect(createOfflineSnapshot({
+      projectId: 'proj-1',
+      filePath: 'missing.html',
+    })).rejects.toThrow('Snapshot entry not found: missing.html');
+  });
+});
+
+describe('sourceNeedsOfflineSnapshot', () => {
+  it('detects local HTML anchor navigation', () => {
+    expect(sourceNeedsOfflineSnapshot(
+      '<nav><a href="pricing.html">Pricing</a><a href="#top">Top</a></nav>',
+    )).toBe(true);
+  });
+
+  it('detects local HTML form actions', () => {
+    expect(sourceNeedsOfflineSnapshot(
+      '<form action="./signup.html" method="get"></form>',
+    )).toBe(true);
+  });
+
+  it('ignores external, hash, and non-HTML references', () => {
+    expect(sourceNeedsOfflineSnapshot(
+      '<a href="https://example.com/page.html">External</a><a href="#top">Top</a><img src="hero.png">',
+    )).toBe(false);
+  });
+});
+
 describe('sandboxed preview Blob exports', () => {
   let capturedBlob: Blob | undefined;
   let openedFeatures: string | undefined;
@@ -1182,6 +1288,79 @@ describe('sandboxed preview Blob exports', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('opens a blank tab synchronously, then navigates it to the bundled sandboxed document', async () => {
+    const loadHtml = vi.fn(async () => '<html><head><link rel="stylesheet" href="assets/app.css"></head><body>bundled</body></html>');
+
+    openBundledSandboxedPreviewInNewTab(loadHtml, 'Bundled preview');
+
+    await vi.waitFor(() => expect(mockWin.location.href).toBe('blob:test'));
+    expect(openCalls).toEqual([['', '_blank']]);
+    expect(mockWin.opener).toBeNull();
+    expect(loadHtml).toHaveBeenCalledTimes(1);
+    expect(capturedBlob).toBeDefined();
+    const wrapper = await capturedBlob!.text();
+    expect(wrapper).toContain('sandbox="allow-scripts"');
+    expect(wrapper).not.toContain('allow-same-origin');
+    expect(wrapper).toContain('bundled');
+  });
+
+  it('renders an explicit error page when the bundle request fails', async () => {
+    const loadHtml = vi.fn(async () => {
+      throw new Error('bundle failed');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    openBundledSandboxedPreviewInNewTab(loadHtml, 'Fallback preview');
+
+    await vi.waitFor(() => expect(mockWin.location.href).toBe('blob:test'));
+    expect(capturedBlob).toBeDefined();
+    const wrapper = await capturedBlob!.text();
+    expect(wrapper).toContain('Preview could not be prepared');
+    expect(wrapper).toContain('bundle failed');
+    expect(wrapper).not.toContain('using live asset URLs');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('builds a sandboxed iframe document for multi-page snapshot previews', () => {
+    const wrapper = buildSandboxedPreviewUrlDocument('/offline-snapshots/token/index.html', 'Multi-page');
+
+    expect(wrapper).toContain('sandbox="allow-scripts allow-forms"');
+    expect(wrapper).not.toContain('allow-same-origin');
+    expect(wrapper).toContain('src="/offline-snapshots/token/index.html"');
+  });
+
+  it('navigates the new tab to the snapshot iframe after the snapshot request resolves', async () => {
+    const loadSnapshot = vi.fn(async () => ({ entryUrl: '/offline-snapshots/token/index.html' }));
+
+    openSnapshotPreviewInNewTab(loadSnapshot, 'Snapshot preview');
+
+    await vi.waitFor(() => expect(mockWin.location.href).toBe('blob:test'));
+    expect(openCalls).toEqual([['', '_blank']]);
+    expect(mockWin.opener).toBeNull();
+    expect(capturedBlob).toBeDefined();
+    const wrapper = await capturedBlob!.text();
+    expect(wrapper).toContain('sandbox="allow-scripts allow-forms"');
+    expect(wrapper).toContain('src="/offline-snapshots/token/index.html"');
+  });
+
+  it('renders an explicit error page when the snapshot request fails', async () => {
+    const loadSnapshot = vi.fn(async () => {
+      throw new Error('snapshot failed');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    openSnapshotPreviewInNewTab(loadSnapshot, 'Snapshot preview');
+
+    await vi.waitFor(() => expect(mockWin.location.href).toBe('blob:test'));
+    expect(capturedBlob).toBeDefined();
+    const wrapper = await capturedBlob!.text();
+    expect(wrapper).toContain('Preview could not be prepared');
+    expect(wrapper).toContain('snapshot failed');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('wraps generated HTML in an opaque-origin sandbox for new-tab previews', async () => {
@@ -1294,7 +1473,7 @@ describe('sandboxed preview Blob exports', () => {
     expect(doc).toContain("window.__odPrintReady===true");
   });
 
-  it('shows an alert and revokes the blob URL when the popup is blocked', async () => {
+  it('keeps the blob URL alive for the manual print action when the popup is blocked', async () => {
     vi.stubGlobal('window', {
       open: () => null,
       addEventListener: () => {},
@@ -1305,8 +1484,11 @@ describe('sandboxed preview Blob exports', () => {
 
     await exportAsPdf('<p>test</p>', 'Blocked');
 
-    expect(alert).toHaveBeenCalledWith('Popup blocked! Click the popup-blocked icon in your browser address bar (or browser menu), choose "Always allow pop-ups" for this site, then retry Export PDF.');
-    expect(revokeSpy).toHaveBeenCalledWith('blob:test');
+    // The manual action owns the URL until the user opens or dismisses it, so
+    // the popup-blocked path must not revoke it immediately or alert without
+    // an actionable control.
+    expect(alert).not.toHaveBeenCalled();
+    expect(revokeSpy).not.toHaveBeenCalledWith('blob:test');
   });
 
   it('uses the desktop native print bridge when the host PDF bridge is available', async () => {

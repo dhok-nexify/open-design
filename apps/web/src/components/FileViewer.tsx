@@ -212,6 +212,7 @@ import {
   exportAsMd,
   exportAsPdf,
   exportAsZip,
+  createOfflineSnapshot,
   exportProjectAsHtml,
   exportProjectAsPdf,
   exportProjectAsPptx,
@@ -221,15 +222,19 @@ import {
   exportSnapshotAsPdf,
   exportReactComponentAsHtml,
   exportReactComponentAsZip,
+  fetchStandaloneArtifactHtml,
   captureHostIframeSnapshot,
   imageDataUrlToBlob,
   isOpenDesignHostAvailable,
+  openBundledSandboxedPreviewInNewTab,
   openSandboxedPreviewInNewTab,
+  openSnapshotPreviewInNewTab,
   prepareImageExportTarget,
   planDeckImageCapture,
   requestPreviewSnapshot,
   sourceLooksLikeExportableDeck,
   sourceLooksLikeNavigableDeck,
+  sourceNeedsOfflineSnapshot,
   type ExportProgress,
   type ImageExportFormat,
 } from '../runtime/exports';
@@ -14967,13 +14972,39 @@ function HtmlViewer({
 
   function openInNewTab() {
     if (!source) return;
-    openSandboxedPreviewInNewTab(source, exportTitle, {
+    // Multi-page artifacts need real page-to-page navigation. Present them from
+    // an immutable project snapshot instead of a single-file bundle.
+    if (sourceNeedsOfflineSnapshot(source)) {
+      openSnapshotPreviewInNewTab(
+        () => createOfflineSnapshot({
+          projectId,
+          filePath: file.name,
+          workspaceContext,
+        }),
+        exportTitle,
+      );
+      return;
+    }
+    const previewOptions = {
       deck: effectiveDeck,
       baseHref: latestSrcDocPreviewBaseHref,
       initialSlideIndex: htmlPreviewSlideState.get(previewStateKey)?.active ?? 0,
       hideDeckChrome: effectiveDeck,
       deckClickNavigation: effectiveDeck,
-    });
+    };
+    // Single-page delivery: hand the tab the daemon's self-contained bundle
+    // instead of the bare entry file, so styles, scripts, images, and fonts keep
+    // working without live /raw asset requests.
+    openBundledSandboxedPreviewInNewTab(
+      () => fetchStandaloneArtifactHtml({
+        projectId,
+        filePath: file.name,
+        fallbackTitle: exportTitle,
+        workspaceContext,
+      }),
+      exportTitle,
+      previewOptions,
+    );
   }
 
   // Snapshot this project as a reusable template. The daemon snapshots

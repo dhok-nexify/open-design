@@ -48,6 +48,33 @@ export interface StandaloneHtmlExportRequest {
   versionId?: string;
 }
 
+/** Request body for the daemon-owned multi-page offline snapshot route. */
+export interface OfflineSnapshotRequest {
+  /** Project-relative path of the HTML entry file. */
+  fileName: string;
+}
+
+export type OfflineSnapshotWarningCode =
+  | 'DYNAMIC_REFERENCE_UNVERIFIED'
+  | 'EXTERNAL_DEPENDENCY_DETECTED'
+  | 'ROOT_REFERENCE_UNRESOLVED';
+
+export interface OfflineSnapshotWarning {
+  code: OfflineSnapshotWarningCode;
+  message: string;
+  file?: string;
+  rawRef?: string;
+}
+
+/** Response returned when a multi-page project snapshot is ready to preview. */
+export interface OfflineSnapshotResponse {
+  token: string;
+  entryUrl: string;
+  expiresAt: string;
+  files: string[];
+  warnings: OfflineSnapshotWarning[];
+}
+
 /** JSON envelope returned by the daemon/CLI export path (binary modes stream bytes instead). */
 export interface ExportResult {
   ok: boolean;
