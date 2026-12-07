@@ -3,7 +3,10 @@ import { load } from 'cheerio';
 import path from 'node:path';
 import postcss, { type AtRule, type ChildNode, type Container } from 'postcss';
 
-import { isImageReferenceLiteral } from './javascript-image-references.js';
+import {
+  imageReferenceFromLiteral,
+  type JavaScriptImageLiteral,
+} from './javascript-image-references.js';
 
 export const MAX_STANDALONE_ENTRY_BYTES = 2 * 1024 * 1024;
 export const MAX_STANDALONE_FIRST_LEVEL_CANDIDATES = 500;
@@ -685,14 +688,17 @@ class StandaloneBundler {
       }
 
       // Images chosen at runtime (`img.src = "images/hero.png"`, a slideshow
-      // array, `{ poster: "poster.jpg" }`) never appear in markup, so a
-      // single-file export used to ship a page that requested files nobody
+      // array, `style.backgroundImage = "url(bg.png)"`) never appear in markup,
+      // so a single-file export used to ship a page that requested files nobody
       // embedded. Inline them like any other document-relative reference.
       const imageReference = imageLiteralReference(node, parent);
       if (imageReference !== null && !replacements.has(`${node.start}:${node.end}`)) {
         // A DOM image string resolves against the document, not the script.
-        const rewritten = await this.maybeReferenceToDataUrl(documentPath, imageReference, chain);
-        if (rewritten !== null) setNodeReplacement(node, JSON.stringify(rewritten), replacements);
+        const rewritten = await this.maybeReferenceToDataUrl(documentPath, imageReference.ref, chain);
+        if (rewritten !== null) {
+          const next = imageReference.wrapper === 'url' ? `url("${rewritten}")` : rewritten;
+          setNodeReplacement(node, JSON.stringify(next), replacements);
+        }
       }
 
       for (const [key, child] of Object.entries(node)) {
@@ -1482,20 +1488,22 @@ function isFetchLiteral(node: any): boolean {
 
 /**
  * A string literal that names a local image file in a position where it is
- * almost certainly an asset reference rather than prose.
+ * almost certainly an asset reference rather than prose. Both bare paths and
+ * CSS `url(...)` wrappers are recognized; the wrapper is rebuilt by the caller.
  *
  * The exclusions mirror `javascriptImageReferences` (object keys, concatenated
  * text, tagged templates) plus the contexts the bundler already rewrites:
  * imports, `new URL(...)`, `fetch(...)`, `require(...)`, workers and console
  * output keep their existing handling so nothing is resolved twice.
  */
-function imageLiteralReference(node: any, parent: any): string | null {
+function imageLiteralReference(node: any, parent: any): JavaScriptImageLiteral | null {
   const value = node?.type === 'StringLiteral'
     ? node.value
     : node?.type === 'TemplateLiteral' && node.expressions?.length === 0
       ? node.quasis?.[0]?.value?.cooked
       : null;
-  if (!isImageReferenceLiteral(value)) return null;
+  const image = imageReferenceFromLiteral(value);
+  if (image === null) return null;
   if (!parent || parent.type === 'BinaryExpression' || parent.type === 'TaggedTemplateExpression') {
     return null;
   }
@@ -1523,7 +1531,7 @@ function imageLiteralReference(node: any, parent: any): string | null {
   ) {
     return null;
   }
-  return value.trim();
+  return image;
 }
 
 function injectIntoHead(html: string, tag: string): string {

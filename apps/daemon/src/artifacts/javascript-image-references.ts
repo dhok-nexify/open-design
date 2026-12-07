@@ -10,13 +10,39 @@ export type JavaScriptImageReference = {
 
 const IMAGE_PATH = /^[^<>"'`\r\n{}()]+\.(?:png|jpe?g|gif|webp|avif|svg|ico|bmp|apng)(?:[?#][^<>"'`\r\n]*)?$/i;
 const LOCAL_MODULE = /^(?:\.{1,2}\/|\/(?!\/))/;
+const CSS_URL_CALL = /^url\(\s*(['"]?)([^'"()]+)\1\s*\)$/i;
+const NON_LOCAL_SCHEME = /^(?:data|blob|about):/i;
 
 /**
- * Whether a literal looks like a local image path. Shared by dependency
- * discovery and the standalone bundler so both recognize the same strings.
+ * How a literal embeds its reference. Scripts that style elements at runtime
+ * (`el.style.backgroundImage = 'url(images/bg.png)'`) wrap the path in a CSS
+ * function, so callers must rebuild that wrapper around the embedded value.
  */
+export interface JavaScriptImageLiteral {
+  ref: string;
+  wrapper: 'none' | 'url';
+}
+
+/**
+ * Extract an image reference from a literal, accepting both a bare path and a
+ * `url(...)` wrapper. Shared by dependency discovery and the standalone bundler
+ * so both recognize the same strings.
+ */
+export function imageReferenceFromLiteral(value: unknown): JavaScriptImageLiteral | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const wrapped = CSS_URL_CALL.exec(trimmed);
+  if (wrapped) {
+    const ref = String(wrapped[2] ?? '').trim();
+    if (!ref || NON_LOCAL_SCHEME.test(ref) || !IMAGE_PATH.test(ref)) return null;
+    return { ref, wrapper: 'url' };
+  }
+  return IMAGE_PATH.test(trimmed) ? { ref: trimmed, wrapper: 'none' } : null;
+}
+
+/** Whether a literal names a local image file, with or without a CSS wrapper. */
 export function isImageReferenceLiteral(value: unknown): boolean {
-  return typeof value === 'string' && IMAGE_PATH.test(value.trim());
+  return imageReferenceFromLiteral(value) !== null;
 }
 
 /** Discover literal image URLs without executing code or treating arbitrary text
@@ -44,7 +70,8 @@ export function javascriptImageReferences(source: string): JavaScriptImageRefere
       && parent?.type !== 'TaggedTemplateExpression') {
       const isImport = (parent?.type === 'ImportDeclaration' || parent?.type === 'ExportNamedDeclaration'
         || parent?.type === 'ExportAllDeclaration' || parent?.type === 'ImportExpression') && parent.source === node;
-      if (isImport ? LOCAL_MODULE.test(value) : IMAGE_PATH.test(value.trim())) {
+      const image = isImport ? null : imageReferenceFromLiteral(value);
+      if (isImport ? LOCAL_MODULE.test(value) : image !== null) {
         const isModuleUrl = parent?.type === 'NewExpression' && parent.callee.type === 'Identifier'
           && parent.callee.name === 'URL' && parent.arguments[0] === node
           && parent.arguments[1]?.type === 'MemberExpression'
@@ -61,7 +88,11 @@ export function javascriptImageReferences(source: string): JavaScriptImageRefere
           // Never interpret a URL with an external/computed base as a local image.
           if (parent.arguments[0] !== node || (!isModuleUrl && !isDocumentUrl)) continue;
         }
-        references.push({ ref: value, line: node.loc?.start.line, relativeTo: isImport || isModuleUrl ? 'script' : 'document' });
+        references.push({
+          ref: isImport ? value : image!.ref,
+          line: node.loc?.start.line,
+          relativeTo: isImport || isModuleUrl ? 'script' : 'document',
+        });
       }
     }
     for (const value of Object.values(node)) {

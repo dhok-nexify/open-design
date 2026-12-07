@@ -125,6 +125,7 @@ describe('bundleStandaloneHtml', () => {
         <script type="module">
           const hero = document.querySelector('#hero');
           hero.src = 'assets/hero.png';
+          hero.style.backgroundImage = 'url(assets/bg.png)';
           const slides = ['assets/one.png', "assets/two.png#frame"];
           const absolute = new URL('assets/hero.png', document.baseURI);
           const missing = 'assets/missing.png';
@@ -133,12 +134,17 @@ describe('bundleStandaloneHtml', () => {
       </body></html>`,
       readAsset: assetReader({
         'assets/hero.png': { body: 'hero', mime: 'image/png' },
+        'assets/bg.png': { body: 'bg', mime: 'image/png' },
         'assets/one.png': { body: 'one', mime: 'image/png' },
         'assets/two.png': { body: 'two', mime: 'image/png' },
       }),
     });
 
     expect(result.html).toContain('hero.src = "data:image/png;base64,aGVybw=="');
+    // CSS-in-JS keeps its `url(...)` wrapper around the embedded bytes.
+    expect(result.html).toContain(
+      'hero.style.backgroundImage = "url(\\"data:image/png;base64,Ymc=\\")"',
+    );
     expect(result.html).toContain(
       '["data:image/png;base64,b25l", "data:image/png;base64,dHdv#frame"]',
     );

@@ -39,7 +39,8 @@ async function makeProject(): Promise<string> {
   );
   await writeFile(
     path.join(root, 'assets/js/app.js'),
-    'import "./chunks/mod.js";\nconst img = new Image();\nimg.src = "images/js-only.png";\n',
+    'import "./chunks/mod.js";\nconst img = new Image();\nimg.src = "images/js-only.png";\n'
+      + 'document.querySelector(".card").style.backgroundImage = "url(images/css-js.png)";\n',
     'utf8',
   );
   await writeFile(path.join(root, 'assets/js/chunks/mod.js'), 'export const ok = true;\n', 'utf8');
@@ -48,6 +49,7 @@ async function makeProject(): Promise<string> {
     'images/hero.png',
     'images/inline.png',
     'images/js-only.png',
+    'images/css-js.png',
     'pages/images/page.png',
     'pages/images/page-inline.png',
     'notes/private.png',
@@ -73,6 +75,7 @@ describe('collectReleaseStaticAssets', () => {
     expect(paths).toContain('images/hero.png');
     expect(paths).toContain('images/inline.png');
     expect(paths).toContain('images/js-only.png');
+    expect(paths).toContain('images/css-js.png');
     expect(paths).toContain('assets/js/app.js');
     expect(paths).toContain('assets/js/chunks/mod.js');
     // A page in a subfolder resolves script-selected images against its own URL.
