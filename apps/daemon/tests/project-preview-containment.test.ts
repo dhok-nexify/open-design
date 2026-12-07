@@ -218,6 +218,12 @@ describe('project preview containment routes', () => {
     expect(body.csp).toContain('sandbox allow-scripts allow-forms');
     expect(body.csp).toContain("connect-src 'none'");
     expect(body.csp).not.toContain('allow-same-origin');
+    // Kept external CDN references must render: static subresources allow
+    // http(s) schemes while runtime connect-src stays closed.
+    expect(body.csp).toMatch(/script-src[^;]*https:[^;]*http:/u);
+    expect(body.csp).toMatch(/style-src[^;]*https:[^;]*http:/u);
+    expect(body.csp).toMatch(/img-src[^;]*https:[^;]*http:/u);
+    expect(body.csp).toMatch(/font-src[^;]*https:[^;]*http:/u);
     expect(body.opaqueOrigin).toBe(true);
     expect(body.expiresAt).toBeGreaterThan(Date.now());
 

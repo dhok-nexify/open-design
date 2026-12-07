@@ -6685,14 +6685,21 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
   const { projectPreviewScopes } = ctx;
   const projectPreviewIframeSandbox = 'allow-scripts allow-forms';
   const HTML_POWERED_PREVIEW_HINT_SCAN_MAX_BYTES = 128 * 1024 * 1024;
+  // Product decision (2026-12-07): external CDN references are kept as links
+  // rather than localized into the bundle. The opaque preview therefore has to
+  // allow external static subresources (scripts, styles, fonts, images, media)
+  // or "kept" CDN assets would render as CSP-blocked holes. connect-src stays
+  // 'none': runtime fetch/XHR may not leave the document, so a kept script can
+  // render but cannot exfiltrate the preview's content. External scripts run
+  // inside the opaque-origin sandbox without the host session or storage.
   const projectPreviewCsp = [
     `sandbox ${projectPreviewIframeSandbox}`,
     "default-src 'self' data: blob:",
-    "img-src 'self' data: blob:",
-    "media-src 'self' data: blob:",
-    "font-src 'self' data:",
-    "style-src 'self' 'unsafe-inline'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "img-src 'self' data: blob: https: http:",
+    "media-src 'self' data: blob: https: http:",
+    "font-src 'self' data: https: http:",
+    "style-src 'self' 'unsafe-inline' https: http:",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https: http:",
     "connect-src 'none'",
     "form-action 'none'",
     "base-uri 'none'",
