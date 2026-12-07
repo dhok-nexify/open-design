@@ -7,7 +7,7 @@ import { communityForLocale } from '../lib/community-links';
 import { LIBRARY_UI_VISIBLE } from '../features/libraryUi';
 import type { Dict } from '../i18n/types';
 import { copyToClipboard } from '../lib/copy-to-clipboard';
-import { projectFileUrl, projectRawUrl } from '../providers/registry';
+import { fetchProjectPreviewPlan, projectFileUrl, projectRawUrl } from '../providers/registry';
 import {
   appendResourceQuery,
   workspaceIdentityCacheKey,
@@ -2063,6 +2063,65 @@ function GridRenderSentinel({ onReveal }: { onReveal: () => void }) {
   );
 }
 
+// The card thumbnail renders a srcdoc document in an opaque-origin sandbox,
+// so its subresource requests carry no session cookie: a /raw/ base answers
+// 401 and ORB hides the scripts. Resolve the project's preview scope root once
+// per (project, workspace) and build each card's base from it; every card in
+// the grid shares one capability instead of minting one per file.
+const thumbnailPreviewScopeRoots = new Map<string, { href: string; expiresAt: number }>();
+const thumbnailPreviewScopeLoads = new Map<string, Promise<string | null>>();
+
+export function __resetHtmlThumbnailPreviewScopeRoots(): void {
+  thumbnailPreviewScopeRoots.clear();
+  thumbnailPreviewScopeLoads.clear();
+}
+
+function thumbnailPreviewScopeKey(projectId: string, workspaceContext: ReturnType<typeof useProjectCollabContext>['workspaceContext']): string {
+  return projectId + '\u0000' + (workspaceContext ? workspaceIdentityCacheKey(workspaceContext) : 'local');
+}
+
+async function loadThumbnailPreviewScopeRoot(
+  projectId: string,
+  fileName: string,
+  workspaceContext: ReturnType<typeof useProjectCollabContext>['workspaceContext'],
+): Promise<string | null> {
+  const key = thumbnailPreviewScopeKey(projectId, workspaceContext);
+  const cached = thumbnailPreviewScopeRoots.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.href;
+  const inFlight = thumbnailPreviewScopeLoads.get(key);
+  if (inFlight) return inFlight;
+  const load = fetchProjectPreviewPlan(projectId, fileName, workspaceContext)
+    .then((plan) => {
+      const root = plan?.baseHref?.match(/^(\/api\/projects\/[^/]+\/preview\/[^/]+\/)/u)?.[1] ?? null;
+      if (root) {
+        thumbnailPreviewScopeRoots.set(key, { href: root, expiresAt: Date.now() + 5 * 60_000 });
+      }
+      return root;
+    })
+    .catch(() => null);
+  thumbnailPreviewScopeLoads.set(key, load);
+  try {
+    return await load;
+  } finally {
+    if (thumbnailPreviewScopeLoads.get(key) === load) thumbnailPreviewScopeLoads.delete(key);
+  }
+}
+
+// A self-contained thumbnail needs no capability base; only pages that pull
+// relative project assets must resolve one (one request per grid, cached).
+const THUMBNAIL_RELATIVE_ASSET_RE = /<(?:script|link|img|source|video|audio|iframe|use)\b[^>]*\b(?:src|href|poster|data)\s*=\s*["']?(?!https?:|data:|blob:|mailto:|#|\/\/)/iu;
+
+function htmlReferencesProjectSubresources(html: string): boolean {
+  if (THUMBNAIL_RELATIVE_ASSET_RE.test(html)) return true;
+  return /(?:url\(\s*['"]?(?:\/|\.{1,2}\/)|@import\s)/iu.test(html);
+}
+
+function thumbnailBaseFromScopeRoot(scopeRoot: string, fileName: string): string {
+  const directory = baseDirForFile(fileName);
+  if (!directory) return scopeRoot;
+  return scopeRoot + directory.split('/').filter(Boolean).map(encodeURIComponent).join('/') + '/';
+}
+
 // Pages are laid out at a desktop-ish width and scaled down to the card, so
 // the thumbnail reads as a zoomed-out page preview instead of the page's
 // narrow mobile layout cropped to the card's top-left corner.
@@ -2103,11 +2162,13 @@ function HtmlCardThumbnail({
         refreshKey,
       }
     : null;
-  const baseHref = projectRawUrl(
-    projectId,
-    baseDirForFile(file.name),
-    workspaceContext,
-  );
+  const [thumbnailScope, setThumbnailScope] = useState<{ root: string | null; settled: boolean }>({
+    root: null,
+    settled: false,
+  });
+  const baseHref = thumbnailScope.root
+    ? thumbnailBaseFromScopeRoot(thumbnailScope.root, file.name)
+    : projectRawUrl(projectId, baseDirForFile(file.name), workspaceContext);
   const [srcDoc, setSrcDoc] = useState<string | null>(() => {
     if (!thumbnailIdentity) return null;
     const source =
@@ -2155,6 +2216,18 @@ function HtmlCardThumbnail({
     return () => observer.disconnect();
   }, [nearViewport]);
 
+  const [thumbnailNeedsScope, setThumbnailNeedsScope] = useState(false);
+  useEffect(() => {
+    if (!nearViewport || !thumbnailNeedsScope || thumbnailScope.settled) return;
+    let cancelled = false;
+    void loadThumbnailPreviewScopeRoot(projectId, file.name, workspaceContext).then((root) => {
+      if (!cancelled) setThumbnailScope({ root, settled: true });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [file.name, nearViewport, projectId, thumbnailNeedsScope, thumbnailScope.settled, workspaceContext]);
+
   useEffect(() => {
     setSrcDoc(null);
     if (tooLargeForThumbnail || !thumbnailIdentity) return;
@@ -2167,6 +2240,10 @@ function HtmlCardThumbnail({
       )?.source
       ?? getHtmlThumbnailSource(thumbnailIdentity);
     if (cachedSource !== null) {
+      if (htmlReferencesProjectSubresources(cachedSource) && !thumbnailScope.settled) {
+        setThumbnailNeedsScope(true);
+        return;
+      }
       setSrcDoc(buildSrcdoc(cachedSource, { baseHref, motionPreview: true }));
       return;
     }
@@ -2187,6 +2264,10 @@ function HtmlCardThumbnail({
         },
       ).then((html) => {
           if (cancelled || html === null) return;
+          if (htmlReferencesProjectSubresources(html) && !thumbnailScope.settled) {
+            setThumbnailNeedsScope(true);
+            return;
+          }
           const nextSrcDoc = buildSrcdoc(html, { baseHref, motionPreview: true });
           if (!cancelled) setSrcDoc(nextSrcDoc);
         })
@@ -2209,6 +2290,7 @@ function HtmlCardThumbnail({
     baseHref,
     nearViewport,
     refreshKey,
+    thumbnailScope.settled,
     tooLargeForThumbnail,
     url,
   ]);

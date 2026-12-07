@@ -19,6 +19,7 @@ import type { ComponentProps } from "react";
 
 import { DesignFilesPanel } from "../src/components/DesignFilesPanel";
 import { resetHtmlThumbnailSourceCache } from "../src/components/html-thumbnail-source-cache";
+import { __resetHtmlThumbnailPreviewScopeRoots } from "../src/components/DesignFilesPanel";
 import type { ProjectFile } from "../src/types";
 
 // Stub localStorage with an in-memory store so no test bleeds view state into
@@ -170,8 +171,23 @@ const outstandingReleases: Array<() => void> = [];
 function pendingFetchMock() {
   const releases: Array<() => void> = [];
   const fetchMock = vi.fn(
-    () =>
-      new Promise<Response>((resolve) => {
+    (input: RequestInfo | URL) => {
+      if (String(input).includes("/preview-url")) {
+        return Promise.resolve(
+          Response.json({
+            url: "/api/projects/lazy-render-project/preview/scope-1/index.html",
+            file: "index.html",
+            csp: "connect-src 'none'",
+            iframeSandbox: "allow-scripts",
+            opaqueOrigin: true,
+            expiresAt: Date.now() + 300_000,
+            transport: "url-load",
+            reportUrl: "/api/projects/lazy-render-project/preview-report/scope-1/index.html",
+            baseHref: "/api/projects/lazy-render-project/preview/scope-1/",
+          }),
+        );
+      }
+      return new Promise<Response>((resolve) => {
         const release = () =>
           resolve(
             new Response(
@@ -184,14 +200,15 @@ function pendingFetchMock() {
           );
         releases.push(release);
         outstandingReleases.push(release);
-      }),
-  );
+      });
+  });
   return { fetchMock, releases };
 }
 
 beforeEach(() => {
   lsStore.clear();
   resetHtmlThumbnailSourceCache();
+  __resetHtmlThumbnailPreviewScopeRoots();
   FakeIntersectionObserver.reset();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => lsStore.get(key) ?? null,
@@ -242,8 +259,8 @@ describe("DesignFilesPanel thumbnail fetch viewport gating", () => {
     intersectAll(".df-thumb-scale-host");
     expect(container.querySelectorAll(".df-card-grid .df-card").length).toBe(50);
 
-    // 50 visible cards, none resolved yet: exactly 6 fetches in flight.
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    // 50 visible cards, none resolved yet: exactly 6 content fetches in flight.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
 
     // Settling fetches returns their slots and starts queued cards, FIFO.
     await act(async () => {
@@ -258,7 +275,7 @@ describe("DesignFilesPanel thumbnail fetch viewport gating", () => {
 
     const first = renderPanel(nestedHtmlFiles(10, "ja"));
     intersectAll(".df-thumb-scale-host");
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
 
     // Unmounting with 6 fetches in flight and 4 queued must drop the queued
     // tasks without starting them. The 6 in-flight requests are still on the
@@ -272,7 +289,7 @@ describe("DesignFilesPanel thumbnail fetch viewport gating", () => {
     // fetches here and push real network concurrency to 12.
     const second = renderPanel(nestedHtmlFiles(10, "de"));
     intersectAll(".df-thumb-scale-host");
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
 
     // Only as the abandoned requests actually settle do their slots return
     // and the queued replacement cards start, FIFO, still capped at 6.
@@ -288,6 +305,43 @@ describe("DesignFilesPanel thumbnail fetch viewport gating", () => {
     });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(16));
     second.unmount();
+  });
+});
+
+describe("DesignFilesPanel thumbnail preview base", () => {
+  it("bases the srcdoc on the project preview scope instead of the raw route", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/preview-url")) {
+        return Response.json({
+          url: "/api/projects/lazy-render-project/preview/scope-1/index.html",
+          file: "index.html",
+          csp: "connect-src 'none'",
+          iframeSandbox: "allow-scripts",
+          opaqueOrigin: true,
+          expiresAt: Date.now() + 300_000,
+          transport: "url-load",
+          reportUrl: "/api/projects/lazy-render-project/preview-report/scope-1/index.html",
+          baseHref: "/api/projects/lazy-render-project/preview/scope-1/",
+        });
+      }
+      return new Response(
+        '<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><main>page</main></body></html>',
+        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel(nestedHtmlFiles(1));
+
+    intersectAll(".df-thumb-scale-host");
+
+    await waitFor(() => {
+      const frame = document.querySelector<HTMLIFrameElement>(
+        'iframe[title="ja/plugins/p1/index.html"]',
+      );
+      expect(frame?.srcdoc).toContain(
+        '<base href="/api/projects/lazy-render-project/preview/scope-1/ja/plugins/p1/"',
+      );
+    });
   });
 });
 
