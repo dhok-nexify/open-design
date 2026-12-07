@@ -43,6 +43,16 @@ describe('preview document normalization', () => {
 });
 
 describe('preview reference report', () => {
+  it('recommends powered transport for worker and WASM artifacts', async () => {
+    const report = await buildPreviewReferenceReport({
+      entryFile: 'index.html',
+      html: '<script>new Worker("/worker.js"); WebAssembly.instantiateStreaming(fetch("/app.wasm"));</script>',
+      resolveProjectPath: async (path) => path === 'worker.js' || path === 'app.wasm',
+    });
+    expect(report.requiresPoweredPreview).toBe(true);
+    expect(report.recommendedTransport).toBe('powered');
+  });
+
   it('classifies local, missing, external, dynamic, and multi-page refs', async () => {
     const html = '<!doctype html><html><head><base href="/app/">'
       + '<link rel="stylesheet" href="styles/app.css">'

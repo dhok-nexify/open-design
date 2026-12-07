@@ -219,6 +219,7 @@ export interface ProjectPreviewReferenceReport {
   warnings: string[];
   recommendedTransport: 'url-load' | 'inline' | 'snapshot' | 'powered';
   multiPage: boolean;
+  requiresPoweredPreview: boolean;
 }
 
 export interface ProjectPreviewScopeRenewResponse {

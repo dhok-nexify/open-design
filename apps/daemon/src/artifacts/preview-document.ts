@@ -50,6 +50,7 @@ export interface PreviewReferenceReport {
   warnings: string[];
   recommendedTransport: 'url-load' | 'inline' | 'snapshot' | 'powered';
   multiPage: boolean;
+  requiresPoweredPreview: boolean;
 }
 
 export interface NormalizePreviewOptions {
@@ -255,6 +256,17 @@ function classifyReference(
   return { raw: trimmed, ownerFile, context, kind: 'local', projectPath, suffix };
 }
 
+function htmlNeedsPoweredPreview(html: string): boolean {
+  return /\bSharedArrayBuffer\b/u.test(html)
+    || /\bnew\s+(?:Worker|SharedWorker)\s*\(/u.test(html)
+    || /\bimportScripts\s*\(/u.test(html)
+    || /\bWebAssembly\s*\.\s*(?:instantiateStreaming|compileStreaming)\b/u.test(html)
+    || /\.wasm\b/u.test(html)
+    || /getContext\s*\(\s*["'`]webgl2["'`]/u.test(html)
+    || /\bOffscreenCanvas\b/u.test(html)
+    || /\bnavigator\s*\.\s*gpu\b/u.test(html);
+}
+
 export interface BuildPreviewReferenceReportOptions {
   entryFile: string;
   html: string;
@@ -402,10 +414,13 @@ export async function buildPreviewReferenceReport(
     && /\.html?$/iu.test(ref.raw.split(/[?#]/u, 1)[0] ?? '')
   ));
   const hasWorker = references.some((ref) => ref.context === 'js' && /\bworker\b/iu.test(ref.raw));
-  const recommendedTransport = multiPage
-    ? 'snapshot'
-    : hasWorker
-      ? 'powered'
+  const requiresPoweredPreview = htmlNeedsPoweredPreview(options.html)
+    || hasWorker
+    || references.some((ref) => /\.wasm(?:[?#]|$)/iu.test(ref.raw));
+  const recommendedTransport = requiresPoweredPreview
+    ? 'powered'
+    : multiPage
+      ? 'snapshot'
       : references.some((ref) => ref.kind === 'missing' || ref.kind === 'invalid')
         ? 'inline'
         : 'url-load';
@@ -419,6 +434,7 @@ export async function buildPreviewReferenceReport(
     warnings,
     recommendedTransport,
     multiPage,
+    requiresPoweredPreview,
   };
 }
 
@@ -429,5 +445,6 @@ export function previewReportSummary(report: PreviewReferenceReport): string {
     'external=' + report.external.length,
     'dynamic=' + report.dynamic.length,
     'transport=' + report.recommendedTransport,
+    'powered=' + (report.requiresPoweredPreview ? '1' : '0'),
   ].join(';');
 }
