@@ -10,6 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
+import { parse } from '@babel/parser';
 import { load } from 'cheerio';
 import postcss, { type AtRule, type Declaration, type Root } from 'postcss';
 
@@ -360,6 +361,7 @@ async function rewriteHtmlFile(
   relativePath: string,
   siteDir: string,
   urlPrefix: string,
+  known: ReadonlySet<string>,
   warnings: OfflineSnapshotWarning[],
 ): Promise<void> {
   const html = await readFile(absolutePath, 'utf8');
@@ -422,6 +424,20 @@ async function rewriteHtmlFile(
       changed = true;
     }
   }
+  // Inline scripts run with the document URL as their base, so a root-relative
+  // string inside them resolves against the daemon root unless it is rebased.
+  for (const node of $('script').toArray()) {
+    const element = $(node);
+    if (element.attr('src')) continue;
+    if (!JS_SUPPORTED_SCRIPT_TYPE_RE.test(String(element.attr('type') ?? '').trim())) continue;
+    const body = element.text();
+    if (!body || Buffer.byteLength(body, 'utf8') > JS_SCAN_BYTES) continue;
+    const nextBody = rewriteJavaScriptSource(body, relativePath, known, urlPrefix, warnings);
+    if (nextBody !== body) {
+      element.text(nextBody);
+      changed = true;
+    }
+  }
   if (changed) await writeFile(absolutePath, $.html(), 'utf8');
 }
 
@@ -464,27 +480,141 @@ async function rewriteCssFile(
   if (changed) await writeFile(absolutePath, root.toString(), 'utf8');
 }
 
-async function scanJavaScriptFile(
+const JS_SCAN_BYTES = 2 * 1024 * 1024;
+const JS_SUPPORTED_SCRIPT_TYPE_RE = /^(?:|module|text\/javascript|application\/javascript|text\/ecmascript)$/iu;
+const JS_ROOT_REFERENCE_RE = /['"`](\/(?!\/|api\/|artifacts\/|frames\/|vendor\/)[^'"`\s]+)['"`]/gu;
+
+/**
+ * Map a root-relative JavaScript string onto a file of the frozen snapshot.
+ * Unlike markup validation this accepts any snapshot file, not just the known
+ * asset roots: scripts commonly `fetch('/data.json')` from the project root.
+ */
+function resolveSnapshotRootReference(raw: string): { projectPath: string; suffix: string } | null {
+  if (typeof raw !== 'string' || raw !== raw.trim()) return null;
+  if (!raw.startsWith('/') || raw.startsWith('//')) return null;
+  if (/^\/(?:api|artifacts|frames|vendor)(?:\/|$)/u.test(raw)) return null;
+  const { pathname, suffix } = splitQueryHash(raw);
+  if (!pathname || pathname.endsWith('/')) return null;
+  const decoded = safeDecode(pathname);
+  if (decoded === null) return null;
+  const relative = path.posix.normalize(decoded).replace(/^\/+/u, '');
+  if (!relative || relative.startsWith('..')) return null;
+  return { projectPath: relative, suffix };
+}
+
+type JavaScriptRewrite = { start: number; end: number; value: string };
+
+/**
+ * A literal in a position that reads as a value, not as code structure:
+ * object keys, concatenated fragments and tagged templates keep their text.
+ */
+function isRewritableRootLiteral(node: any, parent: any): boolean {
+  if (!parent) return true;
+  if (parent.type === 'BinaryExpression' || parent.type === 'TaggedTemplateExpression') return false;
+  if (parent.type === 'ObjectProperty' && parent.key === node && !parent.computed) return false;
+  return true;
+}
+
+/**
+ * Rewrite root-relative strings in JavaScript to the snapshot prefix.
+ *
+ * A snapshot preserves the project tree, so relative URLs keep working, but an
+ * authored `/assets/app.css` resolves against the daemon root and 404s. Only
+ * strings that name a file the snapshot actually carries are rewritten; every
+ * other root-looking string stays untouched and keeps the diagnostic warning,
+ * because a route or a runtime URL cannot be resolved statically.
+ */
+function rewriteJavaScriptSource(
+  source: string,
+  ownerPath: string,
+  known: ReadonlySet<string>,
+  urlPrefix: string,
+  warnings: OfflineSnapshotWarning[],
+): string {
+  let ast: any;
+  try {
+    ast = parse(source, {
+      sourceType: 'unambiguous',
+      allowReturnOutsideFunction: true,
+      allowAwaitOutsideFunction: true,
+      createImportExpressions: true,
+    });
+  } catch {
+    // Minified or non-standard sources keep the previous warning-only behavior;
+    // rewriting code the parser cannot see would risk corrupting it.
+    for (const match of source.matchAll(JS_ROOT_REFERENCE_RE)) {
+      const rawRef = match[1];
+      if (!rawRef) continue;
+      pushWarning(warnings, {
+        code: 'DYNAMIC_REFERENCE_UNVERIFIED',
+        message: 'JavaScript root-relative reference was not rewritten; prefer a relative URL for offline bundles.',
+        file: ownerPath,
+        rawRef,
+      });
+    }
+    return source;
+  }
+
+  const replacements: JavaScriptRewrite[] = [];
+  const visit = (node: any, parent: any = null): void => {
+    if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
+    const literalValue = node.type === 'StringLiteral'
+      ? node.value
+      : node.type === 'TemplateLiteral' && node.expressions?.length === 0
+        ? node.quasis?.[0]?.value?.cooked
+        : null;
+    if (typeof literalValue === 'string'
+      && Number.isInteger(node.start)
+      && Number.isInteger(node.end)
+      && isRewritableRootLiteral(node, parent)) {
+      const resolved = resolveSnapshotRootReference(literalValue);
+      if (resolved !== null) {
+        if (known.has(resolved.projectPath)) {
+          replacements.push({
+            start: node.start,
+            end: node.end,
+            value: JSON.stringify(urlPrefix + '/' + encodeUrlPath(resolved.projectPath) + resolved.suffix),
+          });
+        } else {
+          pushWarning(warnings, {
+            code: 'DYNAMIC_REFERENCE_UNVERIFIED',
+            message: 'JavaScript root-relative reference was not rewritten; prefer a relative URL for offline bundles.',
+            file: ownerPath,
+            rawRef: literalValue,
+          });
+        }
+      }
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (key === 'loc' || key === 'start' || key === 'end' || key === 'extra') continue;
+      if (Array.isArray(child)) {
+        for (const item of child) visit(item, node);
+      } else if (child && typeof child === 'object') {
+        visit(child, node);
+      }
+    }
+  };
+  visit(ast.program);
+  if (replacements.length === 0) return source;
+  let result = source;
+  for (const replacement of replacements.sort((a, b) => b.start - a.start)) {
+    result = result.slice(0, replacement.start) + replacement.value + result.slice(replacement.end);
+  }
+  return result;
+}
+
+async function rewriteJavaScriptFile(
   absolutePath: string,
   relativePath: string,
+  known: ReadonlySet<string>,
+  urlPrefix: string,
   warnings: OfflineSnapshotWarning[],
 ): Promise<void> {
   const info = await stat(absolutePath);
-  if (info.size > 2 * 1024 * 1024) return;
+  if (info.size > JS_SCAN_BYTES) return;
   const source = await readFile(absolutePath, 'utf8');
-  const matches = source.matchAll(/['"`](\/(?!\/|api\/|artifacts\/|frames\/|vendor\/)[^'"`\s]+)['"`]/gu);
-  for (const match of matches) {
-    const rawRef = match[1];
-    if (!rawRef) continue;
-    const { pathname } = splitQueryHash(rawRef);
-    if (!pathname.startsWith('/')) continue;
-    pushWarning(warnings, {
-      code: 'DYNAMIC_REFERENCE_UNVERIFIED',
-      message: 'JavaScript root-relative reference was not rewritten; prefer a relative URL for offline bundles.',
-      file: relativePath,
-      rawRef,
-    });
-  }
+  const next = rewriteJavaScriptSource(source, relativePath, known, urlPrefix, warnings);
+  if (next !== source) await writeFile(absolutePath, next, 'utf8');
 }
 
 const VALIDATABLE_EXTENSION_RE = /\.(?:html?|css|js|mjs|cjs|jsx|tsx|json|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot|mp4|webm|mov|mp3|wav|m4a|pdf)$/iu;
@@ -616,15 +746,16 @@ async function rewriteSnapshotFiles(
 ): Promise<OfflineSnapshotWarning[]> {
   const warnings: OfflineSnapshotWarning[] = [];
   const urlPrefix = OFFLINE_SNAPSHOT_URL_PREFIX + '/' + token;
+  const known = new Set(files.map((file) => file.path));
   for (const file of files) {
     const absolutePath = path.join(siteDir, file.path);
     try {
       if (REWRITABLE_HTML_FILE_RE.test(file.path)) {
-        await rewriteHtmlFile(absolutePath, file.path, siteDir, urlPrefix, warnings);
+        await rewriteHtmlFile(absolutePath, file.path, siteDir, urlPrefix, known, warnings);
       } else if (REWRITABLE_CSS_FILE_RE.test(file.path)) {
         await rewriteCssFile(absolutePath, file.path, siteDir, urlPrefix, warnings);
       } else if (REWRITABLE_JS_FILE_RE.test(file.path)) {
-        await scanJavaScriptFile(absolutePath, file.path, warnings);
+        await rewriteJavaScriptFile(absolutePath, file.path, known, urlPrefix, warnings);
       }
     } catch {
       // A single unparseable file must not abort the snapshot; the original

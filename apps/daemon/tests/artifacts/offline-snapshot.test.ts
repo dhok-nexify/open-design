@@ -57,7 +57,7 @@ describe('createOfflineSnapshotStore', () => {
     await writeFile(path.join(projectRoot, 'pricing.html'), '<h1>Pricing</h1>', 'utf8');
     await writeFile(path.join(projectRoot, 'styles', 'app.css'), 'body{background:url(/assets/hero.png)}', 'utf8');
     await writeFile(path.join(projectRoot, 'assets', 'hero.png'), 'png', 'utf8');
-    await writeFile(path.join(projectRoot, 'app.js'), "fetch('/data.json'); fetch('data.json');", 'utf8');
+    await writeFile(path.join(projectRoot, 'app.js'), "fetch('/data.json'); fetch('data.json'); location.href = '/dashboard';", 'utf8');
     await writeFile(path.join(projectRoot, 'data.json'), '{"ok":true}', 'utf8');
     const fileList = ['index.html', 'pricing.html', 'styles/app.css', 'assets/hero.png', 'app.js', 'data.json'];
     const store = createOfflineSnapshotStore({ dataDir, mimeFor });
@@ -77,13 +77,63 @@ describe('createOfflineSnapshotStore', () => {
     expect(html).toContain('href="pricing.html"');
     const css = await readFile(path.join(dataDir, 'offline-snapshots', 'sites', token, 'styles', 'app.css'), 'utf8');
     expect(css).toContain('/offline-snapshots/' + token + '/assets/hero.png');
-    expect(snapshot.warnings.some((warning) => warning.code === 'DYNAMIC_REFERENCE_UNVERIFIED')).toBe(true);
+    const app = await readFile(path.join(dataDir, 'offline-snapshots', 'sites', token, 'app.js'), 'utf8');
+    expect(app).toContain('fetch("/offline-snapshots/' + token + '/data.json")');
+    expect(app).toContain("fetch('data.json')");
+    expect(app).toContain("'/dashboard'");
+    expect(snapshot.warnings.some((warning) => (
+      warning.code === 'DYNAMIC_REFERENCE_UNVERIFIED' && warning.rawRef === '/dashboard'
+    ))).toBe(true);
 
     const pricing = await store.resolve(token, 'pricing.html');
     expect(pricing.mime).toBe('text/html');
     expect(pricing.absolutePath.endsWith('pricing.html')).toBe(true);
     const data = await store.resolve(token, 'data.json');
     expect(data.mime).toBe('application/json');
+  });
+
+  it('rebases root-relative strings in scripts and inline script blocks', async () => {
+    const root = await makeTempRoot();
+    const dataDir = path.join(root, 'data');
+    const projectRoot = path.join(root, 'project');
+    await mkdir(path.join(projectRoot, 'assets'), { recursive: true });
+    await writeFile(path.join(projectRoot, 'index.html'), `
+      <img id="hero">
+      <script>document.querySelector('#hero').src = '/assets/hero.png?rev=2&dpr=2';</script>
+      <script type="application/ld+json">{"image":"/assets/hero.png"}</script>
+      <script type="module" src="app.js"></script>
+    `, 'utf8');
+    await writeFile(
+      path.join(projectRoot, 'app.js'),
+      'const bg = `/assets/bg.png`;\n'
+        + "const versioned = '/assets/' + name + '.png';\n"
+        + "const sizes = { '/assets/hero.png': [1, 2] };\n",
+      'utf8',
+    );
+    await writeFile(path.join(projectRoot, 'assets', 'hero.png'), 'png', 'utf8');
+    await writeFile(path.join(projectRoot, 'assets', 'bg.png'), 'png', 'utf8');
+    const store = createOfflineSnapshotStore({ dataDir, mimeFor });
+
+    const snapshot = await store.create({
+      projectId: 'project-1',
+      projectRoot,
+      entryPath: 'index.html',
+      files: await fileEntries(projectRoot, ['index.html', 'app.js', 'assets/hero.png', 'assets/bg.png']),
+    });
+
+    const token = snapshot.token;
+    const siteDir = path.join(dataDir, 'offline-snapshots', 'sites', token);
+    const html = await readFile(path.join(siteDir, 'index.html'), 'utf8');
+    expect(html).toContain('src = "/offline-snapshots/' + token + '/assets/hero.png?rev=2&dpr=2"');
+    // Structured data is not JavaScript and keeps its authored path.
+    expect(html).toContain('"image":"/assets/hero.png"');
+
+    const app = await readFile(path.join(siteDir, 'app.js'), 'utf8');
+    expect(app).toContain('const bg = "/offline-snapshots/' + token + '/assets/bg.png";');
+    // Concatenated fragments and object keys are code structure, not values.
+    expect(app).toContain("const versioned = '/assets/' + name + '.png';");
+    expect(app).toContain("const sizes = { '/assets/hero.png': [1, 2] };");
+    expect(snapshot.warnings).toEqual([]);
   });
 
   it('reuses an unexpired snapshot for the same project revision', async () => {
