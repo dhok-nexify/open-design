@@ -53,6 +53,19 @@ describe('preview reference report', () => {
     expect(report.recommendedTransport).toBe('powered');
   });
 
+  it('detects powered requirements inside referenced scripts', async () => {
+    const report = await buildPreviewReferenceReport({
+      entryFile: 'index.html',
+      html: '<script src="app.js"></script>',
+      resolveProjectPath: async (path) => path === 'app.js' || path === 'worker.js',
+      readProjectText: async (path) => (
+        path === 'app.js' ? 'const worker = new Worker("worker.js");' : null
+      ),
+    });
+    expect(report.requiresPoweredPreview).toBe(true);
+    expect(report.recommendedTransport).toBe('powered');
+  });
+
   it('classifies local, missing, external, dynamic, and multi-page refs', async () => {
     const html = '<!doctype html><html><head><base href="/app/">'
       + '<link rel="stylesheet" href="styles/app.css">'

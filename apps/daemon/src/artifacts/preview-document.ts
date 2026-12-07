@@ -256,15 +256,15 @@ function classifyReference(
   return { raw: trimmed, ownerFile, context, kind: 'local', projectPath, suffix };
 }
 
-function htmlNeedsPoweredPreview(html: string): boolean {
-  return /\bSharedArrayBuffer\b/u.test(html)
-    || /\bnew\s+(?:Worker|SharedWorker)\s*\(/u.test(html)
-    || /\bimportScripts\s*\(/u.test(html)
-    || /\bWebAssembly\s*\.\s*(?:instantiateStreaming|compileStreaming)\b/u.test(html)
-    || /\.wasm\b/u.test(html)
-    || /getContext\s*\(\s*["'`]webgl2["'`]/u.test(html)
-    || /\bOffscreenCanvas\b/u.test(html)
-    || /\bnavigator\s*\.\s*gpu\b/u.test(html);
+function htmlNeedsPoweredPreview(source: string): boolean {
+  return /\bSharedArrayBuffer\b/u.test(source)
+    || /\bnew\s+(?:Worker|SharedWorker)\s*\(/u.test(source)
+    || /\bimportScripts\s*\(/u.test(source)
+    || /\bWebAssembly\s*\.\s*(?:instantiateStreaming|compileStreaming)\b/u.test(source)
+    || /\.wasm\b/u.test(source)
+    || /getContext\s*\(\s*["'`]webgl2["'`]/u.test(source)
+    || /\bOffscreenCanvas\b/u.test(source)
+    || /\bnavigator\s*\.\s*gpu\b/u.test(source);
 }
 
 export interface BuildPreviewReferenceReportOptions {
@@ -286,6 +286,10 @@ export async function buildPreviewReferenceReport(
 ): Promise<PreviewReferenceReport> {
   const references: PreviewReference[] = [];
   const warnings: string[] = [];
+  // Powered-preview markers can live in external scripts (a Worker created by
+  // app.js is invisible in the entry HTML). Aggregate every script the graph
+  // reads so the transport decision matches the real document.
+  let linkedScriptNeedsPoweredPreview = false;
   const visited = new Set<string>();
   const authoredBase = readAuthoredBase(options.html);
   const entryBase = resolveBaseDirectory(options.entryFile, authoredBase) ?? ownerDirectory(options.entryFile);
@@ -334,6 +338,7 @@ export async function buildPreviewReferenceReport(
     if (element.attr('src')) continue;
     const body = element.text();
     if (!body || Buffer.byteLength(body, 'utf8') > 2 * 1024 * 1024) continue;
+    if (htmlNeedsPoweredPreview(body)) linkedScriptNeedsPoweredPreview = true;
     for (const ref of collectJavaScriptUrlReferences(body)) {
       await add(
         ref.ref,
@@ -378,6 +383,7 @@ export async function buildPreviewReferenceReport(
           for (const ref of references.slice(before)) enqueue(ref);
         }
       } else if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
+        if (htmlNeedsPoweredPreview(text)) linkedScriptNeedsPoweredPreview = true;
         for (const ref of collectJavaScriptUrlReferences(text)) {
           const before = references.length;
           await add(
@@ -415,6 +421,7 @@ export async function buildPreviewReferenceReport(
   ));
   const hasWorker = references.some((ref) => ref.context === 'js' && /\bworker\b/iu.test(ref.raw));
   const requiresPoweredPreview = htmlNeedsPoweredPreview(options.html)
+    || linkedScriptNeedsPoweredPreview
     || hasWorker
     || references.some((ref) => /\.wasm(?:[?#]|$)/iu.test(ref.raw));
   const recommendedTransport = requiresPoweredPreview
