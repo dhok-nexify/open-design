@@ -1631,7 +1631,12 @@ export function openBundledSandboxedPreviewInNewTab(
     .then((html) => {
       navigatePreviewWindow(
         win,
-        buildSandboxedPreviewDocument(buildBlobSafeSrcdoc(html, srcdocOptions), title),
+        buildSandboxedPreviewDocument(
+          // The daemon bundle inlines every local asset as a data URL, so the
+          // preview may fetch those bytes while the network stays blocked.
+          buildBlobSafeSrcdoc(html, { ...srcdocOptions, allowEmbeddedDataSources: true }),
+          title,
+        ),
       );
     })
     .catch((err) => {

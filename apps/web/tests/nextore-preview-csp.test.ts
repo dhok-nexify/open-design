@@ -27,4 +27,27 @@ describe('injectPreviewConnectCsp', () => {
     const twice = injectPreviewConnectCsp(once);
     expect(twice.match(/Content-Security-Policy/g)).toHaveLength(1);
   });
+
+  it('permits embedded data/blob sources without allowing any origin', () => {
+    const out = injectPreviewConnectCsp(
+      '<html><head></head><body><script>fetch("data:text/plain,x")</script></body></html>',
+      undefined,
+      { allowEmbeddedDataSources: true },
+    );
+    expect(out).toContain("content=\"connect-src data: blob:\"");
+    expect(out).not.toContain("connect-src 'none'");
+    expect(out).not.toContain("connect-src 'self'");
+    expect(out.indexOf('Content-Security-Policy')).toBeLessThan(out.indexOf('<script>'));
+  });
+
+  it('keeps the embedded-source variant idempotent', () => {
+    const once = injectPreviewConnectCsp(
+      '<html><head></head><body></body></html>',
+      undefined,
+      { allowEmbeddedDataSources: true },
+    );
+    const twice = injectPreviewConnectCsp(once, undefined, { allowEmbeddedDataSources: true });
+    expect(twice.match(/Content-Security-Policy/g)).toHaveLength(1);
+    expect(twice).toContain("content=\"connect-src data: blob:\"");
+  });
 });

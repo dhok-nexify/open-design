@@ -131,6 +131,14 @@ export type SrcdocOptions = {
    * echoes it only after all document-side listeners are installed, allowing
    * the host to reject a stale ready signal from the document being replaced. */
   transportActivationGeneration?: string;
+  /**
+   * The document carries its own bytes as `data:`/`blob:` URLs. A standalone
+   * bundle rewrites every local asset reference that way, so the strict
+   * `connect-src 'none'` would reject `fetch` of the artifact's own inlined
+   * data. Permits only those local schemes; network access stays blocked.
+   * Leave off for previews that did not inline their assets.
+   */
+  allowEmbeddedDataSources?: boolean;
 };
 
 // --- Redirect-loop guard -------------------------------------------------
@@ -385,7 +393,9 @@ export function buildSrcdoc(
   const withVisibilityGuard = injectAfterHeadOpen(withSafeTitle, buildPreviewVisibilityGuard());
   // NEXTORE: previews may not reach the daemon API from inside the artifact.
   const withCsp = NEXTORE_WEB_EDITION === 'nextore'
-    ? injectPreviewConnectCsp(withVisibilityGuard, options.artifactNetwork ?? ARTIFACT_NETWORK_NONE)
+    ? injectPreviewConnectCsp(withVisibilityGuard, options.artifactNetwork ?? ARTIFACT_NETWORK_NONE, {
+      allowEmbeddedDataSources: options.allowEmbeddedDataSources === true,
+    })
     : withVisibilityGuard;
   const withOdIds = annotateMissingOdIds(withCsp);
   const withSourcePaths = options.editBridge ? annotateManualEditSourcePaths(withOdIds) : withOdIds;
@@ -1487,28 +1497,39 @@ function injectAtDocumentStart(doc: string, payload: string): string {
  *
  * `connect-src 'none'` blocks fetch/XHR/WebSocket from the preview document while
  * leaving every other directive untouched, so the artifact keeps rendering with
- * its own inline data. The meta is injected at document start because a CSP meta
- * only governs requests made after it is parsed. Idempotent: a second pass keeps
- * one meta.
+ * its own inline data. A document that embedded its bytes as `data:`/`blob:`
+ * URLs (a standalone bundle) opts into exactly those local schemes, because CSP
+ * would otherwise reject `fetch` of the artifact's own content; the network
+ * stays blocked. The meta is injected at document start because a CSP meta only
+ * governs requests made after it is parsed. Idempotent: a second pass keeps one
+ * meta.
  */
+export type PreviewConnectCspOptions = {
+  /** Permit `data:`/`blob:` request targets, never a network origin. */
+  allowEmbeddedDataSources?: boolean;
+};
+
 export function injectPreviewConnectCsp(
   doc: string,
   rules: ArtifactNetworkRules = ARTIFACT_NETWORK_NONE,
+  options?: PreviewConnectCspOptions,
 ): string {
+  const embedded = options?.allowEmbeddedDataSources === true;
   if (rules.policy === 'none') {
-    if (doc.includes('content="connect-src \'none\'"')) return doc;
-    return injectAtDocumentStart(
-      doc,
-      '<meta http-equiv="Content-Security-Policy" content="connect-src \'none\'">',
-    );
+    const directive = embedded ? 'data: blob:' : '\'none\'';
+    const meta = `<meta http-equiv="Content-Security-Policy" content="connect-src ${directive}">`;
+    if (doc.includes(`content="connect-src ${directive}"`)) return doc;
+    return injectAtDocumentStart(doc, meta);
   }
   // Opt-in: CSP alone cannot express "read-only, these paths only", so the meta
   // only widens to 'self' and the guard that follows it — inserted at document
-  // start, before any authored script — is what enforces the rest.
+  // start, before any authored script — is what enforces the rest. Embedded
+  // bytes are not governed by the guard because they never leave the document.
+  const directive = embedded ? '\'self\' data: blob:' : '\'self\'';
   if (doc.includes('data-od-artifact-network="same-origin-readonly"')) return doc;
   return injectAtDocumentStart(
     doc,
-    '<meta http-equiv="Content-Security-Policy" content="connect-src \'self\'" '
+    `<meta http-equiv="Content-Security-Policy" content="connect-src ${directive}" `
       + 'data-od-artifact-network="same-origin-readonly">'
       + buildArtifactNetworkGuardScript(rules),
   );
