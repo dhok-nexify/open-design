@@ -26,6 +26,18 @@ const {
   saveImageBlobMock: vi.fn(),
 }));
 
+vi.mock('../../src/providers/registry', async () => {
+  const actual = await vi.importActual<typeof import('../../src/providers/registry')>(
+    '../../src/providers/registry',
+  );
+  return {
+    ...actual,
+    // Image-export tests assert a precise fetch/call ordering; keep the
+    // optional preview-plan request out of this fixture.
+    fetchProjectPreviewPlan: vi.fn(async () => null),
+  };
+});
+
 vi.mock('../../src/runtime/exports', async () => {
   const actual = await vi.importActual<typeof import('../../src/runtime/exports')>(
     '../../src/runtime/exports',

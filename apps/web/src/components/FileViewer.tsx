@@ -65,6 +65,7 @@ import {
   type ShareContentFreshness,
   type ShareStatus,
   type WorkspaceCollabContext,
+  type ProjectPreviewUrlResponse,
 } from '@open-design/contracts';
 import { PREVIEW_OBSERVABILITY_HOST_STATE_MESSAGE_TYPE } from '@open-design/contracts/runtime/preview-observability';
 import { PREVIEW_URL_GUARD_MAX_HTML_BYTES } from '@open-design/contracts/runtime/preview-guards';
@@ -176,6 +177,7 @@ import {
   fetchProjectFileVersions,
   fetchProjectFilePreview,
   fetchProjectPreviewBaseHref,
+  fetchProjectPreviewPlan,
   fetchProjectFiles,
   fetchProjectFilePublicShareState,
   fetchProjectFilePublicShareFreshness,
@@ -11056,12 +11058,39 @@ function HtmlViewer({
     urlPreviewBaseIdentity,
     workspaceActive,
   ]);
+  const [previewPlan, setPreviewPlan] = useState<ProjectPreviewUrlResponse | null>(null);
+  useEffect(() => {
+    if (!workspaceActive || mode !== 'preview') {
+      setPreviewPlan(null);
+      return;
+    }
+    const controller = new AbortController();
+    setPreviewPlan(null);
+    void fetchProjectPreviewPlan(
+      projectId,
+      file.name,
+      workspaceContext,
+      controller.signal,
+    ).then((plan) => {
+      if (!controller.signal.aborted) setPreviewPlan(plan);
+    });
+    return () => controller.abort();
+  }, [file.name, mode, projectId, reloadKey, workspaceActive, workspaceContext]);
+  useEffect(() => {
+    if (!previewPlan?.baseHref || typeof previewPlan.expiresAt !== 'number') return;
+    const next = {
+      identity: urlPreviewBaseIdentity,
+      scope: { href: previewPlan.baseHref, expiresAt: previewPlan.expiresAt },
+    };
+    urlLoadedPreviewBaseRef.current = next;
+    setUrlLoadedPreviewBase(next);
+  }, [previewPlan, urlPreviewBaseIdentity]);
   const basePreviewSrcUrl = useMemo(
     () => appendResourceQuery(
-      projectRawUrl(projectId, file.name, workspaceContext),
+      previewPlan?.url ?? projectRawUrl(projectId, file.name, workspaceContext),
       `v=${Math.round(file.mtime)}&r=${reloadKey}&${previewBridgeQuery}`,
     ),
-    [projectId, file.name, file.mtime, previewBridgeQuery, reloadKey, workspaceContext],
+    [previewPlan?.url, projectId, file.name, file.mtime, previewBridgeQuery, reloadKey, workspaceContext],
   );
   const [previewSrcUrl, setPreviewSrcUrl] = useState(basePreviewSrcUrl);
   // Hold the iframe URL still (it carries file.mtime) while the user is mid
