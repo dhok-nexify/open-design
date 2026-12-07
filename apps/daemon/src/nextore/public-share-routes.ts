@@ -91,9 +91,14 @@ const ARCHIVE_MAX_NESTED_BYTES = 16 * 1024 * 1024;
 const ARCHIVE_MAX_NESTED_ARCHIVES = 32;
 const ARCHIVE_LIST_LIMIT = 500;
 const ARCHIVE_CACHE_LIMIT = 4;
-const ARCHIVE_READ_LIMIT = 120;
+const ARCHIVE_READ_LIMIT = 600;
 const ARCHIVE_READ_WINDOW_MS = 60 * 1000;
-const MAX_CONCURRENT_ARCHIVE_READS = 2;
+// A browser opens ~6 connections per document, so a multi-file preview issues
+// its scripts and stylesheets in parallel. A cap of 2 rejected most of them
+// with 429 JSON, which ORB then blocked as script responses and left the page
+// half-rendered. The cap now only guards against unbounded decompression;
+// concurrent loads of the same archive are shared through archiveLoads below.
+const MAX_CONCURRENT_ARCHIVE_READS = 16;
 let activeArchiveReads = 0;
 const archiveReadWindows = new Map<string, { count: number; resetAt: number }>();
 
@@ -185,6 +190,9 @@ interface ArchiveRecord {
 }
 
 const archives = new Map<string, ArchiveRecord>();
+// Single-flight archive loads: parallel entry requests for one share must not
+// each download and index the whole ZIP. They await the same promise instead.
+const archiveLoads = new Map<string, Promise<ArchiveRecord>>();
 
 function sweepArchives(now: number): void {
   for (const [cacheKey, record] of archives) {
@@ -292,7 +300,7 @@ async function indexArchive(
   }
 }
 
-async function loadArchive(
+async function loadArchiveUncached(
   client: NextoreArtifactClient,
   key: string,
   password: string | undefined,
@@ -366,6 +374,28 @@ async function loadArchive(
     archives.set(cacheKey, record);
   }
   return record;
+}
+
+async function loadArchive(
+  client: NextoreArtifactClient,
+  key: string,
+  password: string | undefined,
+  fingerprint: string,
+  cacheable: boolean,
+): Promise<ArchiveRecord> {
+  const cacheKey = archiveCacheKey(key, password, fingerprint);
+  const now = Date.now();
+  const cached = cacheable ? archives.get(cacheKey) : undefined;
+  if (cached && cached.expiresAt > now) return cached;
+  const inFlight = archiveLoads.get(cacheKey);
+  if (inFlight) return inFlight;
+  const load = loadArchiveUncached(client, key, password, fingerprint, cacheable);
+  archiveLoads.set(cacheKey, load);
+  try {
+    return await load;
+  } finally {
+    if (archiveLoads.get(cacheKey) === load) archiveLoads.delete(cacheKey);
+  }
 }
 
 async function openArchive(

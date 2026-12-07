@@ -634,6 +634,43 @@ describe('public share routes', () => {
     expect(listing.entryUrl).toBe('/api/public-share/key-many/archive/part-00/index.html');
   });
 
+  it('serves a multi-file page whose assets load in parallel', async () => {
+    const zip = new JSZip();
+    zip.file('index.html', '<html><head></head><body>Parallel</body></html>');
+    for (let index = 0; index < 8; index += 1) {
+      zip.file('assets/file-' + index + '.js', 'console.log(' + index + ');');
+    }
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const fetchContent = vi.fn(async () => {
+      // Keep the load in flight so the parallel requests actually overlap.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      });
+    });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-parallel.zip',
+        previewOnly: true,
+        expiresAt: null,
+        size: bytes.length,
+        modifiedAt: '2026-12-07T00:00:00.000Z',
+      }),
+      fetchPublicShareContent: fetchContent,
+    }));
+
+    const responses = await Promise.all(Array.from({ length: 8 }, (_value, index) => (
+      fetch(base + '/api/public-share/key-parallel/archive/assets/file-' + index + '.js')
+    )));
+    expect(responses.map((response) => response.status)).toEqual(Array.from({ length: 8 }, () => 200));
+    for (const response of responses) {
+      expect(await response.text()).toContain('console.log(');
+    }
+    // Cold parallel reads share one upstream download and one index build.
+    expect(fetchContent).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses ZIP entries that escape the archive root', async () => {
     const zip = new JSZip();
     zip.file('index.html', '<html></html>');
