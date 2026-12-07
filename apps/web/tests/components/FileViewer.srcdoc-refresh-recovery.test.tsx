@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FileViewer } from '../../src/components/FileViewer';
@@ -88,6 +88,33 @@ describe('FileViewer srcDoc file-watch refresh recovery', () => {
     expect(next).toHaveBeenCalledWith(expect.objectContaining({
       type:'od:srcdoc-transport-activate', previewStorage:{progress:'2/15'},
     }), '*');
+  });
+
+  it('inlines relative stylesheets for form-driven srcdoc previews', async () => {
+    const css = '.login-card { border: 1px solid red; }';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => (
+      String(input).includes('/raw/assets/kms.css')
+        ? new Response(css, { status: 200, headers: { 'content-type': 'text/css' } })
+        : new Response('', { status: 404 })
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<FileViewer projectId="form-inline" projectKind="prototype"
+      file={htmlFile({ name: 'form.html' })}
+      liveHtml={'<html><head><link rel="stylesheet" href="assets/kms.css"></head><body><form id="loginForm"><input name="staff"></form></body></html>'} />);
+    await waitFor(() => expect(fetchMock.mock.calls.some(
+      ([url]) => String(url).includes('/raw/assets/kms.css'),
+    )).toBe(true));
+    await waitFor(() => {
+      const frame = screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement;
+      const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+      fireEvent.load(frame);
+      return post.mock.calls.some(([message]) => (
+        message?.type === 'od:srcdoc-transport-activate'
+        && typeof message.html === 'string'
+        && message.html.includes('data-od-inline-asset="assets/kms.css"')
+        && message.html.includes(css)
+      ));
+    });
   });
 
   it('activates an Electron shell only once when ready arrives before its first load', () => {

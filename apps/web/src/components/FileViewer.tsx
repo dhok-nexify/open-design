@@ -11381,8 +11381,13 @@ function HtmlViewer({
     // they still require per-asset materialization. Personal root-relative
     // refs also keep this pass because they first need project-file-list
     // normalization before the stable base can resolve them correctly.
+    // A local-interaction artifact (form or hash router) is forced onto the
+    // opaque srcdoc transport: Chromium does not issue its relative subresource
+    // requests at all, so those assets must be inlined before activation.
     const requiresAssetMaterialization =
-      workspaceScopedSharedAssets || projectRootAssetRefs;
+      workspaceScopedSharedAssets
+      || projectRootAssetRefs
+      || (!useUrlLoadPreview && needsLocalInteractionBridge);
     if (!requiresAssetMaterialization) return;
     // Root-relative project asset refs need the confirmed file list before
     // they can be normalized; wait for it rather than inlining a half-fixed
@@ -11409,6 +11414,7 @@ function HtmlViewer({
     file.name,
     reloadKey,
     useUrlLoadPreview,
+    needsLocalInteractionBridge,
     projectRootAssetRefs,
     relativeProjectAssetRefs,
     scopedRelativeAssetRefs,
@@ -11691,7 +11697,7 @@ function HtmlViewer({
   // it eagerly would re-run buildSrcdoc on every source edit for a document
   // nobody is presenting.
   const presentationSrcDoc = useMemo(
-    () => (deckVisualSource && inTabPresent ? buildSrcdoc(deckVisualSource, {
+    () => (livePreviewSource && inTabPresent ? buildSrcdoc(livePreviewSource, {
       deck: effectiveDeck,
       baseHref: latestSrcDocPreviewBaseHref,
       initialSlideIndex: htmlPreviewSlideState.get(previewStateKey)?.active ?? 0,
@@ -11705,7 +11711,7 @@ function HtmlViewer({
       } : undefined,
     }) : ''),
     [
-      deckVisualSource,
+      livePreviewSource,
       inTabPresent,
       effectiveDeck,
       projectId,
