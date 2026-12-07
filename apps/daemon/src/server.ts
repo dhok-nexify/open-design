@@ -422,6 +422,7 @@ import { ownedWorkspaceResourceSourceIsReady } from './collab/owned-resource-sou
 import { createLinkedProjectTeamResourceShareService } from './design-systems/team-project-share.js';
 import { prepareDesignTokenContractRebuild } from './design-systems/token-contract-rebuild.js';
 import { registerBrandRoutes } from './brand-routes.js';
+import { localizeEscapingTemplateAssets } from './artifacts/template-assets.js';
 import { resolveEdition } from './edition/index.js';
 import { resolveSandboxProvider, SandboxUnavailableError } from './sandbox/index.js';
 import { resolveSandboxEgress } from './sandbox/egress.js';
@@ -18446,6 +18447,35 @@ export async function startServer({
           processTreeQuiescentForFinalization = termination?.quiescent === true;
         }
         await resolveRunArtifactOutcomeBeforeFinishAsync();
+        if (cwd && activeSkillDirs.length > 0 && Array.isArray(run.artifactPaths)) {
+          try {
+            const localization = await localizeEscapingTemplateAssets({
+              projectRoot: cwd,
+              files: run.artifactPaths.filter((file) => /\.(?:html?|css)$/iu.test(file)),
+              searchRoots: activeSkillDirs,
+            });
+            if (localization.writtenPaths.length > 0) {
+              run.artifactPaths = [...new Set([...run.artifactPaths, ...localization.writtenPaths])];
+              console.info(
+                '[artifact-assets] localized ' + localization.writtenPaths.length
+                + ' template asset(s) for ' + (run.projectId ?? 'run'),
+              );
+            }
+            if (localization.warnings.length > 0) {
+              console.warn(
+                '[artifact-assets] unresolved template refs: '
+                + localization.warnings.slice(0, 5)
+                  .map((warning) => warning.ownerFile + ' -> ' + warning.rawRef)
+                  .join(', '),
+              );
+            }
+          } catch (error) {
+            console.warn(
+              '[artifact-assets] localization skipped: '
+              + (error instanceof Error ? error.message : String(error)),
+            );
+          }
+        }
         const deliverableFinalization = await finalizeSuccessfulRunDeliverable({
           allowIndependentOutput: Boolean(strategyTaskAtStart),
           allowMultipleOutputCandidates: run.strategyRolloutDecision?.taskType === 'discovery',
