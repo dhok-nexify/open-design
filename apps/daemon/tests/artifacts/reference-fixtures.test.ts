@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import { buildPreviewReferenceReport } from '../../src/artifacts/preview-document.js';
 
-async function report(html: string, known: string[], entryFile = 'index.html') {
+async function report(
+  html: string,
+  known: string[],
+  entryFile = 'index.html',
+  texts: Record<string, string> = {},
+) {
   const paths = new Set(known);
   return buildPreviewReferenceReport({
     entryFile,
     html,
     resolveProjectPath: async (path) => paths.has(path),
+    readProjectText: async (path) => texts[path] ?? null,
   });
 }
 
@@ -66,6 +72,42 @@ describe('artifact reference fixtures', () => {
     const result = await report('<a href="pricing.html">Pricing</a>', ['pricing.html']);
     expect(result.multiPage).toBe(true);
     expect(result.recommendedTransport).toBe('snapshot');
+  });
+
+  it('linked module using new URL(..., import.meta.url) keeps the asset script-relative', async () => {
+    const result = await report(
+      '<script type="module" src="app/main.js"></script>',
+      ['app/main.js', 'app/assets/logo.png'],
+      'index.html',
+      { 'app/main.js': 'const logo = new URL("./assets/logo.png", import.meta.url);' },
+    );
+    const ref = result.references.find((item) => item.raw === './assets/logo.png');
+    expect(ref?.kind).toBe('local');
+    expect(ref?.projectPath).toBe('app/assets/logo.png');
+  });
+
+  it('CSS @import chain is followed through the graph', async () => {
+    const result = await report(
+      '<link rel="stylesheet" href="styles/main.css">',
+      ['styles/main.css', 'styles/theme.css', 'styles/fonts/ui.woff2'],
+      'index.html',
+      {
+        'styles/main.css': '@import "theme.css";',
+        'styles/theme.css': '@font-face{src:url("fonts/ui.woff2")}',
+      },
+    );
+    expect(result.references.some((ref) => ref.projectPath === 'styles/theme.css')).toBe(true);
+    expect(result.references.some((ref) => ref.projectPath === 'styles/fonts/ui.woff2')).toBe(true);
+  });
+
+  it('srcset candidates are all registered as local references', async () => {
+    const result = await report(
+      '<img src="hero.png" srcset="hero.png 1x, hero@2x.png 2x">',
+      ['hero.png', 'hero@2x.png'],
+    );
+    const srcset = result.references.filter((ref) => ref.raw.includes('hero'));
+    expect(srcset.some((ref) => ref.projectPath === 'hero.png')).toBe(true);
+    expect(srcset.some((ref) => ref.projectPath === 'hero@2x.png')).toBe(true);
   });
 
   it('external CDN stays external and does not fail closed', async () => {
