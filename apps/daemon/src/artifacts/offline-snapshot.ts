@@ -10,9 +10,13 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
-import { parse } from '@babel/parser';
 import { load } from 'cheerio';
 import postcss, { type AtRule, type Declaration, type Root } from 'postcss';
+import {
+  MAX_JAVASCRIPT_SCAN_BYTES,
+  SUPPORTED_INLINE_SCRIPT_TYPE_RE,
+  rewriteJavaScriptUrls,
+} from './javascript-url-rewriter.js';
 
 /**
  * URL prefix for immutable, token-scoped project snapshots served by the
@@ -433,10 +437,10 @@ async function rewriteHtmlFile(
   for (const node of $('script').toArray()) {
     const element = $(node);
     if (element.attr('src')) continue;
-    if (!JS_SUPPORTED_SCRIPT_TYPE_RE.test(String(element.attr('type') ?? '').trim())) continue;
+    if (!SUPPORTED_INLINE_SCRIPT_TYPE_RE.test(String(element.attr('type') ?? '').trim())) continue;
     const body = element.text();
-    if (!body || Buffer.byteLength(body, 'utf8') > JS_SCAN_BYTES) continue;
-    const nextBody = rewriteJavaScriptSource(body, relativePath, known, urlPrefix, warnings);
+    if (!body || Buffer.byteLength(body, 'utf8') > MAX_JAVASCRIPT_SCAN_BYTES) continue;
+    const nextBody = rewriteJavaScriptUrls(body, relativePath, known, urlPrefix, warnings);
     if (nextBody !== body) {
       element.text(nextBody);
       changed = true;
@@ -484,129 +488,6 @@ async function rewriteCssFile(
   if (changed) await writeFile(absolutePath, root.toString(), 'utf8');
 }
 
-const JS_SCAN_BYTES = 2 * 1024 * 1024;
-const JS_SUPPORTED_SCRIPT_TYPE_RE = /^(?:|module|text\/javascript|application\/javascript|text\/ecmascript)$/iu;
-const JS_ROOT_REFERENCE_RE = /['"`](\/(?!\/|api\/|artifacts\/|frames\/|vendor\/)[^'"`\s]+)['"`]/gu;
-
-/**
- * Map a root-relative JavaScript string onto a file of the frozen snapshot.
- * Unlike markup validation this accepts any snapshot file, not just the known
- * asset roots: scripts commonly `fetch('/data.json')` from the project root.
- */
-function resolveSnapshotRootReference(raw: string): { projectPath: string; suffix: string } | null {
-  if (typeof raw !== 'string' || raw !== raw.trim()) return null;
-  if (!raw.startsWith('/') || raw.startsWith('//')) return null;
-  if (/^\/(?:api|artifacts|frames|vendor)(?:\/|$)/u.test(raw)) return null;
-  const { pathname, suffix } = splitQueryHash(raw);
-  if (!pathname || pathname.endsWith('/')) return null;
-  const decoded = safeDecode(pathname);
-  if (decoded === null) return null;
-  const relative = path.posix.normalize(decoded).replace(/^\/+/u, '');
-  if (!relative || relative.startsWith('..')) return null;
-  return { projectPath: relative, suffix };
-}
-
-type JavaScriptRewrite = { start: number; end: number; value: string };
-
-/**
- * A literal in a position that reads as a value, not as code structure:
- * object keys, concatenated fragments and tagged templates keep their text.
- */
-function isRewritableRootLiteral(node: any, parent: any): boolean {
-  if (!parent) return true;
-  if (parent.type === 'BinaryExpression' || parent.type === 'TaggedTemplateExpression') return false;
-  if (parent.type === 'ObjectProperty' && parent.key === node && !parent.computed) return false;
-  return true;
-}
-
-/**
- * Rewrite root-relative strings in JavaScript to the snapshot prefix.
- *
- * A snapshot preserves the project tree, so relative URLs keep working, but an
- * authored `/assets/app.css` resolves against the daemon root and 404s. Only
- * strings that name a file the snapshot actually carries are rewritten; every
- * other root-looking string stays untouched and keeps the diagnostic warning,
- * because a route or a runtime URL cannot be resolved statically.
- */
-function rewriteJavaScriptSource(
-  source: string,
-  ownerPath: string,
-  known: ReadonlySet<string>,
-  urlPrefix: string,
-  warnings: OfflineSnapshotWarning[],
-): string {
-  let ast: any;
-  try {
-    ast = parse(source, {
-      sourceType: 'unambiguous',
-      allowReturnOutsideFunction: true,
-      allowAwaitOutsideFunction: true,
-      createImportExpressions: true,
-    });
-  } catch {
-    // Minified or non-standard sources keep the previous warning-only behavior;
-    // rewriting code the parser cannot see would risk corrupting it.
-    for (const match of source.matchAll(JS_ROOT_REFERENCE_RE)) {
-      const rawRef = match[1];
-      if (!rawRef) continue;
-      pushWarning(warnings, {
-        code: 'DYNAMIC_REFERENCE_UNVERIFIED',
-        message: 'JavaScript root-relative reference was not rewritten; prefer a relative URL for offline bundles.',
-        file: ownerPath,
-        rawRef,
-      });
-    }
-    return source;
-  }
-
-  const replacements: JavaScriptRewrite[] = [];
-  const visit = (node: any, parent: any = null): void => {
-    if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
-    const literalValue = node.type === 'StringLiteral'
-      ? node.value
-      : node.type === 'TemplateLiteral' && node.expressions?.length === 0
-        ? node.quasis?.[0]?.value?.cooked
-        : null;
-    if (typeof literalValue === 'string'
-      && Number.isInteger(node.start)
-      && Number.isInteger(node.end)
-      && isRewritableRootLiteral(node, parent)) {
-      const resolved = resolveSnapshotRootReference(literalValue);
-      if (resolved !== null) {
-        if (known.has(resolved.projectPath)) {
-          replacements.push({
-            start: node.start,
-            end: node.end,
-            value: JSON.stringify(urlPrefix + '/' + encodeUrlPath(resolved.projectPath) + resolved.suffix),
-          });
-        } else {
-          pushWarning(warnings, {
-            code: 'DYNAMIC_REFERENCE_UNVERIFIED',
-            message: 'JavaScript root-relative reference was not rewritten; prefer a relative URL for offline bundles.',
-            file: ownerPath,
-            rawRef: literalValue,
-          });
-        }
-      }
-    }
-    for (const [key, child] of Object.entries(node)) {
-      if (key === 'loc' || key === 'start' || key === 'end' || key === 'extra') continue;
-      if (Array.isArray(child)) {
-        for (const item of child) visit(item, node);
-      } else if (child && typeof child === 'object') {
-        visit(child, node);
-      }
-    }
-  };
-  visit(ast.program);
-  if (replacements.length === 0) return source;
-  let result = source;
-  for (const replacement of replacements.sort((a, b) => b.start - a.start)) {
-    result = result.slice(0, replacement.start) + replacement.value + result.slice(replacement.end);
-  }
-  return result;
-}
-
 async function rewriteJavaScriptFile(
   absolutePath: string,
   relativePath: string,
@@ -615,9 +496,9 @@ async function rewriteJavaScriptFile(
   warnings: OfflineSnapshotWarning[],
 ): Promise<void> {
   const info = await stat(absolutePath);
-  if (info.size > JS_SCAN_BYTES) return;
+  if (info.size > MAX_JAVASCRIPT_SCAN_BYTES) return;
   const source = await readFile(absolutePath, 'utf8');
-  const next = rewriteJavaScriptSource(source, relativePath, known, urlPrefix, warnings);
+  const next = rewriteJavaScriptUrls(source, relativePath, known, urlPrefix, warnings);
   if (next !== source) await writeFile(absolutePath, next, 'utf8');
 }
 
@@ -625,7 +506,11 @@ const VALIDATABLE_EXTENSION_RE = /\.(?:html?|css|js|mjs|cjs|jsx|tsx|json|png|jpe
 const VALIDATABLE_ROOT_PREFIX_RE = /^\/(?:assets|images|img|fonts|font|styles|css|scripts|js|media|data|static)\//iu;
 const OPTIONAL_ROOT_FILES_RE = /^\/(?:favicon\.ico|favicon\.svg|robots\.txt|sitemap\.xml|manifest\.json|site\.webmanifest|apple-touch-icon\.png)$/iu;
 
-function resolveLocalReference(ownerPath: string, rawRef: string): { projectPath: string; pathname: string } | null {
+function resolveLocalReference(
+  ownerPath: string,
+  rawRef: string,
+  baseDirOverride?: string,
+): { projectPath: string; pathname: string } | null {
   const trimmed = rawRef.trim();
   if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('?')) return null;
   if (isExternalReference(trimmed)) return null;
@@ -638,11 +523,26 @@ function resolveLocalReference(ownerPath: string, rawRef: string): { projectPath
   }
   const decoded = safeDecode(pathname);
   if (decoded === null) return null;
+  const baseDir = baseDirOverride ?? path.posix.dirname(ownerPath);
   const resolved = decoded.startsWith('/')
     ? path.posix.normalize(decoded).replace(/^\/+/, '')
-    : path.posix.normalize(path.posix.join(path.posix.dirname(ownerPath), decoded));
+    : path.posix.normalize(path.posix.join(baseDir, decoded));
   if (!resolved || resolved.startsWith('..')) return null;
   return { projectPath: resolved, pathname };
+}
+
+function authoredBaseDirectory(ownerPath: string, baseHref: string | undefined): string | null {
+  if (!baseHref || isExternalReference(baseHref)) return null;
+  const { pathname } = splitQueryHash(baseHref);
+  const decoded = safeDecode(pathname);
+  if (decoded === null) return null;
+  const isDirectory = decoded.endsWith('/');
+  const basePath = isDirectory ? decoded : path.posix.dirname(decoded) + '/';
+  const resolved = basePath.startsWith('/')
+    ? basePath.replace(/^\/+/, '')
+    : path.posix.normalize(path.posix.join(path.posix.dirname(ownerPath), basePath));
+  if (resolved.startsWith('..')) return null;
+  return resolved.replace(/\/+$/u, '');
 }
 
 function collectCssReferenceValues(css: string): string[] {
@@ -667,54 +567,55 @@ async function validateLocalReferences(input: OfflineSnapshotCreateInput): Promi
         const $ = load(await readFile(absolutePath, 'utf8'));
         const baseHref = $('base[href]').first().attr('href');
         const hasLocalBase = Boolean(baseHref && !isExternalReference(baseHref));
+        const baseDirOverride = hasLocalBase
+          ? authoredBaseDirectory(file.path, baseHref) ?? undefined
+          : undefined;
         if (hasLocalBase) {
           pushWarning(warnings, {
             code: 'DYNAMIC_REFERENCE_UNVERIFIED',
-            message: 'Document base URL is present; dependency validation is best-effort.',
+            message: 'Document base URL is present; dependency validation resolves references against it.',
             file: file.path,
             rawRef: baseHref ?? '',
           });
         }
-        if (!hasLocalBase) {
-          for (const node of $(HTML_REFERENCE_SELECTOR).toArray()) {
-            const attributes = node.attribs ?? {};
-            for (const name of HTML_REFERENCE_ATTRIBUTES) {
-              const ref = attributes[name];
-              if (!ref) continue;
-              const resolved = resolveLocalReference(file.path, ref);
+        for (const node of $(HTML_REFERENCE_SELECTOR).toArray()) {
+          const attributes = node.attribs ?? {};
+          for (const name of HTML_REFERENCE_ATTRIBUTES) {
+            const ref = attributes[name];
+            if (!ref) continue;
+            const resolved = resolveLocalReference(file.path, ref, baseDirOverride);
+            if (resolved && !known.has(resolved.projectPath)) {
+              missing.push({ owner: file.path, dependency: resolved.projectPath });
+            }
+          }
+          const srcset = attributes.srcset;
+          if (srcset) {
+            for (const candidate of srcset.split(',')) {
+              const ref = candidate.trim().split(/\s+/u)[0];
+              const resolved = ref ? resolveLocalReference(file.path, ref, baseDirOverride) : null;
               if (resolved && !known.has(resolved.projectPath)) {
                 missing.push({ owner: file.path, dependency: resolved.projectPath });
-              }
-            }
-            const srcset = attributes.srcset;
-            if (srcset) {
-              for (const candidate of srcset.split(',')) {
-                const ref = candidate.trim().split(/\s+/u)[0];
-                const resolved = ref ? resolveLocalReference(file.path, ref) : null;
-                if (resolved && !known.has(resolved.projectPath)) {
-                  missing.push({ owner: file.path, dependency: resolved.projectPath });
-                }
-              }
-            }
-            const style = attributes.style;
-            if (style) {
-              for (const ref of collectCssReferenceValues(style)) {
-                const resolved = resolveLocalReference(file.path, ref);
-                if (resolved && !known.has(resolved.projectPath)) {
-                  missing.push({ owner: file.path, dependency: resolved.projectPath });
-                }
               }
             }
           }
-          // Inline <style> blocks are rewritten the same way as a stylesheet;
-          // validate them too so a missing font/background fails at create time
-          // instead of rendering a half-styled snapshot.
-          for (const node of $('style').toArray()) {
-            for (const ref of collectCssReferenceValues($(node).text())) {
-              const resolved = resolveLocalReference(file.path, ref);
+          const style = attributes.style;
+          if (style) {
+            for (const ref of collectCssReferenceValues(style)) {
+              const resolved = resolveLocalReference(file.path, ref, baseDirOverride);
               if (resolved && !known.has(resolved.projectPath)) {
                 missing.push({ owner: file.path, dependency: resolved.projectPath });
               }
+            }
+          }
+        }
+        // Inline <style> blocks are rewritten the same way as a stylesheet;
+        // validate them too so a missing font/background fails at create time
+        // instead of rendering a half-styled snapshot.
+        for (const node of $('style').toArray()) {
+          for (const ref of collectCssReferenceValues($(node).text())) {
+            const resolved = resolveLocalReference(file.path, ref, baseDirOverride);
+            if (resolved && !known.has(resolved.projectPath)) {
+              missing.push({ owner: file.path, dependency: resolved.projectPath });
             }
           }
         }

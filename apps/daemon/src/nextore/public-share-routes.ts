@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
+import path from 'node:path';
 
-import type { Express, Response } from 'express';
+import type { Express, Request, Response } from 'express';
 import JSZip from 'jszip';
 
 import type {
@@ -20,6 +21,7 @@ import {
 } from '@open-design/contracts/runtime/html-injection-points';
 
 import { rewriteCssReferences, rewriteEntryHtmlReferences } from '../deploy.js';
+import { rewriteInlineJavaScriptUrls, rewriteJavaScriptUrls } from '../artifacts/javascript-url-rewriter.js';
 import { applySameOriginPreviewFrameHeaders } from '../nextore-frame-guard.js';
 import { mimeTypeFor } from './artifacts/registry.js';
 import { NextoreClientError, type NextoreArtifactClient } from './client.js';
@@ -34,7 +36,18 @@ interface ModuleNode {
   fileName?: unknown;
   previewOnly?: unknown;
   expiresAt?: unknown;
+  size?: unknown;
+  modifiedAt?: unknown;
+  contentHash?: unknown;
+  version?: unknown;
   items?: unknown;
+}
+
+function shareConnectSource(req: Request, key: string): string | undefined {
+  const host = req.get('host')?.trim();
+  if (!host) return undefined;
+  const protocol = req.protocol || 'http';
+  return protocol + '://' + host + '/api/public-share/' + encodeURIComponent(key) + '/';
 }
 
 function failure(
@@ -71,6 +84,24 @@ const ARCHIVE_MAX_ENTRY_BYTES = 48 * 1024 * 1024;
 const ARCHIVE_MAX_ENTRIES = 2000;
 const ARCHIVE_LIST_LIMIT = 500;
 const ARCHIVE_CACHE_LIMIT = 4;
+const ARCHIVE_READ_LIMIT = 120;
+const ARCHIVE_READ_WINDOW_MS = 60 * 1000;
+const MAX_CONCURRENT_ARCHIVE_READS = 2;
+let activeArchiveReads = 0;
+const archiveReadWindows = new Map<string, { count: number; resetAt: number }>();
+
+function allowArchiveRead(key: string): boolean {
+  const now = Date.now();
+  if (archiveReadWindows.size > 1000) archiveReadWindows.clear();
+  const current = archiveReadWindows.get(key);
+  if (!current || current.resetAt <= now) {
+    archiveReadWindows.set(key, { count: 1, resetAt: now + ARCHIVE_READ_WINDOW_MS });
+    return true;
+  }
+  if (current.count >= ARCHIVE_READ_LIMIT) return false;
+  current.count += 1;
+  return true;
+}
 
 interface UnlockEntry {
   key: string;
@@ -181,11 +212,12 @@ async function loadArchive(
   key: string,
   password: string | undefined,
   fingerprint: string,
+  cacheable: boolean,
 ): Promise<ArchiveRecord> {
   const now = Date.now();
   sweepArchives(now);
   const cacheKey = archiveCacheKey(key, password, fingerprint);
-  const cached = archives.get(cacheKey);
+  const cached = cacheable ? archives.get(cacheKey) : undefined;
   if (cached && cached.expiresAt > now) return cached;
 
   const upstream = await client.fetchPublicShareContent(key, password);
@@ -237,23 +269,29 @@ async function loadArchive(
   }
 
   order.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  const entryPath = order.includes('index.html')
-    ? 'index.html'
-    : order.find((path) => /^[^/]+\.html?$/iu.test(path)) ?? null;
+  const depth = (value: string) => value.split('/').length;
+  const indexCandidates = order
+    .filter((path) => /(^|\/)index\.html?$/iu.test(path))
+    .sort((a, b) => depth(a) - depth(b) || a.length - b.length || a.localeCompare(b));
+  const entryPath = indexCandidates[0]
+    ?? order.find((path) => /\.html?$/iu.test(path))
+    ?? null;
 
-  while (archives.size >= ARCHIVE_CACHE_LIMIT) {
-    const oldest = archives.keys().next().value;
-    if (oldest === undefined) break;
-    archives.delete(oldest);
-  }
   const record: ArchiveRecord = {
     entries,
     order,
     sizes,
     entryPath,
-    expiresAt: now + ARCHIVE_TTL_MS,
+    expiresAt: cacheable ? now + ARCHIVE_TTL_MS : now,
   };
-  archives.set(cacheKey, record);
+  if (cacheable) {
+    while (archives.size >= ARCHIVE_CACHE_LIMIT) {
+      const oldest = archives.keys().next().value;
+      if (oldest === undefined) break;
+      archives.delete(oldest);
+    }
+    archives.set(cacheKey, record);
+  }
   return record;
 }
 
@@ -276,8 +314,16 @@ async function openArchive(
       'archive_invalid',
     );
   }
-  const fingerprint = node.fileName + '\u0000' + (typeof node.expiresAt === 'string' ? node.expiresAt : '');
-  return loadArchive(client, key, password, fingerprint);
+  const identity = [
+    typeof node.size === 'number' && Number.isFinite(node.size) ? String(node.size) : '',
+    typeof node.modifiedAt === 'string' ? node.modifiedAt : '',
+    typeof node.contentHash === 'string' ? node.contentHash : '',
+    typeof node.version === 'number' ? String(node.version) : '',
+  ].join('\u0000');
+  const fingerprint = node.fileName + '\u0000' + (typeof node.expiresAt === 'string' ? node.expiresAt : '') + '\u0000' + identity;
+  // A descriptor without size/mtime/hash/version cannot prove the bytes did
+  // not change. Do not reuse a parsed archive in that case.
+  return loadArchive(client, key, password, fingerprint, identity.replace(/\u0000/gu, '').length > 0);
 }
 
 function archiveBasePath(key: string, token: string | null, directory: string): string {
@@ -321,6 +367,7 @@ async function sendArchiveEntry(
   entryPath: string,
   token: string | null,
   edition: Edition,
+  connectSrc?: string,
 ): Promise<void> {
   const entry = record.entries.get(entryPath);
   if (!entry) {
@@ -347,13 +394,19 @@ async function sendArchiveEntry(
   const directory = entryPath.includes('/')
     ? entryPath.slice(0, entryPath.lastIndexOf('/'))
     : '';
+  const known = new Set(record.order);
+  const archivePrefix = archiveBasePath(key, token, '').replace(/\/$/u, '');
   if (/^text\/html(?:;|$)/iu.test(mimeType)) {
+    let html = injectDocumentSupport(
+      body.toString('utf8'),
+      archiveBasePath(key, token, directory),
+      directory,
+    );
+    html = rewriteInlineJavaScriptUrls(html, entryPath, known, archivePrefix, []);
+    body = Buffer.from(html, 'utf8');
+  } else if (/^(?:text|application)\/(?:javascript|ecmascript)(?:;|$)/iu.test(mimeType)) {
     body = Buffer.from(
-      injectDocumentSupport(
-        body.toString('utf8'),
-        archiveBasePath(key, token, directory),
-        directory,
-      ),
+      rewriteJavaScriptUrls(body.toString('utf8'), entryPath, known, archivePrefix, []),
       'utf8',
     );
   } else if (/^text\/css(?:;|$)/iu.test(mimeType)) {
@@ -371,7 +424,11 @@ async function sendArchiveEntry(
   res.setHeader('content-disposition', 'inline');
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-content-type-options', 'nosniff');
-  applySameOriginPreviewFrameHeaders(edition, res);
+  applySameOriginPreviewFrameHeaders(
+    edition,
+    res,
+    connectSrc ? { connectSrc: [connectSrc, 'data:', 'blob:'] } : undefined,
+  );
   res.end(body);
 }
 
@@ -432,29 +489,83 @@ function assetBaseHref(key: string, relativePath: string, token: string | null):
  * omitted when the route cannot know it (a single-file share with no path), in
  * which case only the `<base>` element is added.
  */
+interface AuthoredBase {
+  external: boolean;
+  localDir: string | null;
+  localSuffix: string;
+}
+
+function authoredBase(html: string, rewriteBaseDir: string): AuthoredBase | null {
+  const baseOffset = findRealTagOffset(html, /<base(?=[\t\n\f\r />])/iu);
+  if (baseOffset < 0) return null;
+  const baseEnd = endOfTag(html, baseOffset);
+  if (baseEnd <= baseOffset) return null;
+  const tag = html.slice(baseOffset, baseEnd + 1);
+  const match = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(tag);
+  if (!match) return null;
+  const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+  if (!raw) return null;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(raw)) return { external: true, localDir: null, localSuffix: '' };
+  const withoutSuffix = raw.split(/[?#]/u)[0] ?? '';
+  let decoded = withoutSuffix;
+  try {
+    decoded = decodeURIComponent(withoutSuffix);
+  } catch {
+    return null;
+  }
+  const isDirectory = decoded.endsWith('/');
+  const basePath = isDirectory ? decoded : path.posix.dirname(decoded) + '/';
+  const resolved = basePath.startsWith('/')
+    ? basePath.replace(/^\/+/, '')
+    : path.posix.normalize(path.posix.join(rewriteBaseDir, basePath));
+  if (!resolved && basePath !== '/') return null;
+  if (resolved.startsWith('..')) return null;
+  return {
+    external: false,
+    localDir: resolved.replace(/\/+$/u, ''),
+    localSuffix: resolved,
+  };
+}
+
+function archiveRootBase(baseHref: string, rewriteBaseDir: string | undefined): string {
+  const encodedDir = rewriteBaseDir
+    ? rewriteBaseDir.split('/').map((segment) => encodeURIComponent(segment)).join('/') + '/'
+    : '';
+  return encodedDir && baseHref.endsWith(encodedDir)
+    ? baseHref.slice(0, -encodedDir.length)
+    : baseHref;
+}
+
 function injectDocumentSupport(
   html: string,
   baseHref: string | null,
   rewriteBaseDir?: string,
 ): string {
-  let next = rewriteBaseDir === undefined
+  const authored = rewriteBaseDir === undefined ? null : authoredBase(html, rewriteBaseDir);
+  const localBaseDir = authored?.localDir ?? rewriteBaseDir;
+  let next = rewriteBaseDir === undefined || authored?.external === true
     ? html
     // Share-relative rewriting reuses the deploy package's audited rules:
     // asset attributes, `srcset`, `<style>` blocks and `style=""` are all
     // rewritten. Navigation is rebased too: the document lives under the
     // `/share/<token>/` prefix, so an authored `/pricing.html` would otherwise
     // leave the share for the branded shell's root. External URLs stay as-is.
-    : rewriteEntryHtmlReferences(html, rewriteBaseDir, {
-      outputBase: rewriteBaseDir,
+    : rewriteEntryHtmlReferences(html, localBaseDir ?? rewriteBaseDir, {
+      outputBase: localBaseDir ?? rewriteBaseDir,
       rewriteNavigation: true,
     });
   let injection = '';
-  if (baseHref) {
-    const escapedBase = '<base href="' + baseHref.replace(/"/g, '&quot;') + '">';
+  const effectiveBase = authored?.external === true
+    ? null
+    : baseHref
+      ? authored
+        ? archiveRootBase(baseHref, rewriteBaseDir) + authored.localSuffix
+        : baseHref
+      : null;
+  if (effectiveBase) {
+    const escapedBase = '<base href="' + effectiveBase.replace(/"/g, '&quot;') + '">';
     const baseOffset = findRealTagOffset(next, /<base(?=[\t\n\f\r />])/iu);
     if (baseOffset >= 0) {
-      // An authored `<base href="/">` would otherwise re-anchor every rewritten
-      // relative asset to the branded shell's root.
       const baseEnd = endOfTag(next, baseOffset);
       if (baseEnd > baseOffset) {
         next = next.slice(0, baseOffset) + escapedBase + next.slice(baseEnd + 1);
@@ -463,7 +574,7 @@ function injectDocumentSupport(
       injection += escapedBase;
     }
   }
-  if (!next.includes('data-od-sandbox-shim')) injection += buildPreviewSandboxShim();
+  if (!next.includes('data-od-sandbox-shim')) injection += buildPreviewSandboxShim({ allowNativeForms: true });
   if (!injection) return next;
 
   const headOpen = findRealTagOffset(next, HTML_TAG_PATTERNS.headOpen);
@@ -641,6 +752,8 @@ export function registerNextorePublicShareRoutes(
       deps,
       res,
       null,
+      undefined,
+      shareConnectSource(req, key),
     );
   });
 
@@ -660,6 +773,8 @@ export function registerNextorePublicShareRoutes(
       res,
       relativePath ? assetBaseHref(key, relativePath, tokenFor(req)) : null,
       relativePath ? documentDirectory(relativePath) : undefined,
+      shareConnectSource(req, key),
+      relativePath ?? undefined,
     );
   });
 
@@ -669,12 +784,23 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_key' });
       return;
     }
+    if (!allowArchiveRead(key)) {
+      res.status(429).json({ error: 'archive_rate_limited' });
+      return;
+    }
+    if (activeArchiveReads >= MAX_CONCURRENT_ARCHIVE_READS) {
+      res.status(429).json({ error: 'archive_busy' });
+      return;
+    }
+    activeArchiveReads += 1;
     try {
       const record = await openArchive(deps.client, key, passwordFor(req, key));
       res.setHeader('cache-control', 'no-store');
       res.json(archiveDescriptor(key, record, tokenFor(req)));
     } catch (error) {
       res.status(statusFor(error)).json(failure(deps.client, key, error));
+    } finally {
+      activeArchiveReads -= 1;
     }
   });
 
@@ -683,12 +809,24 @@ export function registerNextorePublicShareRoutes(
     key: string,
     token: string | null,
     relativePath: string,
+    connectSrc?: string,
   ): Promise<void> => {
+    if (!allowArchiveRead(key)) {
+      res.status(429).json({ error: 'archive_rate_limited' });
+      return;
+    }
+    if (activeArchiveReads >= MAX_CONCURRENT_ARCHIVE_READS) {
+      res.status(429).json({ error: 'archive_busy' });
+      return;
+    }
+    activeArchiveReads += 1;
     try {
       const record = await openArchive(deps.client, key, passwordForToken(key, token));
-      await sendArchiveEntry(res, key, record, relativePath, token, deps.edition);
+      await sendArchiveEntry(res, key, record, relativePath, token, deps.edition, connectSrc);
     } catch (error) {
       res.status(statusFor(error)).json(failure(deps.client, key, error));
+    } finally {
+      activeArchiveReads -= 1;
     }
   };
 
@@ -705,7 +843,7 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_archive_path' });
       return;
     }
-    await serveArchiveEntry(res, key, String(params[1] ?? ''), relativePath);
+    await serveArchiveEntry(res, key, String(params[1] ?? ''), relativePath, shareConnectSource(req, key));
   });
 
   app.get(/^\/api\/public-share\/([^/]+)\/archive\/(.+)$/u, async (req, res: Response) => {
@@ -721,7 +859,7 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_archive_path' });
       return;
     }
-    await serveArchiveEntry(res, key, tokenFor(req), relativePath);
+    await serveArchiveEntry(res, key, tokenFor(req), relativePath, shareConnectSource(req, key));
   });
 
   const serveAsset = async (
@@ -730,6 +868,7 @@ export function registerNextorePublicShareRoutes(
     relativePath: string,
     password: string | undefined,
     token: string | null,
+    connectSrc?: string,
   ): Promise<void> => {
     try {
       const itemId = await resolveAssetItem(deps.client, key, relativePath, password);
@@ -744,6 +883,8 @@ export function registerNextorePublicShareRoutes(
         res,
         assetBaseHref(key, relativePath, token),
         documentDirectory(relativePath),
+        connectSrc,
+        relativePath,
       );
     } catch (error) {
       res.status(statusFor(error)).json(failure(deps.client, key, error));
@@ -764,7 +905,7 @@ export function registerNextorePublicShareRoutes(
       return;
     }
     const token = String(params[1] ?? '');
-    await serveAsset(res, key, relativePath, passwordForToken(key, token), token);
+    await serveAsset(res, key, relativePath, passwordForToken(key, token), token, shareConnectSource(req, key));
   });
 
   app.get(/^\/api\/public-share\/([^/]+)\/asset\/(.+)$/u, async (req, res: Response) => {
@@ -780,7 +921,7 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_asset' });
       return;
     }
-    await serveAsset(res, key, relativePath, passwordFor(req, key), tokenFor(req));
+    await serveAsset(res, key, relativePath, passwordFor(req, key), tokenFor(req), shareConnectSource(req, key));
   });
 
   async function sendContent(
@@ -790,6 +931,8 @@ export function registerNextorePublicShareRoutes(
     res: Response,
     baseHref: string | null,
     rewriteBaseDir?: string,
+    connectSrc?: string,
+    relativePath?: string,
   ): Promise<void> {
     res.setHeader('cache-control', 'no-store');
     try {
@@ -806,10 +949,35 @@ export function registerNextorePublicShareRoutes(
       const contentType = upstream.headers.get('content-type') ?? 'application/octet-stream';
       let body = Buffer.from(await upstream.arrayBuffer());
       if (/^text\/html(?:;|$)/iu.test(contentType)) {
-        body = Buffer.from(
-          injectDocumentSupport(body.toString('utf8'), baseHref, rewriteBaseDir),
-          'utf8',
-        );
+        let html = injectDocumentSupport(body.toString('utf8'), baseHref, rewriteBaseDir);
+        if (rewriteBaseDir !== undefined && baseHref && relativePath) {
+          html = rewriteInlineJavaScriptUrls(
+            html,
+            relativePath,
+            new Set(),
+            archiveRootBase(baseHref, rewriteBaseDir).replace(/\/$/u, ''),
+            [],
+            { allowUnknownRoot: true },
+          );
+        }
+        body = Buffer.from(html, 'utf8');
+      } else if (rewriteBaseDir !== undefined && /^(?:text|application)\/(?:javascript|ecmascript)(?:;|$)/iu.test(contentType)) {
+        const rootBase = baseHref
+          ? archiveRootBase(baseHref, rewriteBaseDir).replace(/\/$/u, '')
+          : '';
+        if (rootBase) {
+          body = Buffer.from(
+            rewriteJavaScriptUrls(
+              body.toString('utf8'),
+              relativePath ?? '',
+              new Set(),
+              rootBase,
+              [],
+              { allowUnknownRoot: true },
+            ),
+            'utf8',
+          );
+        }
       } else if (rewriteBaseDir !== undefined && /^text\/css(?:;|$)/iu.test(contentType)) {
         // Root-relative `url()` / `@import` in a shared stylesheet would resolve
         // against the branded shell; make them relative to the sheet's own
@@ -821,7 +989,11 @@ export function registerNextorePublicShareRoutes(
       }
       // The shell denies framing, but the share page frames this document on
       // purpose: allow the same origin only, never the shell itself.
-      applySameOriginPreviewFrameHeaders(routeDeps.edition, res);
+      applySameOriginPreviewFrameHeaders(
+        routeDeps.edition,
+        res,
+        connectSrc ? { connectSrc: [connectSrc, 'data:', 'blob:'] } : undefined,
+      );
       // The unlock token travels in the asset path. A no-referrer policy keeps
       // an authored external image or font from learning it.
       res.setHeader('referrer-policy', 'no-referrer');

@@ -10,13 +10,15 @@ const roots: string[] = [];
 async function makeProject(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'od-release-assets-'));
   roots.push(root);
-  for (const directory of ['assets/css', 'assets/js/chunks', 'assets/images', 'images', 'notes', 'pages/images']) {
+  for (const directory of ['assets/css', 'assets/js/chunks', 'assets/images', 'images', 'notes', 'pages/images', 'lib', 'data']) {
     await mkdir(path.join(root, directory), { recursive: true });
   }
   await writeFile(
     path.join(root, 'index.html'),
     '<!doctype html><link rel="stylesheet" href="assets/css/site.css">'
-      + '<script>const hero = "images/inline.png";</script>'
+      + '<style>.hero{background:url(images/inline-style.png)}</style>'
+      + '<div style="background:url(images/inline-attr.png)"></div>'
+      + '<script>const hero = "images/inline.png"; fetch("/data.json");</script>'
       + '<img src="images/hero.png">',
     'utf8',
   );
@@ -39,7 +41,9 @@ async function makeProject(): Promise<string> {
   );
   await writeFile(
     path.join(root, 'assets/js/app.js'),
-    'import "./chunks/mod.js";\nconst img = new Image();\nimg.src = "images/js-only.png";\n'
+    'import "./chunks/mod.js";\nimport "../../lib/outside.js";\n'
+      + 'const img = new Image();\nimg.src = "images/js-only.png";\n'
+      + 'new Worker("./worker.js");\n'
       + 'document.querySelector(".card").style.backgroundImage = "url(images/css-js.png)";\n',
     'utf8',
   );
@@ -53,6 +57,11 @@ async function makeProject(): Promise<string> {
     'pages/images/page.png',
     'pages/images/page-inline.png',
     'notes/private.png',
+    'images/inline-style.png',
+    'images/inline-attr.png',
+    'assets/js/worker.js',
+    'lib/outside.js',
+    'data.json',
   ]) {
     await writeFile(path.join(root, file), 'image', 'utf8');
   }
@@ -78,6 +87,11 @@ describe('collectReleaseStaticAssets', () => {
     expect(paths).toContain('images/css-js.png');
     expect(paths).toContain('assets/js/app.js');
     expect(paths).toContain('assets/js/chunks/mod.js');
+    expect(paths).toContain('assets/js/worker.js');
+    expect(paths).toContain('lib/outside.js');
+    expect(paths).toContain('data.json');
+    expect(paths).toContain('images/inline-style.png');
+    expect(paths).toContain('images/inline-attr.png');
     // A page in a subfolder resolves script-selected images against its own URL.
     expect(paths).toContain('pages/images/page.png');
     expect(paths).toContain('pages/images/page-inline.png');

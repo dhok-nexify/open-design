@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { javascriptImageReferences } from '../../artifacts/javascript-image-references.js';
+import { collectJavaScriptUrlReferences } from '../../artifacts/javascript-url-rewriter.js';
 import { isPublishableNextorePath, mimeTypeFor } from './registry.js';
 
 /**
@@ -24,7 +24,9 @@ const STATIC_ROOT_DIRECTORIES = ['assets'] as const;
 const SCRIPT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs']);
 const MAX_SCANNED_SCRIPT_BYTES = 2 * 1024 * 1024;
 const URL_SCHEME_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/iu;
-const HTML_REFERENCE_RE = /\b(?:src|href|poster|data-src)\s*=\s*(["'])([^"']+)\1/giu;
+const HTML_REFERENCE_RE = /\b(?:src|href|poster|data-src|data|action|formaction|xlink:href)\s*=\s*(["'])([^"']+)\1/giu;
+const HTML_STYLE_BLOCK_RE = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu;
+const HTML_STYLE_ATTR_RE = /\bstyle\s*=\s*(["'])([^"']+)\1/giu;
 const HTML_SRCSET_RE = /\bsrcset\s*=\s*(["'])([^"']+)\1/giu;
 const CSS_URL_RE = /url\(\s*(['"]?)([^'")]+)\1\s*\)/giu;
 const CSS_IMPORT_RE = /@import\s+(?:url\(\s*)?(['"]?)([^'")\s;]+)\1/giu;
@@ -100,6 +102,10 @@ function addReferences(
   documentDirs: readonly string[],
 ): void {
   const references: string[] = [];
+  const addCssReferences = (css: string): void => {
+    for (const match of css.matchAll(CSS_URL_RE)) references.push(match[2] ?? '');
+    for (const match of css.matchAll(CSS_IMPORT_RE)) references.push(match[2] ?? '');
+  };
   if (extension === '.html' || extension === '.htm') {
     for (const match of text.matchAll(HTML_REFERENCE_RE)) references.push(match[2] ?? '');
     for (const match of text.matchAll(HTML_SRCSET_RE)) {
@@ -108,44 +114,36 @@ function addReferences(
         if (url) references.push(url);
       }
     }
+    for (const match of text.matchAll(HTML_STYLE_BLOCK_RE)) addCssReferences(match[1] ?? '');
+    for (const match of text.matchAll(HTML_STYLE_ATTR_RE)) addCssReferences(match[2] ?? '');
   }
-  if (extension === '.css') {
-    for (const match of text.matchAll(CSS_URL_RE)) references.push(match[2] ?? '');
-    for (const match of text.matchAll(CSS_IMPORT_RE)) references.push(match[2] ?? '');
-  }
+  if (extension === '.css') addCssReferences(text);
   for (const reference of references) {
     const relative = referencePath(ownerRelativePath, reference);
     if (relative) addCandidate(projectRoot, queue, seen, absoluteSeen, relative);
   }
-  // Prototypes routinely pick images from JavaScript (`img.src = "images/x.png"`)
-  // instead of markup. Without this pass the Release ZIP ships a page that asks
-  // for a file the recipient never received.
-  if (SCRIPT_EXTENSIONS.has(extension)) {
-    // A module string resolves against the script; a DOM string resolves
-    // against whichever published document loads the script. Try both the
-    // script folder and every known document root and keep the files that exist.
-    const scriptDir = path.posix.dirname(ownerRelativePath);
-    for (const site of javascriptImageReferences(text)) {
-      const bases = site.relativeTo === 'script' ? [scriptDir] : documentDirs;
+
+  // Scripts carry imports, workers, fetch targets, and CSS-in-JS image URLs.
+  // Resolve module/worker strings against the script and DOM/fetch strings
+  // against every published document root (plus the project root).
+  const addScriptReferences = (script: string, scriptOwner: string): void => {
+    for (const site of collectJavaScriptUrlReferences(script)) {
+      const bases = site.relativeTo === 'script'
+        ? [path.posix.dirname(scriptOwner)]
+        : [...new Set(['', path.posix.dirname(scriptOwner), ...documentDirs])];
       for (const base of bases) {
         const relative = resolveReference(base, site.ref);
         if (relative) addCandidate(projectRoot, queue, seen, absoluteSeen, relative);
       }
     }
-  }
+  };
+  if (SCRIPT_EXTENSIONS.has(extension)) addScriptReferences(text, ownerRelativePath);
   if (extension === '.html' || extension === '.htm') {
     for (const match of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu)) {
       if (/(?:^|\s)src\s*=/iu.test(match[1] ?? '')) continue;
       const body = match[2] ?? '';
       if (!body || body.length > MAX_SCANNED_SCRIPT_BYTES) continue;
-      // An inline script's base URL is its own document. Include the project
-      // root as well in case the publisher moves the entry to the ZIP root.
-      for (const site of javascriptImageReferences(body)) {
-        for (const base of new Set(['', path.posix.dirname(ownerRelativePath)])) {
-          const relative = resolveReference(base, site.ref);
-          if (relative) addCandidate(projectRoot, queue, seen, absoluteSeen, relative);
-        }
-      }
+      addScriptReferences(body, ownerRelativePath);
     }
   }
 }

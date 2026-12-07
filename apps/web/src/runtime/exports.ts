@@ -1188,15 +1188,27 @@ function sourceLooksLikeStructuredDeck(source: string): boolean {
  * Those navigations cannot be represented by a single-file bundle, so Present
  * routes them through the daemon's multi-page offline snapshot instead.
  */
+function localPathLooksLikePage(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('?')) return false;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(trimmed)) return false;
+  const pathname = trimmed.split(/[?#]/u, 1)[0] ?? '';
+  if (!pathname) return false;
+  if (/\.html?$/iu.test(pathname)) return true;
+  const lastSegment = pathname.split('/').pop() ?? '';
+  // Extensionless routes and directory links are page navigation too.
+  return !lastSegment || pathname.endsWith('/') || !/\.[a-z0-9]{1,8}$/iu.test(lastSegment);
+}
+
 export function sourceNeedsOfflineSnapshot(source: string | null | undefined): boolean {
   if (!source) return false;
   const referenceRe = /(?:^|[\s<])(?:href|action)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/giu;
   for (const match of source.matchAll(referenceRe)) {
-    const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
-    if (!raw || raw.startsWith('#') || raw.startsWith('?')) continue;
-    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(raw)) continue;
-    const pathname = raw.split(/[?#]/u, 1)[0] ?? '';
-    if (/\.html?$/iu.test(pathname)) return true;
+    if (localPathLooksLikePage(match[1] ?? match[2] ?? match[3] ?? '')) return true;
+  }
+  const navigationRe = /(?:location\s*\.\s*(?:href\s*=\s*|assign\s*\(\s*|replace\s*\(\s*)|window\s*\.\s*open\s*\(\s*)(['"])([^'"]+)\1/giu;
+  for (const match of source.matchAll(navigationRe)) {
+    if (localPathLooksLikePage(match[2] ?? '')) return true;
   }
   return false;
 }

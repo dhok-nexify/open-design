@@ -148,6 +148,34 @@ describe('createOfflineSnapshotStore', () => {
     expect(snapshot.warnings).toEqual([]);
   });
 
+  it('does not rewrite non-URL strings that happen to match a snapshot file', async () => {
+    const root = await makeTempRoot();
+    const projectRoot = path.join(root, 'project');
+    await mkdir(projectRoot, { recursive: true });
+    await writeFile(path.join(projectRoot, 'index.html'), '<h1>Home</h1>', 'utf8');
+    await writeFile(path.join(projectRoot, 'data.json'), '{"ok":true}', 'utf8');
+    await writeFile(
+      path.join(projectRoot, 'app.js'),
+      'const section = "/index.html"; fetch("/data.json");',
+      'utf8',
+    );
+    const store = createOfflineSnapshotStore({ dataDir: path.join(root, 'data'), mimeFor });
+
+    const snapshot = await store.create({
+      projectId: 'project-1',
+      projectRoot,
+      entryPath: 'index.html',
+      files: await fileEntries(projectRoot, ['index.html', 'data.json', 'app.js']),
+    });
+
+    const script = await readFile(
+      path.join(root, 'data', 'offline-snapshots', 'sites', snapshot.token, 'app.js'),
+      'utf8',
+    );
+    expect(script).toContain("const section = \"/index.html\";");
+    expect(script).toContain('/offline-snapshots/' + snapshot.token + '/data.json');
+  });
+
   it('reuses an unexpired snapshot for the same project revision', async () => {
     const root = await makeTempRoot();
     const projectRoot = path.join(root, 'project');
@@ -268,6 +296,46 @@ describe('createOfflineSnapshotStore', () => {
       code: 'MISSING_LOCAL_DEPENDENCY',
       details: { dependency: 'assets/missing.png' },
     });
+  });
+
+  it('validates inline styles against an authored base and rewrites root refs', async () => {
+    const root = await makeTempRoot();
+    const dataDir = path.join(root, 'data');
+    const projectRoot = path.join(root, 'project');
+    await mkdir(path.join(projectRoot, 'app', 'images'), { recursive: true });
+    await mkdir(path.join(projectRoot, 'app', 'styles'), { recursive: true });
+    await mkdir(path.join(projectRoot, 'shared'), { recursive: true });
+    await mkdir(path.join(projectRoot, 'docs'), { recursive: true });
+    await writeFile(
+      path.join(projectRoot, 'docs', 'index.html'),
+      '<base href="/app/"><link rel="stylesheet" href="styles/app.css">'
+        + '<style>body{background:url(images/bg.png)}.hero{background:url(/shared/hero.png)}</style>',
+      'utf8',
+    );
+    await writeFile(path.join(projectRoot, 'app', 'styles', 'app.css'), 'body{color:red}', 'utf8');
+    await writeFile(path.join(projectRoot, 'app', 'images', 'bg.png'), 'png', 'utf8');
+    await writeFile(path.join(projectRoot, 'shared', 'hero.png'), 'png', 'utf8');
+    const store = createOfflineSnapshotStore({ dataDir, mimeFor });
+
+    const snapshot = await store.create({
+      projectId: 'project-1',
+      projectRoot,
+      entryPath: 'docs/index.html',
+      files: await fileEntries(projectRoot, [
+        'docs/index.html',
+        'app/styles/app.css',
+        'app/images/bg.png',
+        'shared/hero.png',
+      ]),
+    });
+
+    const html = await readFile(
+      path.join(dataDir, 'offline-snapshots', 'sites', snapshot.token, 'docs', 'index.html'),
+      'utf8',
+    );
+    expect(html).toContain('<base href="/offline-snapshots/' + snapshot.token + '/app/">');
+    expect(html).toContain('url(images/bg.png)');
+    expect(html).toContain('/offline-snapshots/' + snapshot.token + '/shared/hero.png');
   });
 
   it('rejects path traversal and expired tokens', async () => {

@@ -46,16 +46,34 @@ export function applyFrameDenyHeaders(
  * `connect-src 'none'` isolation, letting artifact scripts call the
  * authenticated daemon API with the viewer's session.
  */
-function mergePreviewCsp(existing: string | undefined): string {
+export interface PreviewFrameHeaderOptions {
+  /**
+   * Absolute origins/paths the framed document may fetch from. Public share
+   * documents run in an opaque origin, so 'self' cannot identify their own
+   * asset routes; callers pass the exact share/archive URL prefix instead.
+   */
+  connectSrc?: readonly string[];
+}
+
+function mergePreviewCsp(existing: string | undefined, options?: PreviewFrameHeaderOptions): string {
+  const requestedConnect = options?.connectSrc?.filter(Boolean) ?? [];
   const directives = String(existing ?? '')
     .split(';')
     .map((directive) => directive.trim())
     .filter(Boolean)
-    .filter((directive) => !directive.toLowerCase().startsWith('frame-ancestors'));
+    .filter((directive) => !directive.toLowerCase().startsWith('frame-ancestors'))
+    .filter((directive) => (
+      requestedConnect.length === 0
+      || !directive.toLowerCase().startsWith('connect-src')
+    ));
   const names = new Set(
     directives.map((directive) => directive.split(/\s+/u)[0]?.toLowerCase() ?? ''),
   );
-  if (!names.has('connect-src')) directives.push("connect-src 'none'");
+  if (requestedConnect.length > 0) {
+    directives.push('connect-src ' + requestedConnect.join(' '));
+  } else if (!names.has('connect-src')) {
+    directives.push("connect-src 'none'");
+  }
   directives.push("frame-ancestors 'self'");
   return directives.join('; ');
 }
@@ -63,12 +81,16 @@ function mergePreviewCsp(existing: string | undefined): string {
 export function applySameOriginPreviewFrameHeaders(
   edition: Edition,
   target: FrameGuardTarget,
+  options?: PreviewFrameHeaderOptions,
 ): boolean {
   if (edition !== 'nextore') return false;
   const existing = target.getHeader?.('Content-Security-Policy');
   target.setHeader(
     'Content-Security-Policy',
-    mergePreviewCsp(Array.isArray(existing) ? existing.join('; ') : String(existing ?? '')),
+    mergePreviewCsp(
+      Array.isArray(existing) ? existing.join('; ') : String(existing ?? ''),
+      options,
+    ),
   );
   target.removeHeader?.('X-Frame-Options');
   return true;

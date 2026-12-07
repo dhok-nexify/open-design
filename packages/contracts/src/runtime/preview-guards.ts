@@ -29,7 +29,15 @@ export function previewHtmlHasLoadTimeLocationNavigation(source: string): boolea
   return false;
 }
 
-export function buildPreviewSandboxShim(): string {
+export interface PreviewSandboxShimOptions {
+  /**
+   * Share/archive documents grant allow-forms in their iframe sandbox and need
+   * native form navigation; the srcDoc preview keeps the stricter default.
+   */
+  allowNativeForms?: boolean;
+}
+
+export function buildPreviewSandboxShim(options: PreviewSandboxShimOptions = {}): string {
   return `<script data-od-sandbox-shim>(function(){
   function makeStore(){
     var data = {};
@@ -66,8 +74,10 @@ export function buildPreviewSandboxShim(): string {
   }
   shimHistoryMethod('pushState');
   shimHistoryMethod('replaceState');
-  // A strict iframe blocks native form submission before a submit event is
-  // dispatched. Preserve local JS handlers without invoking native navigation.
+  // A strict srcDoc iframe blocks native form submission before a submit event
+  // is dispatched. Share/archive documents grant allow-forms, so they opt out.
+  var allowNativeForms = ${options.allowNativeForms === true ? 'true' : 'false'};
+  if (!allowNativeForms) {
   var localSubmitActivations = new WeakMap();
   var localSubmitCounts = new WeakMap();
   document.addEventListener('submit', function(e){
@@ -112,6 +122,7 @@ export function buildPreviewSandboxShim(): string {
     document.addEventListener(type, rememberLocalSubmit, true);
     document.addEventListener(type, finishLocalSubmit);
   });
+  }
   function setLocalHash(hash){
     if (location.hash === hash) return;
     if (location.protocol === 'blob:') {

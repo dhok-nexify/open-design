@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -92,7 +92,7 @@ afterEach(async () => {
 function runtime(
   mode: 'off' | 'publish' | 'publish+share',
   onStatus?: (event: NextoreArtifactStatusEvent) => void,
-  options: { releaseZipDir?: string } = {},
+  options: { releaseZipDir?: string; vendorDir?: string } = {},
 ): { runtime: NextoreArtifactRuntime; publish: ReturnType<typeof vi.fn>; store: FakeSessionStore } {
   const store = new FakeSessionStore();
   store.rows.set('sid-1', {
@@ -125,6 +125,7 @@ function runtime(
       autoDrain: false,
       resolveProjectRoot: () => projectRoot,
       ...(options.releaseZipDir ? { releaseZipDir: options.releaseZipDir } : {}),
+      ...(options.vendorDir ? { vendorDir: options.vendorDir } : {}),
       ...(onStatus ? { onStatus } : {}),
     }),
     publish,
@@ -140,6 +141,66 @@ const deliverable = {
 };
 
 describe('NextoreArtifactRuntime', () => {
+  it('bundles manifest-approved vendor assets into a source share', async () => {
+    await writeFile(
+      join(projectRoot, 'index.html'),
+      '<!doctype html><html><body><script src="/vendor/react@18.3.1/umd/react.development.js"></script></body></html>',
+      'utf8',
+    );
+    upsertNextoreArtifact(db, {
+      projectId: 'project-1',
+      artifactId: 'artifact-1',
+      representation: 'source',
+      relativePath: 'index.html',
+      treeObjectId: 1,
+      currentVersion: 1,
+      contentHash: 'source-hash',
+      status: 'published',
+      publishedAt: 1,
+      lastError: null,
+      orphanedAt: null,
+      updatedAt: 1,
+    });
+    const { runtime: rt, publish } = runtime('publish+share', undefined, {
+      vendorDir: join(process.cwd(), 'vendor'),
+    });
+
+    await rt.ensureStandaloneShareArtifact('project-1', 'artifact-1', 'token-1', 'nc-77');
+
+    expect(publish).toHaveBeenCalled();
+  });
+
+  it('rejects a symlinked source entry instead of sharing its target bytes', async () => {
+    const outside = join(dir, 'outside.html');
+    await writeFile(outside, '<!doctype html><html><body>outside</body></html>', 'utf8');
+    await rm(join(projectRoot, 'index.html'), { force: true });
+    try {
+      await symlink(outside, join(projectRoot, 'index.html'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return;
+      throw error;
+    }
+    upsertNextoreArtifact(db, {
+      projectId: 'project-1',
+      artifactId: 'artifact-1',
+      representation: 'source',
+      relativePath: 'index.html',
+      treeObjectId: 1,
+      currentVersion: 1,
+      contentHash: 'source-hash',
+      status: 'published',
+      publishedAt: 1,
+      lastError: null,
+      orphanedAt: null,
+      updatedAt: 1,
+    });
+    const { runtime: rt } = runtime('publish+share');
+
+    await expect(
+      rt.ensureStandaloneShareArtifact('project-1', 'artifact-1', 'token-1', 'nc-77'),
+    ).rejects.toThrow('share_bundle_source_not_regular_file');
+  });
+
   it('remembers the run initiator across a restart so reconcile still runs', async () => {
     const first = runtime('publish');
     first.runtime.enqueueRun({

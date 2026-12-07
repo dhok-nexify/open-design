@@ -229,6 +229,38 @@ describe('public share routes', () => {
     expect(cssBody).toContain('@import "theme.css"');
   });
 
+  it('rebases root-relative JavaScript URLs inside a shared folder asset', async () => {
+    const client = clientStub({
+      describePublicShare: async () => ({
+        kind: 'folder',
+        fileName: 'Project One',
+        previewOnly: true,
+        expiresAt: null,
+        items: [{ id: 11, name: 'assets', kind: 'folder' }],
+      }),
+      describePublicShareItem: async (_key, itemId) => itemId === 11
+        ? {
+            kind: 'folder',
+            fileName: 'assets',
+            previewOnly: true,
+            expiresAt: null,
+            items: [{ id: 21, name: 'app.js', kind: 'file' }],
+          }
+        : { kind: 'file', fileName: 'x', previewOnly: true, expiresAt: null, items: [] },
+      fetchPublicShareItemContent: async (_key, itemId) => itemId === 21
+        ? new Response('fetch("/data.json");', {
+            status: 200,
+            headers: { 'content-type': 'text/javascript; charset=utf-8' },
+          })
+        : new Response('', { status: 404 }),
+    });
+    const base = await startApp(client);
+
+    const asset = await fetch(base + '/api/public-share/key-folder/asset/assets/app.js');
+    expect(asset.status).toBe(200);
+    expect(await asset.text()).toContain('/api/public-share/key-folder/asset/data.json');
+  });
+
   it('rebases page navigation inside a shared folder document', async () => {
     const client = clientStub({
       describePublicShare: async () => ({
@@ -260,16 +292,19 @@ describe('public share routes', () => {
     const base = await startApp(client);
 
     const html = await (await fetch(base + '/api/public-share/key-folder/item/11/content?path=pages/index.html')).text();
-    // A page inside `pages/` must walk up one level to reach the share root.
-    expect(html).toContain('href="../pricing.html"');
-    expect(html).toContain('<area href="../pricing.html" alt="Pricing">');
-    expect(html).toContain('<use href="../icons.svg#star">');
-    expect(html).toContain('href="../docs/?ref=nav#top"');
+    // The authored root base makes refs resolve from the share root, so the
+    // rewritten links stay root-relative to that base instead of climbing out
+    // of the page's own folder.
+    expect(html).toContain('<base href="/api/public-share/key-folder/asset/">');
+    expect(html).toContain('href="pricing.html"');
+    expect(html).toContain('<area href="pricing.html" alt="Pricing">');
+    expect(html).toContain('<use href="icons.svg#star">');
+    expect(html).toContain('href="docs/?ref=nav#top"');
     expect(html).toContain('href="#section"');
     expect(html).toContain('href="https://example.com/x"');
     // Daemon endpoints are runtime targets, not files inside the share.
     expect(html).toContain('href="/api/projects/p1/files"');
-    expect(html).toContain('action="../submit"');
+    expect(html).toContain('action="submit"');
   });
 
   it('rebases root-relative assets and navigation inside a shared Release ZIP entry and stylesheet', async () => {
@@ -405,9 +440,15 @@ describe('public share routes', () => {
 
   it('lists and streams entries inside a shared Release ZIP', async () => {
     const zip = new JSZip();
-    zip.file('index.html', '<html><head></head><body>Zip</body><script src="assets/app.js"></script></html>');
-    zip.file('assets/app.js', 'console.log("zip")');
+    zip.file('index.html', '<html><head></head><body>Zip<form action="/submit.html"></form></body><script src="assets/app.js"></script></html>');
+    zip.file('assets/app.js', 'fetch("/data.json"); const img = new Image(); img.src = "/assets/hero.png";');
     zip.file('assets/app.css', 'body{color:red}');
+    zip.file('assets/hero.png', 'png');
+    zip.file('data.json', '{"ok":true}');
+    zip.file('docs/index.html', '<base href="/app/"><link rel="stylesheet" href="styles/app.css"><style>body{background:url(images/bg.png)}</style><a href="pricing.html">Pricing</a>');
+    zip.file('app/styles/app.css', 'body{color:blue}');
+    zip.file('app/images/bg.png', 'png');
+    zip.file('app/pricing.html', '<h1>Pricing</h1>');
     zip.file('README.md', '# readme');
     const bytes = await zip.generateAsync({ type: 'uint8array' });
     const base = await startApp(clientStub({
@@ -438,8 +479,14 @@ describe('public share routes', () => {
     expect(listing.entryUrl).toBe('/api/public-share/key-zip/archive/index.html');
     expect(listing.entries.map((entry) => entry.path)).toEqual([
       'README.md',
+      'app/images/bg.png',
+      'app/pricing.html',
+      'app/styles/app.css',
       'assets/app.css',
       'assets/app.js',
+      'assets/hero.png',
+      'data.json',
+      'docs/index.html',
       'index.html',
     ]);
     expect(listing.truncated).toBe(false);
@@ -449,12 +496,25 @@ describe('public share routes', () => {
     expect(html.headers.get('referrer-policy')).toBe('no-referrer');
     const htmlBody = await html.text();
     expect(htmlBody).toContain('data-od-sandbox-shim');
+    expect(htmlBody).toContain('var allowNativeForms = true');
     expect(htmlBody).toContain('href="/api/public-share/key-zip/archive/"');
+    expect(html.headers.get('content-security-policy')).toContain(
+      'connect-src ' + base + '/api/public-share/key-zip/ data: blob:',
+    );
 
     const asset = await fetch(base + '/api/public-share/key-zip/archive/assets/app.js');
     expect(asset.status).toBe(200);
     expect(asset.headers.get('content-type')).toBe('text/javascript');
-    expect(await asset.text()).toBe('console.log("zip")');
+    const assetBody = await asset.text();
+    expect(assetBody).toContain('/api/public-share/key-zip/archive/data.json');
+    expect(assetBody).toContain('/api/public-share/key-zip/archive/assets/hero.png');
+
+    const docs = await fetch(base + '/api/public-share/key-zip/archive/docs/index.html');
+    expect(docs.status).toBe(200);
+    const docsBody = await docs.text();
+    expect(docsBody).toContain('href="/api/public-share/key-zip/archive/app/"');
+    expect(docsBody).toContain('href="pricing.html"');
+    expect(docsBody).toContain('url(images/bg.png)');
   });
 
   it('refuses ZIP entries that escape the archive root', async () => {

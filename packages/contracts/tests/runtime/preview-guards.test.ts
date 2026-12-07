@@ -14,6 +14,18 @@ describe('preview document guards', () => {
     expect(buildPreviewRedirectGuard()).toContain('<script data-od-preview-redirect-guard>');
   });
 
+  it('keeps the generated sandbox shim syntactically valid with forms enabled', () => {
+    const shim = buildPreviewSandboxShim({ allowNativeForms: true });
+    const body = shim.slice(shim.indexOf('>') + 1, shim.lastIndexOf('</script>'));
+    expect(() => new Function(body)).not.toThrow();
+  });
+
+  it('lets share documents keep native form navigation', () => {
+    expect(buildPreviewSandboxShim()).toContain('var allowNativeForms = false');
+    expect(buildPreviewSandboxShim({ allowNativeForms: true }))
+      .toContain('var allowNativeForms = true');
+  });
+
   it('embeds the load-time redirect decision in the redirect guard', () => {
     expect(buildPreviewRedirectGuard()).toContain('BLOCK_LOAD_TIME_SCRIPT_REDIRECT = false');
     expect(buildPreviewRedirectGuard({ blockLoadTimeScriptRedirect: true }))

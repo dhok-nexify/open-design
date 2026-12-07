@@ -81,6 +81,21 @@ describe('applySameOriginPreviewFrameHeaders', () => {
     );
   });
 
+  it('allows an explicit share prefix instead of connect-src none', () => {
+    const target = {
+      setHeader: vi.fn(),
+      getHeader: vi.fn(() => "sandbox allow-scripts; connect-src 'none'; frame-ancestors 'none'"),
+      removeHeader: vi.fn(),
+    };
+    applySameOriginPreviewFrameHeaders('nextore', target, {
+      connectSrc: ['https://designer.test/api/public-share/key/', 'data:', 'blob:'],
+    });
+    expect(target.setHeader).toHaveBeenCalledWith(
+      'Content-Security-Policy',
+      "sandbox allow-scripts; connect-src https://designer.test/api/public-share/key/ data: blob:; frame-ancestors 'self'",
+    );
+  });
+
   it('does nothing upstream', () => {
     const target = { setHeader: vi.fn(), getHeader: vi.fn(), removeHeader: vi.fn() };
     expect(applySameOriginPreviewFrameHeaders('upstream', target)).toBe(false);

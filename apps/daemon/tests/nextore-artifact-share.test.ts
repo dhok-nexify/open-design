@@ -258,6 +258,40 @@ describe('nextore artifact file link read route', () => {
     );
   });
 
+  it('falls back to the legacy raw artifact when reading an old source link', async () => {
+    const describeArtifactShare = vi.fn(async (
+      _token: unknown,
+      _project: unknown,
+      artifactId: unknown,
+    ) => (
+      artifactId === 'artifact-1::share-html'
+        ? { shared: false, url: null }
+        : { shared: true, url: 'https://share.test/PublicShare?key=legacy' }
+    ));
+    const client = clientStub({ describeArtifactShare });
+    const runtime = runtimeStub({
+      record: record({ representation: 'source', relativePath: 'dist/index.html' }),
+    });
+    const base = await startApp({ runtime, client });
+
+    const response = await fetch(
+      base + '/api/nextore/projects/project-1/artifacts/artifact-1/share?representation=source',
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      representation: 'source',
+      shared: true,
+      url: 'https://designer.test/share?key=legacy',
+    });
+    expect(describeArtifactShare).toHaveBeenNthCalledWith(
+      1, 'token-1', 'nc-77', 'artifact-1::share-html', 'source',
+    );
+    expect(describeArtifactShare).toHaveBeenNthCalledWith(
+      2, 'token-1', 'nc-77', 'artifact-1', 'source',
+    );
+  });
+
   it('rejects an unknown representation', async () => {
     const base = await startApp({ runtime: runtimeStub(), client: clientStub({}) });
 
@@ -373,6 +407,33 @@ describe('nextore artifact share routes', () => {
     const revokeArtifactShare = vi.fn(async () => ({ revoked: true }));
     const client = clientStub({ revokeArtifactShare });
     const runtime = runtimeStub();
+    const base = await startApp({ runtime, client });
+
+    const response = await fetch(
+      base + '/api/nextore/projects/project-1/artifacts/artifact-1/share?representation=source',
+      { method: 'DELETE' },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ representation: 'source', revoked: true });
+    expect(revokeArtifactShare).toHaveBeenCalledWith('token-1', 'nc-77', 'artifact-1', 'source');
+  });
+
+  it('revokes the legacy raw artifact when the bundled share is absent', async () => {
+    const revokeArtifactShare = vi.fn(async (
+      _token: unknown,
+      _project: unknown,
+      artifactId: unknown,
+    ) => {
+      if (artifactId === 'artifact-1::share-html') {
+        throw new NextoreClientError('nextore_http_error', 'not found', 404, 'share_not_found');
+      }
+      return { revoked: true };
+    });
+    const client = clientStub({ revokeArtifactShare });
+    const runtime = runtimeStub({
+      record: record({ representation: 'source', relativePath: 'dist/index.html' }),
+    });
     const base = await startApp({ runtime, client });
 
     const response = await fetch(

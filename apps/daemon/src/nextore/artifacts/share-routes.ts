@@ -142,6 +142,20 @@ function shareTargetId(
     : artifactId;
 }
 
+function shareTargetCandidates(
+  runtime: NextoreArtifactRuntime,
+  projectId: string,
+  artifactId: string,
+  representation: string,
+): string[] {
+  const bundled = shareTargetId(runtime, projectId, artifactId, representation);
+  return bundled === artifactId ? [artifactId] : [bundled, artifactId];
+}
+
+function isNotFound(error: unknown): boolean {
+  return error instanceof NextoreClientError && error.statusCode === 404;
+}
+
 function mapShareBundleError(res: Response, error: unknown): void {
   if (error instanceof NextoreClientError) {
     mapClientError(res, error, 'share_bundle_failed');
@@ -291,13 +305,21 @@ export function registerNextoreArtifactShareRoutes(
       return;
     }
     try {
-      await client.revokeArtifactShare(
-        accessToken,
-        nextoreProjectId,
-        shareTargetId(runtime, projectId, artifactId, raw),
-        raw,
-      );
-      res.json({ projectId, artifactId, representation: raw, revoked: true });
+      let revoked = false;
+      for (const targetId of shareTargetCandidates(runtime, projectId, artifactId, raw)) {
+        try {
+          const result = await client.revokeArtifactShare(
+            accessToken,
+            nextoreProjectId,
+            targetId,
+            raw,
+          ) as { revoked?: unknown } | undefined;
+          if (result?.revoked === true) revoked = true;
+        } catch (error) {
+          if (!isNotFound(error)) throw error;
+        }
+      }
+      res.json({ projectId, artifactId, representation: raw, revoked });
     } catch (error) {
       mapClientError(res, error, 'share_failed');
     }
@@ -336,13 +358,24 @@ export function registerNextoreArtifactShareRoutes(
       return;
     }
     try {
-      const result = await client.describeArtifactShare<{ url?: unknown }>(
-        accessToken,
-        nextoreProjectId,
-        shareTargetId(runtime, projectId, artifactId, raw),
-        raw,
-      );
-      const moduleUrl = typeof result?.url === 'string' ? result.url : null;
+      let moduleUrl: string | null = null;
+      for (const targetId of shareTargetCandidates(runtime, projectId, artifactId, raw)) {
+        try {
+          const result = await client.describeArtifactShare<{ url?: unknown }>(
+            accessToken,
+            nextoreProjectId,
+            targetId,
+            raw,
+          );
+          const candidate = typeof result?.url === 'string' ? result.url : null;
+          if (candidate) {
+            moduleUrl = candidate;
+            break;
+          }
+        } catch (error) {
+          if (!isNotFound(error)) throw error;
+        }
+      }
       const url = moduleUrl ? brandedShareUrl(deps.designerBaseUrl, moduleUrl) : null;
       const payload: NextoreArtifactShareDescribe = {
         projectId, artifactId, representation: raw as 'source' | 'snapshot',

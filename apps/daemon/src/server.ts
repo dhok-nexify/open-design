@@ -3932,6 +3932,7 @@ export async function startServer({
         resolveProjectRoot: (projectId) =>
           resolveProjectDir(PROJECTS_DIR, projectId, getProject(db, projectId)?.metadata),
         releaseZipDir: path.join(ARTIFACTS_DIR, 'nextore-releases'),
+        vendorDir: VENDOR_DIR,
         resolveProjectDeliverable: async (projectId) => {
           const project = getProject(db, projectId);
           const result = await validateProjectDeliverable({

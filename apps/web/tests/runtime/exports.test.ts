@@ -1277,6 +1277,21 @@ describe('sourceNeedsOfflineSnapshot', () => {
     )).toBe(true);
   });
 
+  it('treats extensionless local routes and directory links as page navigation', () => {
+    expect(sourceNeedsOfflineSnapshot('<a href="/pricing">Pricing</a>')).toBe(true);
+    expect(sourceNeedsOfflineSnapshot('<a href="./docs/">Docs</a>')).toBe(true);
+  });
+
+  it('treats script-driven local navigation as multi-page', () => {
+    expect(sourceNeedsOfflineSnapshot("<script>location.href = '/pricing'</script>")).toBe(true);
+    expect(sourceNeedsOfflineSnapshot("<script>window.open('./docs/')</script>")).toBe(true);
+    expect(sourceNeedsOfflineSnapshot("<script>window.open('https://example.com')</script>")).toBe(false);
+  });
+
+  it('does not classify a local download as page navigation', () => {
+    expect(sourceNeedsOfflineSnapshot('<a href="files/report.pdf">Report</a>')).toBe(false);
+  });
+
   it('ignores external, hash, and non-HTML references', () => {
     expect(sourceNeedsOfflineSnapshot(
       '<a href="https://example.com/page.html">External</a><a href="#top">Top</a><img src="hero.png">',

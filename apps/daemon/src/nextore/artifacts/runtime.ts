@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -47,6 +47,7 @@ import {
 } from './registry.js';
 import { collectReleaseStaticAssets, releaseAssetArtifactId } from './release-assets.js';
 import { bundleStandaloneHtml } from '../../artifacts/standalone-html.js';
+import { resolveVendorRequest, verifyVendorAsset } from '../../vendor/serve.js';
 import { resolveMemberAccessToken } from './session-access.js';
 import { buildNextoreArtifactStatus } from './status.js';
 import {
@@ -172,6 +173,8 @@ export interface NextoreArtifactRuntimeDeps {
   resolveProjectRoot?: (projectId: string) => string | null;
   /** Daemon-owned cache directory for deterministic Release ZIPs. */
   releaseZipDir?: string;
+  /** Manifest-approved /vendor root used by standalone HTML exports. */
+  vendorDir?: string;
   /** Interval between reconciliation sweeps; defaults to 15 minutes. */
   reconcileIntervalMs?: number;
   /** Projects reconciled per sweep; defaults to 5. */
@@ -1081,11 +1084,18 @@ export class NextoreArtifactRuntime {
     }
     let html: string;
     try {
+      const sourceInfo = await lstat(sourcePath);
+      if (!sourceInfo.isFile() || sourceInfo.isSymbolicLink()) {
+        throw new Error('share_bundle_source_not_regular_file');
+      }
       html = await readFile(sourcePath, 'utf8');
-    } catch {
-      throw new Error('share_bundle_source_missing');
+    } catch (error) {
+      throw new Error(error instanceof Error && error.message === 'share_bundle_source_not_regular_file'
+        ? error.message
+        : 'share_bundle_source_missing');
     }
 
+    const vendorDir = this.deps.vendorDir;
     const bundled = await bundleStandaloneHtml({
       entryPath: source.relativePath,
       html,
@@ -1093,12 +1103,28 @@ export class NextoreArtifactRuntime {
         const assetPath = path.resolve(root, projectPath);
         if (!isInsideDirectory(root, assetPath)) return null;
         try {
+          const assetInfo = await lstat(assetPath);
+          if (!assetInfo.isFile() || assetInfo.isSymbolicLink()) return null;
           const buffer = await readFile(assetPath);
           return { buffer, mime: mimeTypeFor(projectPath), size: buffer.length };
         } catch {
           return null;
         }
       },
+      ...(vendorDir ? {
+        readVendorAsset: async (vendorPath: string) => {
+          const resolved = resolveVendorRequest(vendorDir, vendorPath);
+          if (resolved.status !== 200 || !resolved.asset || !resolved.absolutePath) return null;
+          if (!verifyVendorAsset(resolved.absolutePath, resolved.asset)) {
+            throw new Error('Vendor asset integrity check failed: /vendor/' + vendorPath);
+          }
+          return {
+            mime: resolved.asset.contentType,
+            size: resolved.asset.bytes,
+            read: async () => readFile(resolved.absolutePath!),
+          };
+        },
+      } : {}),
     });
     const body = Buffer.from(bundled.html, 'utf8');
     const hash = sha256(body);
