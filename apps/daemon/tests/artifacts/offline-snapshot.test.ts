@@ -99,6 +99,7 @@ describe('createOfflineSnapshotStore', () => {
     await mkdir(path.join(projectRoot, 'assets'), { recursive: true });
     await writeFile(path.join(projectRoot, 'index.html'), `
       <img id="hero">
+      <svg><use href="icons.svg#star"></use><use xlink:href="/icons.svg#bell"></use></svg>
       <script>document.querySelector('#hero').src = '/assets/hero.png?rev=2&dpr=2';</script>
       <script type="application/ld+json">{"image":"/assets/hero.png"}</script>
       <script type="module" src="app.js"></script>
@@ -112,19 +113,30 @@ describe('createOfflineSnapshotStore', () => {
     );
     await writeFile(path.join(projectRoot, 'assets', 'hero.png'), 'png', 'utf8');
     await writeFile(path.join(projectRoot, 'assets', 'bg.png'), 'png', 'utf8');
+    await writeFile(path.join(projectRoot, 'icons.svg'), '<svg id="star"/>', 'utf8');
     const store = createOfflineSnapshotStore({ dataDir, mimeFor });
 
     const snapshot = await store.create({
       projectId: 'project-1',
       projectRoot,
       entryPath: 'index.html',
-      files: await fileEntries(projectRoot, ['index.html', 'app.js', 'assets/hero.png', 'assets/bg.png']),
+      files: await fileEntries(projectRoot, [
+        'index.html',
+        'app.js',
+        'assets/hero.png',
+        'assets/bg.png',
+        'icons.svg',
+      ]),
     });
 
     const token = snapshot.token;
     const siteDir = path.join(dataDir, 'offline-snapshots', 'sites', token);
     const html = await readFile(path.join(siteDir, 'index.html'), 'utf8');
     expect(html).toContain('src = "/offline-snapshots/' + token + '/assets/hero.png?rev=2&dpr=2"');
+    // Relative sprite references keep working unchanged; the legacy namespaced
+    // spelling is rebased like `href`.
+    expect(html).toContain('<use href="icons.svg#star">');
+    expect(html).toContain('<use xlink:href="/offline-snapshots/' + token + '/icons.svg#bell">');
     // Structured data is not JavaScript and keeps its authored path.
     expect(html).toContain('"image":"/assets/hero.png"');
 

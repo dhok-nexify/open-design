@@ -31,6 +31,10 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{24,80}$/u;
 const REWRITABLE_HTML_FILE_RE = /\.html?$/iu;
 const REWRITABLE_CSS_FILE_RE = /\.css$/iu;
 const REWRITABLE_JS_FILE_RE = /\.[cm]?[jt]sx?$/iu;
+// `xlink:href` is the legacy spelling of an SVG asset reference; DOM attribute
+// names keep the colon, so it has to be listed separately.
+const HTML_REFERENCE_SELECTOR = '[src], [href], [xlink\\:href], [poster], [data], [action], [srcset], [style]';
+const HTML_REFERENCE_ATTRIBUTES = ['src', 'href', 'xlink:href', 'poster', 'data', 'action'] as const;
 
 // A snapshot document runs in an opaque-origin iframe. Storage APIs and
 // history.pushState can throw there before the artifact's own scripts run.
@@ -383,13 +387,13 @@ async function rewriteHtmlFile(
       changed = true;
     }
   }
-  const nodes = $('[src], [href], [poster], [data], [action], [srcset], [style]').toArray();
+  const nodes = $(HTML_REFERENCE_SELECTOR).toArray();
   for (const node of nodes) {
     // `<base>` was mapped by `rewriteBaseHref` above; re-resolving its new
     // value as a project path would report a bogus unresolved reference.
     if (String((node as { name?: string }).name ?? '').toLowerCase() === 'base') continue;
     const attributes = node.attribs ?? {};
-    for (const name of ['src', 'href', 'poster', 'data', 'action']) {
+    for (const name of HTML_REFERENCE_ATTRIBUTES) {
       const value = attributes[name];
       if (!value) continue;
       const nextValue = await rewriteRootReference(value, relativePath, siteDir, urlPrefix, warnings);
@@ -672,9 +676,9 @@ async function validateLocalReferences(input: OfflineSnapshotCreateInput): Promi
           });
         }
         if (!hasLocalBase) {
-          for (const node of $('[src], [href], [poster], [data], [action], [srcset], [style]').toArray()) {
+          for (const node of $(HTML_REFERENCE_SELECTOR).toArray()) {
             const attributes = node.attribs ?? {};
-            for (const name of ['src', 'href', 'poster', 'data', 'action']) {
+            for (const name of HTML_REFERENCE_ATTRIBUTES) {
               const ref = attributes[name];
               if (!ref) continue;
               const resolved = resolveLocalReference(file.path, ref);
