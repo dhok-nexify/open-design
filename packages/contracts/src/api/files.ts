@@ -191,6 +191,10 @@ export interface ProjectPreviewUrlResponse {
   opaqueOrigin: true;
   /** Unix epoch milliseconds when the bearer scope stops authorizing assets. */
   expiresAt: number;
+  /** Recommended render transport for this artifact. */
+  transport?: 'url-load' | 'inline' | 'snapshot' | 'powered';
+  /** Lazy reference report for diagnostics and missing/external/dynamic refs. */
+  reportUrl?: string;
 }
 
 export interface ProjectPreviewScopeRenewResponse {

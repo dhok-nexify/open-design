@@ -27,6 +27,13 @@ import { hasValidShareGrant } from '../../nextore/share/service.js';
 import { normalizeAccess, normalizePermissionUrl } from '../../nextore/wire.js';
 import { invalidateAllProjectAccess } from '../../nextore/acl/invalidation.js';
 import { applySameOriginPreviewFrameHeaders } from '../../nextore-frame-guard.js';
+import {
+  buildPreviewReferenceReport,
+  normalizePreviewCss,
+  normalizePreviewHtml,
+  normalizePreviewJavaScript,
+  previewReportSummary,
+} from '../../artifacts/preview-document.js';
 import { previewScopeMemberMismatch } from '../../preview-scope-member.js';
 import { resolveNextorePermissionUrl } from '../../nextore/authorization.js';
 import { resolveProductBrandName } from '../../nextore/branding-state.js';
@@ -7621,6 +7628,8 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
         iframeSandbox: projectPreviewIframeSandbox,
         opaqueOrigin: true,
         expiresAt,
+        transport: 'url-load' as const,
+        reportUrl: `/api/projects/${encodeURIComponent(project.id)}/preview-report/${scope}/${encodeProjectPathForUrl(meta.name)}`,
       };
       res.setHeader('Cache-Control', 'no-store');
       res.json(body);
@@ -7770,6 +7779,96 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
     }
   });
 
+  app.get(/^\/api\/projects\/([^/]+)\/preview-report\/([^/]+)\/(.+)$/u, async (req, res) => {
+    try {
+      const params = req.params as unknown as { 0?: string; 1?: string; 2?: string };
+      const projectId = String(params[0] ?? '');
+      const scope = String(params[1] ?? '');
+      const relPath = String(params[2] ?? '');
+      if (!previewScopeRe.test(scope)) {
+        sendApiError(res, 400, 'BAD_REQUEST', 'invalid preview scope');
+        return;
+      }
+      const project = getProject(db, projectId);
+      if (!project) {
+        sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'project not found');
+        return;
+      }
+      const previewMemberId = (res.locals as {
+        nextoreSession?: { memberId?: number };
+      }).nextoreSession?.memberId;
+      const scopeEntry = projectPreviewScopes.resolveEntry(project.id, scope);
+      if (!scopeEntry) {
+        sendApiError(res, 404, 'PREVIEW_SCOPE_NOT_FOUND', 'preview scope not found');
+        return;
+      }
+      const hasSessionMember = typeof previewMemberId === 'number';
+      if (hasSessionMember && previewScopeMemberMismatch(scopeEntry, previewMemberId)) {
+        sendApiError(res, 404, 'PREVIEW_SCOPE_NOT_FOUND', 'preview scope not found');
+        return;
+      }
+      const scopeAuthorizesAsset = !hasSessionMember
+        && typeof scopeEntry.memberId === 'number';
+      if (!scopeAuthorizesAsset) {
+        const authorityRequest = scopeEntry.workspace
+          ? {
+              query: {
+                ...req.query,
+                workspaceId: scopeEntry.workspace.workspaceId,
+                workspaceMemberId: scopeEntry.workspace.workspaceMemberId,
+              },
+              get: req.get.bind(req),
+            }
+          : req;
+        if (!await authorizeProjectRequest(
+          authorityRequest,
+          res,
+          projectId,
+          { mode: 'read', allowNavigationQuery: true },
+        )) return;
+      }
+      const meta = await resolveProjectFilePath(
+        PROJECTS_DIR,
+        project.id,
+        relPath,
+        project.metadata,
+      );
+      if (!/^text\/html(?:;|$)/i.test(meta.mime)) {
+        sendApiError(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'preview report requires an HTML entry');
+        return;
+      }
+      const file = await readProjectFile(PROJECTS_DIR, project.id, relPath, project.metadata);
+      const html = file.buffer.toString('utf8');
+      const report = await buildPreviewReferenceReport({
+        entryFile: meta.name,
+        html,
+        resolveProjectPath: async (projectPath) => {
+          try {
+            await resolveProjectFilePath(PROJECTS_DIR, project.id, projectPath, project.metadata);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        readProjectText: async (projectPath) => {
+          if (!/\.(?:html?|css|[cm]?js)$/iu.test(projectPath)) return null;
+          try {
+            const asset = await readProjectFile(PROJECTS_DIR, project.id, projectPath, project.metadata);
+            return asset.buffer.toString('utf8');
+          } catch {
+            return null;
+          }
+        },
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-OD-Reference-Summary', previewReportSummary(report));
+      res.json(report);
+    } catch (err: any) {
+      const status = err && err.code === 'ENOENT' ? 404 : 400;
+      sendApiError(res, status, status === 404 ? 'FILE_NOT_FOUND' : 'BAD_REQUEST', String(err));
+    }
+  });
+
   app.get(/^\/api\/projects\/([^/]+)\/preview\/([^/]+)\/(.+)$/u, async (req, res) => {
     try {
       const params = req.params as unknown as { 0?: string; 1?: string; 2?: string };
@@ -7858,22 +7957,42 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
             projectsRoot: PROJECTS_DIR,
             readProjectFile,
           });
-          if (!/^text\/html(?:;|$)/i.test(file.mime)) return transformed;
-          return applyUrlPreviewBridgesToHtml(
-            transformed,
-            file.mime,
-            req.query.odPreviewBridge,
-            req.query.odMotionPreview,
-          );
+          const scopeRoot = '/api/projects/' + encodeURIComponent(project.id)
+            + '/preview/' + encodeURIComponent(scope) + '/';
+          if (/^text\/html(?:;|$)/i.test(file.mime)) {
+            const text = Buffer.isBuffer(transformed) ? transformed.toString('utf8') : String(transformed);
+            const normalized = normalizePreviewHtml({
+              html: text,
+              ownerFile: relPath,
+              scopeRoot,
+            });
+            res.setHeader('X-OD-Reference-Summary', 'transport=url-load;base=' + (normalized.baseHref ?? ''));
+            return applyUrlPreviewBridgesToHtml(
+              normalized.html,
+              file.mime,
+              req.query.odPreviewBridge,
+              req.query.odMotionPreview,
+            );
+          }
+          if (/^text\/css(?:;|$)/i.test(file.mime)) {
+            const text = Buffer.isBuffer(transformed) ? transformed.toString('utf8') : String(transformed);
+            return normalizePreviewCss(text, relPath);
+          }
+          if (/^(?:text|application)\/(?:javascript|ecmascript)(?:;|$)/i.test(file.mime)) {
+            const text = Buffer.isBuffer(transformed) ? transformed.toString('utf8') : String(transformed);
+            return normalizePreviewJavaScript(text, relPath, scopeRoot);
+          }
+          return transformed;
         },
       );
     } catch (err: any) {
       const status = err && err.code === 'ENOENT' ? 404 : 400;
+      const relPathForError = String((req.params as unknown as { 2?: string })?.[2] ?? '');
       sendApiError(
         res,
         status,
         status === 404 ? 'FILE_NOT_FOUND' : 'BAD_REQUEST',
-        String(err),
+        err && err.code === 'ENOENT' ? 'ENOENT: ' + relPathForError : String(err),
       );
     }
   });
