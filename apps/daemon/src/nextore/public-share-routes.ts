@@ -82,6 +82,13 @@ const ARCHIVE_MAX_BYTES = 64 * 1024 * 1024;
 const ARCHIVE_MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
 const ARCHIVE_MAX_ENTRY_BYTES = 48 * 1024 * 1024;
 const ARCHIVE_MAX_ENTRIES = 2000;
+// Nested archives are expanded so a Release ZIP that wraps another ZIP still
+// previews. Depth and per-nested-archive byte caps keep a zoo of archives from
+// multiplying the decompression budget; all expanded entries share the same
+// entry and uncompressed-byte limits as the outer archive.
+const ARCHIVE_MAX_DEPTH = 3;
+const ARCHIVE_MAX_NESTED_BYTES = 16 * 1024 * 1024;
+const ARCHIVE_MAX_NESTED_ARCHIVES = 32;
 const ARCHIVE_LIST_LIMIT = 500;
 const ARCHIVE_CACHE_LIMIT = 4;
 const ARCHIVE_READ_LIMIT = 120;
@@ -170,6 +177,10 @@ interface ArchiveRecord {
   order: string[];
   sizes: Map<string, number>;
   entryPath: string | null;
+  // Prefixes (ending in '/') where a nested archive was mounted. Root-relative
+  // references inside those trees resolve against the nested mount, not the
+  // outer archive root.
+  mounts: string[];
   expiresAt: number;
 }
 
@@ -205,6 +216,80 @@ function normalizeArchivePath(value: string): string | null {
 function archiveEntrySize(entry: JSZip.JSZipObject): number {
   const size = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data?.uncompressedSize;
   return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : 0;
+}
+
+interface ArchiveIndexState {
+  entries: Map<string, JSZip.JSZipObject>;
+  sizes: Map<string, number>;
+  order: string[];
+  mounts: string[];
+  total: number;
+  nestedArchives: number;
+}
+
+async function readNestedArchive(
+  entry: JSZip.JSZipObject,
+  size: number,
+): Promise<JSZip | null> {
+  // A nested archive that fails to read or parse stays an opaque file entry:
+  // an unrelated .zip asset inside the release must not break the preview.
+  if (size > ARCHIVE_MAX_NESTED_BYTES) return null;
+  let bytes: Uint8Array;
+  try {
+    bytes = await entry.async('uint8array');
+  } catch {
+    return null;
+  }
+  if (bytes.length > ARCHIVE_MAX_NESTED_BYTES) return null;
+  try {
+    return await JSZip.loadAsync(bytes);
+  } catch {
+    return null;
+  }
+}
+
+async function indexArchive(
+  zip: JSZip,
+  prefix: string,
+  depth: number,
+  state: ArchiveIndexState,
+): Promise<void> {
+  for (const [rawPath, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue;
+    const path = normalizeArchivePath(prefix + rawPath);
+    if (!path) continue;
+    const size = archiveEntrySize(entry);
+    if (size > ARCHIVE_MAX_ENTRY_BYTES) {
+      throw new NextoreClientError('nextore_response_invalid', 'an archive entry is too large to preview', 413, 'archive_entry_too_large');
+    }
+    state.total += size;
+    if (state.total > ARCHIVE_MAX_UNCOMPRESSED_BYTES) {
+      throw new NextoreClientError('nextore_response_invalid', 'the shared archive expands beyond the preview limit', 413, 'archive_too_large');
+    }
+    if (state.entries.size >= ARCHIVE_MAX_ENTRIES && !state.entries.has(path)) {
+      throw new NextoreClientError('nextore_response_invalid', 'the shared archive has too many files', 413, 'archive_too_many_entries');
+    }
+    // First occurrence wins. A nested archive that reuses a path already
+    // listed by the outer archive must not silently replace it.
+    if (!state.entries.has(path)) {
+      state.entries.set(path, entry);
+      state.sizes.set(path, size);
+      state.order.push(path);
+    }
+    if (
+      depth < ARCHIVE_MAX_DEPTH
+      && state.nestedArchives < ARCHIVE_MAX_NESTED_ARCHIVES
+      && /\.zip$/iu.test(path)
+    ) {
+      state.nestedArchives += 1;
+      const nested = await readNestedArchive(entry, size);
+      if (nested) {
+        const nestedPrefix = path.replace(/\.zip$/iu, '') + '/';
+        state.mounts.push(nestedPrefix);
+        await indexArchive(nested, nestedPrefix, depth + 1, state);
+      }
+    }
+  }
 }
 
 async function loadArchive(
@@ -244,29 +329,16 @@ async function loadArchive(
     throw new NextoreClientError('nextore_response_invalid', 'the shared file is not a readable ZIP archive', 422, 'archive_invalid');
   }
 
-  const entries = new Map<string, JSZip.JSZipObject>();
-  const sizes = new Map<string, number>();
-  const order: string[] = [];
-  let total = 0;
-  for (const [rawPath, entry] of Object.entries(zip.files)) {
-    if (entry.dir) continue;
-    const path = normalizeArchivePath(rawPath);
-    if (!path) continue;
-    if (entries.size >= ARCHIVE_MAX_ENTRIES) {
-      throw new NextoreClientError('nextore_response_invalid', 'the shared archive has too many files', 413, 'archive_too_many_entries');
-    }
-    const size = archiveEntrySize(entry);
-    if (size > ARCHIVE_MAX_ENTRY_BYTES) {
-      throw new NextoreClientError('nextore_response_invalid', 'an archive entry is too large to preview', 413, 'archive_entry_too_large');
-    }
-    total += size;
-    if (total > ARCHIVE_MAX_UNCOMPRESSED_BYTES) {
-      throw new NextoreClientError('nextore_response_invalid', 'the shared archive expands beyond the preview limit', 413, 'archive_too_large');
-    }
-    entries.set(path, entry);
-    sizes.set(path, size);
-    order.push(path);
-  }
+  const index: ArchiveIndexState = {
+    entries: new Map(),
+    sizes: new Map(),
+    order: [],
+    mounts: [],
+    total: 0,
+    nestedArchives: 0,
+  };
+  await indexArchive(zip, '', 0, index);
+  const { entries, sizes, order, mounts } = index;
 
   order.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const depth = (value: string) => value.split('/').length;
@@ -282,6 +354,7 @@ async function loadArchive(
     order,
     sizes,
     entryPath,
+    mounts,
     expiresAt: cacheable ? now + ARCHIVE_TTL_MS : now,
   };
   if (cacheable) {
@@ -360,6 +433,27 @@ function archiveDescriptor(
   };
 }
 
+function archiveRootScope(
+  entryPath: string,
+  record: ArchiveRecord,
+  archivePrefix: string,
+): { known: ReadonlySet<string>; urlPrefix: string } {
+  const mount = record.mounts
+    .filter((candidate) => candidate && entryPath.startsWith(candidate))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!mount) {
+    return { known: new Set(record.order), urlPrefix: archivePrefix };
+  }
+  const known = new Set<string>();
+  for (const path of record.order) {
+    if (path.startsWith(mount)) known.add(path.slice(mount.length));
+  }
+  return {
+    known,
+    urlPrefix: archivePrefix + '/' + encodeArchiveEntryPath(mount.replace(/\/$/u, '')),
+  };
+}
+
 async function sendArchiveEntry(
   res: Response,
   key: string,
@@ -394,19 +488,19 @@ async function sendArchiveEntry(
   const directory = entryPath.includes('/')
     ? entryPath.slice(0, entryPath.lastIndexOf('/'))
     : '';
-  const known = new Set(record.order);
   const archivePrefix = archiveBasePath(key, token, '').replace(/\/$/u, '');
+  const { known, urlPrefix } = archiveRootScope(entryPath, record, archivePrefix);
   if (/^text\/html(?:;|$)/iu.test(mimeType)) {
     let html = injectDocumentSupport(
       body.toString('utf8'),
       archiveBasePath(key, token, directory),
       directory,
     );
-    html = rewriteInlineJavaScriptUrls(html, entryPath, known, archivePrefix, []);
+    html = rewriteInlineJavaScriptUrls(html, entryPath, known, urlPrefix, []);
     body = Buffer.from(html, 'utf8');
   } else if (/^(?:text|application)\/(?:javascript|ecmascript)(?:;|$)/iu.test(mimeType)) {
     body = Buffer.from(
-      rewriteJavaScriptUrls(body.toString('utf8'), entryPath, known, archivePrefix, []),
+      rewriteJavaScriptUrls(body.toString('utf8'), entryPath, known, urlPrefix, []),
       'utf8',
     );
   } else if (/^text\/css(?:;|$)/iu.test(mimeType)) {

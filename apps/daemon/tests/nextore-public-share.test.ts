@@ -517,6 +517,123 @@ describe('public share routes', () => {
     expect(docsBody).toContain('url(images/bg.png)');
   });
 
+  it('expands a nested Release ZIP so its entry document can be previewed', async () => {
+    const inner = new JSZip();
+    inner.file('index.html', '<html><head></head><body>Nested</body><script src="assets/app.js"></script></html>');
+    inner.file('assets/app.js', 'fetch("/data.json");');
+    inner.file('assets/style.css', 'body{color:red}');
+    inner.file('data.json', '{"ok":true}');
+    const innerBytes = await inner.generateAsync({ type: 'uint8array' });
+    const zip = new JSZip();
+    zip.file('README.md', '# release');
+    zip.file('bundle.zip', innerBytes);
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-nested.zip',
+        previewOnly: true,
+        expiresAt: null,
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+
+    const listing = await (await fetch(base + '/api/public-share/key-nested/archive')).json() as {
+      entryUrl: string;
+      entries: Array<{ path: string }>;
+    };
+    expect(listing.entryUrl).toBe('/api/public-share/key-nested/archive/bundle/index.html');
+    expect(listing.entries.map((entry) => entry.path)).toEqual([
+      'README.md',
+      'bundle.zip',
+      'bundle/assets/app.js',
+      'bundle/assets/style.css',
+      'bundle/data.json',
+      'bundle/index.html',
+    ]);
+
+    const html = await fetch(base + listing.entryUrl);
+    expect(html.status).toBe(200);
+    const htmlBody = await html.text();
+    expect(htmlBody).toContain('<base href="/api/public-share/key-nested/archive/bundle/">');
+    expect(htmlBody).toContain('src="assets/app.js"');
+
+    const asset = await fetch(base + '/api/public-share/key-nested/archive/bundle/assets/app.js');
+    expect(asset.status).toBe(200);
+    expect(await asset.text()).toContain('/api/public-share/key-nested/archive/bundle/data.json');
+
+    // The container itself stays addressable as an opaque download.
+    const container = await fetch(base + '/api/public-share/key-nested/archive/bundle.zip');
+    expect(container.status).toBe(200);
+    expect(container.headers.get('content-type')).toBe('application/zip');
+  });
+
+  it('keeps an unreadable nested ZIP as an opaque file', async () => {
+    const zip = new JSZip();
+    zip.file('index.html', '<html><head></head><body>Root</body></html>');
+    zip.file('assets/not-a.zip', 'plain text, not a zip');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-opaque.zip',
+        previewOnly: true,
+        expiresAt: null,
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+
+    const listing = await (await fetch(base + '/api/public-share/key-opaque/archive')).json() as {
+      entryUrl: string;
+      entries: Array<{ path: string }>;
+    };
+    expect(listing.entryUrl).toBe('/api/public-share/key-opaque/archive/index.html');
+    expect(listing.entries.map((entry) => entry.path)).toEqual([
+      'assets/not-a.zip',
+      'index.html',
+    ]);
+    const opaque = await fetch(base + '/api/public-share/key-opaque/archive/assets/not-a.zip');
+    expect(opaque.status).toBe(200);
+    expect(await opaque.text()).toBe('plain text, not a zip');
+  });
+
+  it('stops expanding nested ZIPs past the configured archive budget', async () => {
+    const zip = new JSZip();
+    for (let index = 0; index < 33; index += 1) {
+      const inner = new JSZip();
+      inner.file('index.html', '<html><body>' + index + '</body></html>');
+      zip.file('part-' + String(index).padStart(2, '0') + '.zip', await inner.generateAsync({ type: 'uint8array' }));
+    }
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-many.zip',
+        previewOnly: true,
+        expiresAt: null,
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+
+    const listing = await (await fetch(base + '/api/public-share/key-many/archive')).json() as {
+      entryUrl: string;
+      entries: Array<{ path: string }>;
+    };
+    const paths = listing.entries.map((entry) => entry.path);
+    expect(paths).toContain('part-00.zip');
+    expect(paths).toContain('part-00/index.html');
+    expect(paths).toContain('part-31/index.html');
+    expect(paths).not.toContain('part-32/index.html');
+    expect(paths).toContain('part-32.zip');
+    expect(listing.entryUrl).toBe('/api/public-share/key-many/archive/part-00/index.html');
+  });
+
   it('refuses ZIP entries that escape the archive root', async () => {
     const zip = new JSZip();
     zip.file('index.html', '<html></html>');
