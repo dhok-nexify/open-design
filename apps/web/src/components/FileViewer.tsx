@@ -10801,11 +10801,15 @@ function HtmlViewer({
   // needs. The interactive-bridge srcDoc modes (deck/inspect/edit/palette/
   // tweaks/comment) still win — they require host-injected bridges powered mode
   // can't carry.
+  // The daemon reference graph sees linked scripts the client source scan
+  // cannot (a Worker created inside app.js). OR in its report so multi-file
+  // powered artifacts reach the isolated document instead of url-load.
+  const [referenceReportPoweredRequired, setReferenceReportPoweredRequired] = useState(false);
   const needsPowered = useMemo(() => {
-    if (serverPoweredPreviewRequired) return true;
+    if (serverPoweredPreviewRequired || referenceReportPoweredRequired) return true;
     const s = routingHtmlSource;
     return s != null && htmlNeedsPoweredPreview(s);
-  }, [routingHtmlSource, serverPoweredPreviewRequired]);
+  }, [referenceReportPoweredRequired, routingHtmlSource, serverPoweredPreviewRequired]);
   const previewBridgeQuery = useMemo(() => {
     const query = [BASE_PREVIEW_BRIDGE_QUERY];
     // Preserve the old URL-load behavior for ordinary passive documents. Only
@@ -11094,11 +11098,14 @@ function HtmlViewer({
   useEffect(() => {
     if (!activePreviewPlan?.reportUrl) {
       setReferenceReport(null);
+      setReferenceReportPoweredRequired(false);
       return;
     }
     const controller = new AbortController();
     void fetchProjectPreviewReferenceReport(activePreviewPlan.reportUrl, controller.signal).then((report) => {
-      if (!controller.signal.aborted) setReferenceReport(report);
+      if (controller.signal.aborted) return;
+      setReferenceReport(report);
+      setReferenceReportPoweredRequired(report?.requiresPoweredPreview === true);
     });
     return () => controller.abort();
   }, [activePreviewPlan?.reportUrl]);
