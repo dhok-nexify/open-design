@@ -199,6 +199,28 @@ export interface ProjectPreviewUrlResponse {
   baseHref?: string;
 }
 
+export interface ProjectPreviewReference {
+  raw: string;
+  ownerFile: string;
+  context: 'html' | 'css' | 'js' | 'svg' | 'base' | 'navigation';
+  kind: 'local' | 'external' | 'data' | 'dynamic' | 'invalid' | 'missing';
+  projectPath?: string;
+  suffix?: string;
+  line?: number;
+}
+
+export interface ProjectPreviewReferenceReport {
+  entryFile: string;
+  references: ProjectPreviewReference[];
+  external: string[];
+  dynamic: string[];
+  missing: ProjectPreviewReference[];
+  invalid: ProjectPreviewReference[];
+  warnings: string[];
+  recommendedTransport: 'url-load' | 'inline' | 'snapshot' | 'powered';
+  multiPage: boolean;
+}
+
 export interface ProjectPreviewScopeRenewResponse {
   /** Unix epoch milliseconds after the authenticated host renewed the scope. */
   expiresAt: number;

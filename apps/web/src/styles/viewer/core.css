@@ -622,6 +622,28 @@
   background: var(--bg);
   overflow: auto;
 }
+.viewer-reference-warning {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--amber, #b45309) 38%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber, #b45309) 12%, var(--bg-panel));
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: none;
+  user-select: none;
+}
+.viewer-reference-warning > span[aria-hidden='true'] {
+  color: var(--amber, #b45309);
+}
 /* Initial-load skeleton for the HTML preview, owned by FileViewer's source===null branch. */
 .viewer-loading {
   height: 100%;

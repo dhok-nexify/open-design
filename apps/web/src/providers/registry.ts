@@ -32,6 +32,7 @@ import type {
   ProjectFileTextPreviewResponse,
   ProjectFileResponse,
   ProjectPreviewScopeRenewResponse,
+  ProjectPreviewReferenceReport,
   ProjectPreviewUrlResponse,
   ProjectFileVersion,
   ProjectFileVersionSource,
@@ -2789,6 +2790,23 @@ export async function fetchProjectPreviewDocumentUrl(
   return plan
     ? appendResourceQuery(plan.url, 'odPreviewBridge=scroll&odPreviewBridge=sandbox')
     : null;
+}
+
+export async function fetchProjectPreviewReferenceReport(
+  reportUrl: string | null | undefined,
+  signal?: AbortSignal,
+): Promise<ProjectPreviewReferenceReport | null> {
+  if (!reportUrl || !reportUrl.startsWith('/api/projects/')) return null;
+  try {
+    const response = await fetch(reportUrl, {
+      cache: 'no-store',
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) return null;
+    return await response.json() as ProjectPreviewReferenceReport;
+  } catch {
+    return null;
+  }
 }
 
 export async function renewProjectPreviewBaseScope(

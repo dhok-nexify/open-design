@@ -23,6 +23,23 @@ vi.mock('../../src/providers/registry', async () => {
   return {
     ...actual,
     fetchProjectPreviewPlan: vi.fn(async () => previewPlan),
+    fetchProjectPreviewReferenceReport: vi.fn(async () => ({
+      entryFile: 'index.html',
+      references: [],
+      external: [],
+      dynamic: [],
+      missing: [{
+        raw: 'assets/missing.png',
+        ownerFile: 'index.html',
+        context: 'html' as const,
+        kind: 'missing' as const,
+        projectPath: 'assets/missing.png',
+      }],
+      invalid: [],
+      warnings: [],
+      recommendedTransport: 'inline' as const,
+      multiPage: false,
+    })),
   };
 });
 
@@ -65,5 +82,8 @@ describe('FileViewer preview plan', () => {
     await waitFor(() => {
       expect(frame.getAttribute('src')).toContain('/api/projects/project-1/preview/scope-1/index.html');
     });
+    const warning = await screen.findByTitle(/assets\/missing\.png/);
+    expect(warning.textContent).toContain('1');
+    expect(warning.getAttribute('data-od-reference-missing')).toBe('1');
   });
 });

@@ -66,6 +66,7 @@ import {
   type ShareStatus,
   type WorkspaceCollabContext,
   type ProjectPreviewUrlResponse,
+  type ProjectPreviewReferenceReport,
 } from '@open-design/contracts';
 import { PREVIEW_OBSERVABILITY_HOST_STATE_MESSAGE_TYPE } from '@open-design/contracts/runtime/preview-observability';
 import { PREVIEW_URL_GUARD_MAX_HTML_BYTES } from '@open-design/contracts/runtime/preview-guards';
@@ -178,6 +179,7 @@ import {
   fetchProjectFilePreview,
   fetchProjectPreviewBaseHref,
   fetchProjectPreviewPlan,
+  fetchProjectPreviewReferenceReport,
   fetchProjectFiles,
   fetchProjectFilePublicShareState,
   fetchProjectFilePublicShareFreshness,
@@ -11076,6 +11078,22 @@ function HtmlViewer({
     });
     return () => controller.abort();
   }, [file.name, mode, projectId, reloadKey, workspaceActive, workspaceContext]);
+  const [referenceReport, setReferenceReport] = useState<ProjectPreviewReferenceReport | null>(null);
+  useEffect(() => {
+    if (!previewPlan?.reportUrl) {
+      setReferenceReport(null);
+      return;
+    }
+    const controller = new AbortController();
+    void fetchProjectPreviewReferenceReport(previewPlan.reportUrl, controller.signal).then((report) => {
+      if (!controller.signal.aborted) setReferenceReport(report);
+    });
+    return () => controller.abort();
+  }, [previewPlan?.reportUrl]);
+  const referenceIssueCount =
+    (referenceReport?.missing.length ?? 0) + (referenceReport?.invalid.length ?? 0);
+  const firstReferenceIssue = referenceReport?.missing[0] ?? referenceReport?.invalid[0] ?? null;
+
   useEffect(() => {
     if (!previewPlan?.baseHref || typeof previewPlan.expiresAt !== 'number') return;
     const next = {
@@ -18289,6 +18307,23 @@ function HtmlViewer({
             </div>
       </>)}
       <div className="viewer-body" ref={previewBodyRef}>
+        {referenceIssueCount > 0 ? (
+          <div
+            className="viewer-reference-warning"
+            role="status"
+            title={firstReferenceIssue
+              ? t('fileViewer.previewAssetBlockedDetail', {
+                filePath: firstReferenceIssue.projectPath ?? firstReferenceIssue.raw,
+              })
+              : t('fileViewer.previewAssetBlockedTitle')}
+            data-od-reference-missing={referenceReport?.missing.length ?? 0}
+            data-od-reference-invalid={referenceReport?.invalid.length ?? 0}
+          >
+            <span aria-hidden="true">⚠</span>
+            <span>{referenceIssueCount}</span>
+            <span className="sr-only">{t('fileViewer.previewAssetBlockedTitle')}</span>
+          </div>
+        ) : null}
         {initialPreviewLoading ? (
           <FileViewerLoadingSkeleton />
         ) : (
