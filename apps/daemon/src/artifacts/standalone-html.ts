@@ -3,6 +3,8 @@ import { load } from 'cheerio';
 import path from 'node:path';
 import postcss, { type AtRule, type ChildNode, type Container } from 'postcss';
 
+import { isImageReferenceLiteral } from './javascript-image-references.js';
+
 export const MAX_STANDALONE_ENTRY_BYTES = 2 * 1024 * 1024;
 export const MAX_STANDALONE_FIRST_LEVEL_CANDIDATES = 500;
 export const MAX_STANDALONE_GRAPH_NODES = 2_500;
@@ -199,7 +201,7 @@ class StandaloneBundler {
         const source = loaded.buffer.toString('utf8');
         let body: string;
         if (scriptKind === 'module') {
-          await this.ensureModule(local.projectPath, [...chain, local.projectPath], modulePaths);
+          await this.ensureModule(local.projectPath, [...chain, local.projectPath], modulePaths, documentOwnerPath);
           body = `import ${JSON.stringify(moduleSpecifier(local.projectPath))};`;
         } else if (scriptKind === 'classic') {
           body = await this.rewriteJavaScript(
@@ -208,6 +210,8 @@ class StandaloneBundler {
             [...chain, local.projectPath],
             modulePaths,
             'classic',
+            new Set(),
+            documentOwnerPath,
           );
         } else {
           body = source;
@@ -235,10 +239,10 @@ class StandaloneBundler {
       const body = html.slice(bodyStart, bodyEnd);
       if (!body.trim()) continue;
       if (scriptKind === 'module') {
-        const rewritten = await this.rewriteJavaScript(body, documentOwnerPath, chain, modulePaths, 'module');
+        const rewritten = await this.rewriteJavaScript(body, documentOwnerPath, chain, modulePaths, 'module', new Set(), documentOwnerPath);
         replacements.push({ start: bodyStart, end: bodyEnd, value: escapeScriptBody(rewritten) });
       } else if (scriptKind === 'classic') {
-        const rewritten = await this.rewriteJavaScript(body, documentOwnerPath, chain, modulePaths, 'classic');
+        const rewritten = await this.rewriteJavaScript(body, documentOwnerPath, chain, modulePaths, 'classic', new Set(), documentOwnerPath);
         if (rewritten !== body) replacements.push({ start: bodyStart, end: bodyEnd, value: escapeScriptBody(rewritten) });
       }
     }
@@ -560,6 +564,7 @@ class StandaloneBundler {
     modulePaths: Set<string>,
     mode: 'classic' | 'module' | 'worker',
     workerStack = new Set<string>(),
+    documentPath = ownerPath,
   ): Promise<string> {
     let ast: any;
     try {
@@ -602,10 +607,10 @@ class StandaloneBundler {
         } else if (resolution.kind === 'local') {
           const local = resolution.value;
           if (mode === 'worker') {
-            const workerUrl = await this.bundleWorkerModule(local.projectPath, [...chain, local.projectPath], workerStack);
+            const workerUrl = await this.bundleWorkerModule(local.projectPath, [...chain, local.projectPath], workerStack, documentPath);
             setNodeReplacement(sourceNode, JSON.stringify(workerUrl), replacements);
           } else {
-            await this.ensureModule(local.projectPath, [...chain, local.projectPath], modulePaths);
+            await this.ensureModule(local.projectPath, [...chain, local.projectPath], modulePaths, documentPath);
             setNodeReplacement(sourceNode, JSON.stringify(moduleSpecifier(local.projectPath)), replacements);
           }
         }
@@ -623,6 +628,7 @@ class StandaloneBundler {
               local.projectPath,
               [...chain, local.projectPath],
               new Set(workerStack),
+              documentPath,
             );
             setNodeReplacement(urlNode, JSON.stringify(workerUrl), replacements);
             handledUrlNodes.add(urlNode);
@@ -640,6 +646,7 @@ class StandaloneBundler {
             local.projectPath,
             [...chain, local.projectPath],
             new Set(workerStack),
+            documentPath,
           );
           setNodeReplacement(literal, JSON.stringify(workerUrl), replacements);
         }
@@ -656,6 +663,7 @@ class StandaloneBundler {
               local.projectPath,
               [...chain, local.projectPath],
               new Set(workerStack),
+              documentPath,
             );
             setNodeReplacement(literal, JSON.stringify(workerUrl), replacements);
           }
@@ -676,6 +684,17 @@ class StandaloneBundler {
         if (rewritten !== null) setNodeReplacement(literal, JSON.stringify(rewritten), replacements);
       }
 
+      // Images chosen at runtime (`img.src = "images/hero.png"`, a slideshow
+      // array, `{ poster: "poster.jpg" }`) never appear in markup, so a
+      // single-file export used to ship a page that requested files nobody
+      // embedded. Inline them like any other document-relative reference.
+      const imageReference = imageLiteralReference(node, parent);
+      if (imageReference !== null && !replacements.has(`${node.start}:${node.end}`)) {
+        // A DOM image string resolves against the document, not the script.
+        const rewritten = await this.maybeReferenceToDataUrl(documentPath, imageReference, chain);
+        if (rewritten !== null) setNodeReplacement(node, JSON.stringify(rewritten), replacements);
+      }
+
       for (const [key, child] of Object.entries(node)) {
         if (key === 'loc' || key === 'start' || key === 'end' || key === 'extra') continue;
         if (Array.isArray(child)) {
@@ -689,7 +708,12 @@ class StandaloneBundler {
     return applyReplacements(source, [...replacements.values()], this.limits.outputBytes, chain);
   }
 
-  private async ensureModule(projectPath: string, chain: string[], modulePaths: Set<string>): Promise<void> {
+  private async ensureModule(
+    projectPath: string,
+    chain: string[],
+    modulePaths: Set<string>,
+    documentPath: string,
+  ): Promise<void> {
     modulePaths.add(projectPath);
     const state = this.moduleState.get(projectPath);
     if (state === 'complete' || state === 'processing') return;
@@ -701,12 +725,19 @@ class StandaloneBundler {
       chain,
       modulePaths,
       'module',
+      new Set(),
+      documentPath,
     );
     this.moduleCode.set(projectPath, code);
     this.moduleState.set(projectPath, 'complete');
   }
 
-  private async bundleWorkerModule(projectPath: string, chain: string[], stack: Set<string>): Promise<string> {
+  private async bundleWorkerModule(
+    projectPath: string,
+    chain: string[],
+    stack: Set<string>,
+    documentPath: string,
+  ): Promise<string> {
     if (stack.has(projectPath)) {
       throw new StandaloneHtmlExportError(
         `Worker module cycle: ${[...chain, projectPath].join(' -> ')}`,
@@ -727,6 +758,7 @@ class StandaloneBundler {
         new Set(),
         'worker',
         nextStack,
+        documentPath,
       );
       return this.checkedDataUrl(TEXT_JAVASCRIPT_MIME, Buffer.from(code), chain);
     })();
@@ -761,6 +793,26 @@ class StandaloneBundler {
     const loaded = await this.load(local.projectPath, [...chain, local.projectPath]);
     loaded.dataUrl ??= this.checkedDataUrl(loaded.mime, loaded.buffer, [...chain, local.projectPath]);
     return local.fragment ? `${loaded.dataUrl}${local.fragment}` : loaded.dataUrl;
+  }
+
+  /**
+   * Inline a reference that is discovered from a heuristic (a JS string that
+   * merely looks like an image path). A string that names no real file must not
+   * fail the whole export: it may be a label or an optional asset.
+   */
+  private async maybeReferenceToDataUrl(
+    ownerPath: string,
+    reference: string,
+    chain: string[],
+  ): Promise<string | null> {
+    try {
+      return await this.referenceToDataUrl(ownerPath, reference, chain);
+    } catch (error) {
+      if (error instanceof StandaloneHtmlExportError && error.kind === 'missing-local-dependency') {
+        return null;
+      }
+      throw error;
+    }
   }
 
   private async bundleDocumentUrl(projectPath: string, chain: string[], documentStack: Set<string>): Promise<string> {
@@ -1426,6 +1478,52 @@ function isFetchLiteral(node: any): boolean {
     && node.callee?.type === 'Identifier'
     && node.callee.name === 'fetch'
     && typeof node.arguments?.[0]?.value === 'string';
+}
+
+/**
+ * A string literal that names a local image file in a position where it is
+ * almost certainly an asset reference rather than prose.
+ *
+ * The exclusions mirror `javascriptImageReferences` (object keys, concatenated
+ * text, tagged templates) plus the contexts the bundler already rewrites:
+ * imports, `new URL(...)`, `fetch(...)`, `require(...)`, workers and console
+ * output keep their existing handling so nothing is resolved twice.
+ */
+function imageLiteralReference(node: any, parent: any): string | null {
+  const value = node?.type === 'StringLiteral'
+    ? node.value
+    : node?.type === 'TemplateLiteral' && node.expressions?.length === 0
+      ? node.quasis?.[0]?.value?.cooked
+      : null;
+  if (!isImageReferenceLiteral(value)) return null;
+  if (!parent || parent.type === 'BinaryExpression' || parent.type === 'TaggedTemplateExpression') {
+    return null;
+  }
+  if (parent.type === 'ObjectProperty' && parent.key === node && !parent.computed) return null;
+  if (importSourceNode(parent) === node) return null;
+  if (parent.type === 'NewExpression' && parent.callee?.type === 'Identifier' && parent.callee.name === 'URL') {
+    // `new URL('./asset.png', import.meta.url)` is script-relative and is
+    // rewritten by the import.meta branch. A document base is the one other
+    // resolution the dependency scanner accepts, and it matches the document
+    // path used here, so let it fall through.
+    const base = parent.arguments?.[1];
+    const documentBase = base?.type === 'MemberExpression' && !base.computed
+      && base.object?.type === 'Identifier' && base.object.name === 'document'
+      && base.property?.type === 'Identifier' && base.property.name === 'baseURI';
+    if (!documentBase) return null;
+  }
+  const callee = parent.type === 'CallExpression' ? parent.callee : null;
+  if (callee?.type === 'Identifier' && (callee.name === 'fetch' || callee.name === 'require')) {
+    return null;
+  }
+  if (
+    callee?.type === 'MemberExpression'
+    && callee.object?.type === 'Identifier'
+    && callee.object.name === 'console'
+  ) {
+    return null;
+  }
+  return value.trim();
 }
 
 function injectIntoHead(html: string, tag: string): string {

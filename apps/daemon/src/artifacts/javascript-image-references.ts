@@ -11,6 +11,14 @@ export type JavaScriptImageReference = {
 const IMAGE_PATH = /^[^<>"'`\r\n{}()]+\.(?:png|jpe?g|gif|webp|avif|svg|ico|bmp|apng)(?:[?#][^<>"'`\r\n]*)?$/i;
 const LOCAL_MODULE = /^(?:\.{1,2}\/|\/(?!\/))/;
 
+/**
+ * Whether a literal looks like a local image path. Shared by dependency
+ * discovery and the standalone bundler so both recognize the same strings.
+ */
+export function isImageReferenceLiteral(value: unknown): boolean {
+  return typeof value === 'string' && IMAGE_PATH.test(value.trim());
+}
+
 /** Discover literal image URLs without executing code or treating arbitrary text
  * as HTML/CSS. Computed paths are deliberately not evaluated; callers can still
  * declare those assets through the existing manifest supportingFiles contract.

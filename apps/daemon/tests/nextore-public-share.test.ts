@@ -172,6 +172,130 @@ describe('public share routes', () => {
     expect(html).toContain('Shared');
   });
 
+  it('rebases root-relative assets in a shared folder document and stylesheet', async () => {
+    const client = clientStub({
+      describePublicShare: async () => ({
+        kind: 'folder',
+        fileName: 'Project One',
+        previewOnly: true,
+        expiresAt: null,
+        items: [
+          { id: 11, name: 'index.html', kind: 'file' },
+          { id: 20, name: 'assets', kind: 'folder' },
+        ],
+      }),
+      describePublicShareItem: async (_key, itemId) => itemId === 20
+        ? {
+            kind: 'folder',
+            fileName: 'assets',
+            previewOnly: true,
+            expiresAt: null,
+            items: [{ id: 21, name: 'site.css', kind: 'file' }],
+          }
+        : { kind: 'file', fileName: 'x', previewOnly: true, expiresAt: null, items: [] },
+      fetchPublicShareItemContent: async (_key, itemId) => itemId === 21
+        ? new Response(
+            'body{background:url(/images/hero.png)} @import "/assets/theme.css";',
+            { status: 200, headers: { 'content-type': 'text/css; charset=utf-8' } },
+          )
+        : new Response(
+            '<!doctype html><html><head><base href="/"><link rel="stylesheet" href="/assets/site.css">'
+            + '<style>.x{background:url("/images/hero.png")}</style></head>'
+            + '<body><img src="/images/hero.png"><div style="background:url(/images/hero.png)"></div></body></html>',
+            { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
+          ),
+    });
+    const base = await startApp(client);
+
+    const response = await fetch(base + '/api/public-share/key-folder/item/11/content?path=index.html');
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<base href="/api/public-share/key-folder/asset/">');
+    expect(html.match(/<base\b/giu)).toHaveLength(1);
+    expect(html).toContain('href="assets/site.css"');
+    expect(html).toContain('src="images/hero.png"');
+    expect(html).toContain('url(images/hero.png)');
+
+    const css = await fetch(base + '/api/public-share/key-folder/asset/assets/site.css');
+    expect(css.status).toBe(200);
+    const cssBody = await css.text();
+    expect(cssBody).toContain('url(../images/hero.png)');
+    expect(cssBody).toContain('@import "theme.css"');
+  });
+
+  it('rebases page navigation inside a shared folder document', async () => {
+    const client = clientStub({
+      describePublicShare: async () => ({
+        kind: 'folder',
+        fileName: 'Project One',
+        previewOnly: true,
+        expiresAt: null,
+        items: [
+          { id: 11, name: 'pages', kind: 'folder' },
+          { id: 12, name: 'pricing.html', kind: 'file' },
+          { id: 13, name: 'docs', kind: 'folder' },
+        ],
+      }),
+      describePublicShareItem: async () => ({ kind: 'file', fileName: 'x', previewOnly: true, expiresAt: null, items: [] }),
+      fetchPublicShareItemContent: async () => new Response(
+        '<!doctype html><html><head><base href="/"></head><body>'
+        + '<a href="/pricing.html">Pricing</a>'
+        + '<a href="/docs/?ref=nav#top">Docs</a>'
+        + '<a href="#section">Jump</a>'
+        + '<a href="https://example.com/x">External</a>'
+        + '<a href="/api/projects/p1/files">API</a>'
+        + '<map><area href="/pricing.html" alt="Pricing"></map>'
+        + '<form action="/submit"><input name="q"></form>'
+        + '</body></html>',
+        { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
+      ),
+    });
+    const base = await startApp(client);
+
+    const html = await (await fetch(base + '/api/public-share/key-folder/item/11/content?path=pages/index.html')).text();
+    // A page inside `pages/` must walk up one level to reach the share root.
+    expect(html).toContain('href="../pricing.html"');
+    expect(html).toContain('<area href="../pricing.html" alt="Pricing">');
+    expect(html).toContain('href="../docs/?ref=nav#top"');
+    expect(html).toContain('href="#section"');
+    expect(html).toContain('href="https://example.com/x"');
+    // Daemon endpoints are runtime targets, not files inside the share.
+    expect(html).toContain('href="/api/projects/p1/files"');
+    expect(html).toContain('action="../submit"');
+  });
+
+  it('rebases root-relative assets and navigation inside a shared Release ZIP entry and stylesheet', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'index.html',
+      '<!doctype html><html><head><base href="/"><link rel="stylesheet" href="/assets/app.css"></head>'
+      + '<body><img src="/images/hero.png"><a href="/about.html">About</a></body></html>',
+    );
+    zip.file('assets/app.css', 'body{background:url(/images/hero.png)}');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-root-relative.zip',
+        previewOnly: true,
+        expiresAt: null,
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+
+    const html = await (await fetch(base + '/api/public-share/key-zip-root/archive/index.html')).text();
+    expect(html).toContain('<base href="/api/public-share/key-zip-root/archive/">');
+    expect(html.match(/<base\b/giu)).toHaveLength(1);
+    expect(html).toContain('href="assets/app.css"');
+    expect(html).toContain('src="images/hero.png"');
+    expect(html).toContain('<a href="about.html">About</a>');
+
+    const css = await (await fetch(base + '/api/public-share/key-zip-root/archive/assets/app.css')).text();
+    expect(css).toContain('url(../images/hero.png)');
+  });
+
   it('propagates the unlock token through the HTML base and asset path', async () => {
     const client = clientStub({
       describePublicShare: async () => ({

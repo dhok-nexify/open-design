@@ -302,6 +302,28 @@ async function rewriteCssValue(
   return result;
 }
 
+async function rewriteInlineStyle(
+  css: string,
+  filePath: string,
+  siteDir: string,
+  urlPrefix: string,
+  warnings: OfflineSnapshotWarning[],
+): Promise<string> {
+  let result = await rewriteCssValue(css, filePath, siteDir, urlPrefix, warnings);
+  const importRe = /(@import\s+(?:url\(\s*)?)(['"]?)([^'")\s;]+)\2/giu;
+  for (const match of [...result.matchAll(importRe)]) {
+    const rawRef = match[3];
+    // `rewriteCssValue` already handled the `@import url(...)` form; only bare
+    // string imports still carry the project root.
+    if (!rawRef?.startsWith('/') || rawRef.startsWith(urlPrefix + '/')) continue;
+    const nextRef = await rewriteRootReference(rawRef, filePath, siteDir, urlPrefix, warnings);
+    if (nextRef === rawRef) continue;
+    const quote = match[2] ?? '';
+    result = result.replace(match[0], (match[1] ?? '') + quote + nextRef + quote);
+  }
+  return result;
+}
+
 async function rewriteBaseHref(
   value: string,
   relativePath: string,
@@ -327,8 +349,10 @@ async function rewriteBaseHref(
     });
     return value;
   }
-  const normalized = relative.endsWith('/') ? relative : relative + '/';
-  return urlPrefix + '/' + encodeUrlPath(normalized) + suffix;
+  const normalized = relative && !relative.endsWith('/') ? relative + '/' : relative;
+  // A document rooted at the project root ("/") maps to the token directory
+  // itself; appending the normalized empty name would produce a double slash.
+  return normalized ? urlPrefix + '/' + encodeUrlPath(normalized) + suffix : urlPrefix + '/' + suffix;
 }
 
 async function rewriteHtmlFile(
@@ -359,6 +383,9 @@ async function rewriteHtmlFile(
   }
   const nodes = $('[src], [href], [poster], [data], [action], [srcset], [style]').toArray();
   for (const node of nodes) {
+    // `<base>` was mapped by `rewriteBaseHref` above; re-resolving its new
+    // value as a project path would report a bogus unresolved reference.
+    if (String((node as { name?: string }).name ?? '').toLowerCase() === 'base') continue;
     const attributes = node.attribs ?? {};
     for (const name of ['src', 'href', 'poster', 'data', 'action']) {
       const value = attributes[name];
@@ -384,6 +411,15 @@ async function rewriteHtmlFile(
         $(node).attr('style', nextStyle);
         changed = true;
       }
+    }
+  }
+  for (const node of $('style').toArray()) {
+    const css = $(node).text();
+    if (!css) continue;
+    const nextCss = await rewriteInlineStyle(css, relativePath, siteDir, urlPrefix, warnings);
+    if (nextCss !== css) {
+      $(node).text(nextCss);
+      changed = true;
     }
   }
   if (changed) await writeFile(absolutePath, $.html(), 'utf8');
@@ -505,29 +541,42 @@ async function validateLocalReferences(input: OfflineSnapshotCreateInput): Promi
             rawRef: baseHref ?? '',
           });
         }
-        if (!hasLocalBase) for (const node of $('[src], [href], [poster], [data], [action], [srcset], [style]').toArray()) {
-          const attributes = node.attribs ?? {};
-          for (const name of ['src', 'href', 'poster', 'data', 'action']) {
-            const ref = attributes[name];
-            if (!ref) continue;
-            const resolved = resolveLocalReference(file.path, ref);
-            if (resolved && !known.has(resolved.projectPath)) {
-              missing.push({ owner: file.path, dependency: resolved.projectPath });
-            }
-          }
-          const srcset = attributes.srcset;
-          if (srcset) {
-            for (const candidate of srcset.split(',')) {
-              const ref = candidate.trim().split(/\s+/u)[0];
-              const resolved = ref ? resolveLocalReference(file.path, ref) : null;
+        if (!hasLocalBase) {
+          for (const node of $('[src], [href], [poster], [data], [action], [srcset], [style]').toArray()) {
+            const attributes = node.attribs ?? {};
+            for (const name of ['src', 'href', 'poster', 'data', 'action']) {
+              const ref = attributes[name];
+              if (!ref) continue;
+              const resolved = resolveLocalReference(file.path, ref);
               if (resolved && !known.has(resolved.projectPath)) {
                 missing.push({ owner: file.path, dependency: resolved.projectPath });
               }
             }
+            const srcset = attributes.srcset;
+            if (srcset) {
+              for (const candidate of srcset.split(',')) {
+                const ref = candidate.trim().split(/\s+/u)[0];
+                const resolved = ref ? resolveLocalReference(file.path, ref) : null;
+                if (resolved && !known.has(resolved.projectPath)) {
+                  missing.push({ owner: file.path, dependency: resolved.projectPath });
+                }
+              }
+            }
+            const style = attributes.style;
+            if (style) {
+              for (const ref of collectCssReferenceValues(style)) {
+                const resolved = resolveLocalReference(file.path, ref);
+                if (resolved && !known.has(resolved.projectPath)) {
+                  missing.push({ owner: file.path, dependency: resolved.projectPath });
+                }
+              }
+            }
           }
-          const style = attributes.style;
-          if (style) {
-            for (const ref of collectCssReferenceValues(style)) {
+          // Inline <style> blocks are rewritten the same way as a stylesheet;
+          // validate them too so a missing font/background fails at create time
+          // instead of rendering a half-styled snapshot.
+          for (const node of $('style').toArray()) {
+            for (const ref of collectCssReferenceValues($(node).text())) {
               const resolved = resolveLocalReference(file.path, ref);
               if (resolved && !known.has(resolved.projectPath)) {
                 missing.push({ owner: file.path, dependency: resolved.projectPath });

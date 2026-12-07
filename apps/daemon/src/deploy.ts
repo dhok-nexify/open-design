@@ -1548,6 +1548,13 @@ type ShareReferenceRewrite = {
   outputBase: string;
   /** Source path of the shared entry, which is published as `index.html`. */
   entryPath?: string;
+  /**
+   * Public-share documents are served under a path prefix, so page navigation
+   * (anchor/area `href`, form `action`) must be rebased too. Deploys publish
+   * the entry at the provider root, where root-relative navigation is correct
+   * and this stays off.
+   */
+  rewriteNavigation?: boolean;
 };
 
 export function rewriteCssReferences(css: string, baseDir: string, share?: ShareReferenceRewrite) {
@@ -1934,6 +1941,8 @@ function parseHtmlAttributes(rawAttrs: string) {
 
 function rewriteHtmlAttributes(rawAttrs: string, tagName: string, attrs: Map<string, string>, baseDir: string, share?: ShareReferenceRewrite) {
   const shouldRewriteHref = shouldCollectHref(tagName, attrs);
+  const rewriteNavigation = share?.rewriteNavigation === true;
+  const navigationHref = rewriteNavigation && (tagName === 'a' || tagName === 'area');
   return String(rawAttrs).replace(
     /([^\s"'<>/=]+)(\s*=\s*)("([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g,
     (full, rawName, equals, _rawValue, doubleQuoted, singleQuoted, unquoted) => {
@@ -1943,22 +1952,64 @@ function rewriteHtmlAttributes(rawAttrs: string, tagName: string, attrs: Map<str
         name !== 'poster' &&
         name !== 'srcset' &&
         name !== 'href' &&
-        name !== 'style'
+        name !== 'style' &&
+        name !== 'action'
       ) {
         return full;
       }
-      if (name === 'href' && !shouldRewriteHref) return full;
+      const isNavigationAction = name === 'action' && rewriteNavigation && tagName === 'form';
+      if (name === 'action' && !isNavigationAction) return full;
+      if (name === 'href' && !shouldRewriteHref && !navigationHref) return full;
 
       const value = doubleQuoted ?? singleQuoted ?? unquoted ?? '';
       let nextValue;
       if (name === 'srcset') nextValue = rewriteSrcset(value, baseDir, share);
       else if (name === 'style') nextValue = rewriteCssReferences(value, baseDir, share);
+      else if (name === 'href' && !shouldRewriteHref) nextValue = rewriteNavigationReference(value, baseDir, share);
+      else if (isNavigationAction) nextValue = rewriteNavigationReference(value, baseDir, share);
       else nextValue = rewriteHtmlReference(value, baseDir, share);
       if (doubleQuoted !== undefined) return `${rawName}${equals}"${nextValue}"`;
       if (singleQuoted !== undefined) return `${rawName}${equals}'${nextValue}'`;
       return `${rawName}${equals}${nextValue}`;
     },
   );
+}
+
+/**
+ * Rebase a page navigation target (not an asset) onto the share prefix.
+ * Query/fragment suffixes are preserved, and a directory target keeps its
+ * trailing slash so the shared host can answer it as a directory.
+ */
+function rewriteNavigationReference(raw: string, baseDir: string, share?: ShareReferenceRewrite) {
+  if (!share || typeof raw !== 'string') return raw;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('?') || isExternalUrl(trimmed)) {
+    return raw;
+  }
+  // Daemon runtime endpoints are not files in the shared tree.
+  if (/^\/(?:api|artifacts|frames)(?:\/|$)/u.test(trimmed)) return raw;
+  const suffix = referenceSuffix(trimmed);
+  const pathPart = suffix ? trimmed.slice(0, trimmed.length - suffix.length) : trimmed;
+  if (!pathPart) return raw;
+
+  let target: string;
+  if (pathPart === '/') {
+    target = '';
+  } else {
+    const resolved = resolveReferencedPath(pathPart, baseDir);
+    if (resolved === null) return raw;
+    let validated: string;
+    try {
+      validated = validateProjectPath(resolved);
+    } catch {
+      return raw;
+    }
+    target = share.entryPath && validated === share.entryPath ? PUBLISHED_ENTRY_PATH : validated;
+  }
+
+  const relative = path.posix.relative(share.outputBase || '.', target || '.') || '.';
+  const directory = pathPart.endsWith('/') || target === '' ? '/' : '';
+  return `${relative}${directory}${suffix}`;
 }
 
 function shouldCollectHref(tagName: string, attrs: Map<string, string>) {

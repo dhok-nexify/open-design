@@ -58,6 +58,43 @@ describe('buildDesktopPdfExportInput', () => {
 });
 
 describe('POST /api/projects/:id/export/pdf', () => {
+  it('refuses a historical version instead of mixing it with current assets', async () => {
+    const projectId = `proj-pdf-version-${Date.now()}`;
+    const started = await startServer({
+      port: 0,
+      returnServer: true,
+      desktopPdfExporter: async () => ({ ok: true, path: '/tmp/seed.pdf' }),
+    }) as { server: { close(cb: () => void): void }; url: string };
+
+    try {
+      await fetch(`${started.url}/api/projects`, {
+        body: JSON.stringify({ id: projectId, name: 'PDF version fixture' }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      });
+      await fetch(`${started.url}/api/projects/${encodeURIComponent(projectId)}/files`, {
+        body: JSON.stringify({ content: '<!doctype html><p>v1</p>', name: 'index.html' }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      });
+
+      const response = await fetch(`${started.url}/api/projects/${encodeURIComponent(projectId)}/export/pdf`, {
+        body: JSON.stringify({ fileName: 'index.html', title: 'Landing v1', versionId: 'v1' }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      });
+
+      expect(response.status).toBe(409);
+      const body = await response.json() as {
+        error?: { code?: string; details?: { kind?: string } };
+      };
+      expect(body.error?.code).toBe('CONFLICT');
+      expect(body.error?.details?.kind).toBe('historical-dependency-snapshot-unavailable');
+    } finally {
+      await new Promise<void>((resolve) => started.server.close(resolve));
+    }
+  });
+
   it('forwards the project HTML file to the configured desktop PDF exporter', async () => {
     const projectId = `proj-pdf-route-${Date.now()}`;
     const calls: unknown[] = [];

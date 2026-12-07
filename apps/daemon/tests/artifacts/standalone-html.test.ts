@@ -117,6 +117,41 @@ describe('bundleStandaloneHtml', () => {
     expect(result.html).not.toContain('assets/hero.png');
   });
 
+  it('inlines images that only a script string references', async () => {
+    const result = await bundleStandaloneHtml({
+      entryPath: 'index.html',
+      html: `<!doctype html><html><body>
+        <img id="hero" alt="hero">
+        <script type="module">
+          const hero = document.querySelector('#hero');
+          hero.src = 'assets/hero.png';
+          const slides = ['assets/one.png', "assets/two.png#frame"];
+          const absolute = new URL('assets/hero.png', document.baseURI);
+          const missing = 'assets/missing.png';
+          console.log('assets/hero.png');
+        </script>
+      </body></html>`,
+      readAsset: assetReader({
+        'assets/hero.png': { body: 'hero', mime: 'image/png' },
+        'assets/one.png': { body: 'one', mime: 'image/png' },
+        'assets/two.png': { body: 'two', mime: 'image/png' },
+      }),
+    });
+
+    expect(result.html).toContain('hero.src = "data:image/png;base64,aGVybw=="');
+    expect(result.html).toContain(
+      '["data:image/png;base64,b25l", "data:image/png;base64,dHdv#frame"]',
+    );
+    expect(result.html).toContain(
+      'new URL("data:image/png;base64,aGVybw==", document.baseURI)',
+    );
+    // A string that names no file is a label or an optional asset, not a
+    // reason to fail the export.
+    expect(result.html).toContain("'assets/missing.png'");
+    expect(result.html).toContain("console.log('assets/hero.png')");
+    expect(result.externalDependencies).toEqual([]);
+  });
+
   it('resolves document resources against the first local base href and strips base hrefs', async () => {
     const result = await bundleStandaloneHtml({
       entryPath: 'pages/index.html',

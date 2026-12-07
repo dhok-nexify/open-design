@@ -19,6 +19,7 @@ import {
   findRealTagOffset,
 } from '@open-design/contracts/runtime/html-injection-points';
 
+import { rewriteCssReferences, rewriteEntryHtmlReferences } from '../deploy.js';
 import { applySameOriginPreviewFrameHeaders } from '../nextore-frame-guard.js';
 import { mimeTypeFor } from './artifacts/registry.js';
 import { NextoreClientError, type NextoreArtifactClient } from './client.js';
@@ -149,13 +150,16 @@ function sweepArchives(now: number): void {
   }
 }
 
-function archiveCacheKey(key: string, password: string | undefined): string {
+function archiveCacheKey(key: string, password: string | undefined, fingerprint: string): string {
   // Only the digest lives in the map key; the password itself never appears in
-  // a cache key, a log line, or a response.
+  // a cache key, a log line, or a response. The descriptor fingerprint keeps a
+  // re-shared or replaced archive from reusing another file's parsed entries.
   return createHash('sha256')
     .update(key)
     .update('\u0000')
     .update(password ?? '')
+    .update('\u0000')
+    .update(fingerprint)
     .digest('hex');
 }
 
@@ -176,10 +180,11 @@ async function loadArchive(
   client: NextoreArtifactClient,
   key: string,
   password: string | undefined,
+  fingerprint: string,
 ): Promise<ArchiveRecord> {
   const now = Date.now();
   sweepArchives(now);
-  const cacheKey = archiveCacheKey(key, password);
+  const cacheKey = archiveCacheKey(key, password, fingerprint);
   const cached = archives.get(cacheKey);
   if (cached && cached.expiresAt > now) return cached;
 
@@ -271,7 +276,8 @@ async function openArchive(
       'archive_invalid',
     );
   }
-  return loadArchive(client, key, password);
+  const fingerprint = node.fileName + '\u0000' + (typeof node.expiresAt === 'string' ? node.expiresAt : '');
+  return loadArchive(client, key, password, fingerprint);
 }
 
 function archiveBasePath(key: string, token: string | null, directory: string): string {
@@ -338,12 +344,24 @@ async function sendArchiveEntry(
     return;
   }
   const mimeType = mimeTypeFor(entryPath);
+  const directory = entryPath.includes('/')
+    ? entryPath.slice(0, entryPath.lastIndexOf('/'))
+    : '';
   if (/^text\/html(?:;|$)/iu.test(mimeType)) {
-    const directory = entryPath.includes('/')
-      ? entryPath.slice(0, entryPath.lastIndexOf('/'))
-      : '';
     body = Buffer.from(
-      injectDocumentSupport(body.toString('utf8'), archiveBasePath(key, token, directory)),
+      injectDocumentSupport(
+        body.toString('utf8'),
+        archiveBasePath(key, token, directory),
+        directory,
+      ),
+      'utf8',
+    );
+  } else if (/^text\/css(?:;|$)/iu.test(mimeType)) {
+    // A packaged stylesheet resolves `/images/...` against the site origin,
+    // which for a shared ZIP is the branded shell. Rewrite those references
+    // relative to the archive path so fonts and background images still load.
+    body = Buffer.from(
+      rewriteCssReferences(body.toString('utf8'), directory, { outputBase: directory }),
       'utf8',
     );
   }
@@ -386,10 +404,15 @@ function normalizeSharePath(value: string): string | null {
   return decoded.join('/');
 }
 
-function assetBaseHref(key: string, relativePath: string, token: string | null): string {
-  const directory = relativePath.includes('/')
+/** Directory of a shared path, in the same normalized form the routes parse. */
+function documentDirectory(relativePath: string): string {
+  return relativePath.includes('/')
     ? relativePath.slice(0, relativePath.lastIndexOf('/'))
     : '';
+}
+
+function assetBaseHref(key: string, relativePath: string, token: string | null): string {
+  const directory = documentDirectory(relativePath);
   const suffix = directory
     ? directory.split('/').map((segment) => encodeURIComponent(segment)).join('/') + '/'
     : '';
@@ -398,16 +421,47 @@ function assetBaseHref(key: string, relativePath: string, token: string | null):
 }
 
 /**
- * Public HTML runs in an opaque-origin sandbox. Two things must be true before
- * an authored script sees the document: storage APIs must not throw (many
- * prototypes call localStorage on boot), and relative CSS/JS/image URLs must
- * resolve to the shared folder rather than to the branded page's /share route.
+ * Public HTML runs in an opaque-origin sandbox. Three things must be true
+ * before an authored script sees the document: storage APIs must not throw
+ * (many prototypes call localStorage on boot), relative CSS/JS/image URLs must
+ * resolve to the shared folder rather than to the branded page's /share route,
+ * and root-relative asset URLs (`/assets/app.css`) must be rebased onto that
+ * same folder instead of the daemon's site root.
+ *
+ * `rewriteBaseDir` is the document's directory inside the shared tree. It is
+ * omitted when the route cannot know it (a single-file share with no path), in
+ * which case only the `<base>` element is added.
  */
-function injectDocumentSupport(html: string, baseHref: string | null): string {
-  let next = html;
+function injectDocumentSupport(
+  html: string,
+  baseHref: string | null,
+  rewriteBaseDir?: string,
+): string {
+  let next = rewriteBaseDir === undefined
+    ? html
+    // Share-relative rewriting reuses the deploy package's audited rules:
+    // asset attributes, `srcset`, `<style>` blocks and `style=""` are all
+    // rewritten. Navigation is rebased too: the document lives under the
+    // `/share/<token>/` prefix, so an authored `/pricing.html` would otherwise
+    // leave the share for the branded shell's root. External URLs stay as-is.
+    : rewriteEntryHtmlReferences(html, rewriteBaseDir, {
+      outputBase: rewriteBaseDir,
+      rewriteNavigation: true,
+    });
   let injection = '';
-  if (baseHref && findRealTagOffset(next, /<base(?=[\t\n\f\r />])/iu) < 0) {
-    injection += '<base href="' + baseHref.replace(/"/g, '&quot;') + '">';
+  if (baseHref) {
+    const escapedBase = '<base href="' + baseHref.replace(/"/g, '&quot;') + '">';
+    const baseOffset = findRealTagOffset(next, /<base(?=[\t\n\f\r />])/iu);
+    if (baseOffset >= 0) {
+      // An authored `<base href="/">` would otherwise re-anchor every rewritten
+      // relative asset to the branded shell's root.
+      const baseEnd = endOfTag(next, baseOffset);
+      if (baseEnd > baseOffset) {
+        next = next.slice(0, baseOffset) + escapedBase + next.slice(baseEnd + 1);
+      }
+    } else {
+      injection += escapedBase;
+    }
   }
   if (!next.includes('data-od-sandbox-shim')) injection += buildPreviewSandboxShim();
   if (!injection) return next;
@@ -605,6 +659,7 @@ export function registerNextorePublicShareRoutes(
       deps,
       res,
       relativePath ? assetBaseHref(key, relativePath, tokenFor(req)) : null,
+      relativePath ? documentDirectory(relativePath) : undefined,
     );
   });
 
@@ -670,11 +725,11 @@ export function registerNextorePublicShareRoutes(
   });
 
   const serveAsset = async (
-    req: Parameters<typeof passwordFor>[0],
     res: Response,
     key: string,
     relativePath: string,
     password: string | undefined,
+    token: string | null,
   ): Promise<void> => {
     try {
       const itemId = await resolveAssetItem(deps.client, key, relativePath, password);
@@ -687,7 +742,8 @@ export function registerNextorePublicShareRoutes(
         () => deps.client.fetchPublicShareItemContent(key, itemId, password),
         deps,
         res,
-        null,
+        assetBaseHref(key, relativePath, token),
+        documentDirectory(relativePath),
       );
     } catch (error) {
       res.status(statusFor(error)).json(failure(deps.client, key, error));
@@ -707,7 +763,8 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_asset' });
       return;
     }
-    await serveAsset(req, res, key, relativePath, passwordForToken(key, String(params[1] ?? '')));
+    const token = String(params[1] ?? '');
+    await serveAsset(res, key, relativePath, passwordForToken(key, token), token);
   });
 
   app.get(/^\/api\/public-share\/([^/]+)\/asset\/(.+)$/u, async (req, res: Response) => {
@@ -723,7 +780,7 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_asset' });
       return;
     }
-    await serveAsset(req, res, key, relativePath, passwordFor(req, key));
+    await serveAsset(res, key, relativePath, passwordFor(req, key), tokenFor(req));
   });
 
   async function sendContent(
@@ -732,6 +789,7 @@ export function registerNextorePublicShareRoutes(
     routeDeps: RegisterNextorePublicShareRoutesDeps,
     res: Response,
     baseHref: string | null,
+    rewriteBaseDir?: string,
   ): Promise<void> {
     res.setHeader('cache-control', 'no-store');
     try {
@@ -748,7 +806,18 @@ export function registerNextorePublicShareRoutes(
       const contentType = upstream.headers.get('content-type') ?? 'application/octet-stream';
       let body = Buffer.from(await upstream.arrayBuffer());
       if (/^text\/html(?:;|$)/iu.test(contentType)) {
-        body = Buffer.from(injectDocumentSupport(body.toString('utf8'), baseHref), 'utf8');
+        body = Buffer.from(
+          injectDocumentSupport(body.toString('utf8'), baseHref, rewriteBaseDir),
+          'utf8',
+        );
+      } else if (rewriteBaseDir !== undefined && /^text\/css(?:;|$)/iu.test(contentType)) {
+        // Root-relative `url()` / `@import` in a shared stylesheet would resolve
+        // against the branded shell; make them relative to the sheet's own
+        // folder so the proxied asset route can answer them.
+        body = Buffer.from(
+          rewriteCssReferences(body.toString('utf8'), rewriteBaseDir, { outputBase: rewriteBaseDir }),
+          'utf8',
+        );
       }
       // The shell denies framing, but the share page frames this document on
       // purpose: allow the same origin only, never the shell itself.

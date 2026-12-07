@@ -144,6 +144,70 @@ describe('createOfflineSnapshotStore', () => {
     expect(html).toContain('<base href="/offline-snapshots/' + snapshot.token + '/app/">');
   });
 
+  it('rewrites inline style blocks and @import from a root-anchored document', async () => {
+    const root = await makeTempRoot();
+    const projectRoot = path.join(root, 'project');
+    await mkdir(path.join(projectRoot, 'styles'), { recursive: true });
+    await mkdir(path.join(projectRoot, 'assets'), { recursive: true });
+    await writeFile(
+      path.join(projectRoot, 'index.html'),
+      '<base href="/"><style>.hero{background:url(/assets/hero.png)}'
+        + '@import "/styles/app.css";@import url("/styles/theme.css");</style><h1>Home</h1>',
+      'utf8',
+    );
+    await writeFile(path.join(projectRoot, 'assets', 'hero.png'), 'png', 'utf8');
+    await writeFile(path.join(projectRoot, 'styles', 'app.css'), 'body{color:red}', 'utf8');
+    await writeFile(path.join(projectRoot, 'styles', 'theme.css'), 'body{margin:0}', 'utf8');
+    const store = createOfflineSnapshotStore({ dataDir: path.join(root, 'data'), mimeFor });
+
+    const snapshot = await store.create({
+      projectId: 'project-1',
+      projectRoot,
+      entryPath: 'index.html',
+      files: await fileEntries(projectRoot, [
+        'index.html',
+        'assets/hero.png',
+        'styles/app.css',
+        'styles/theme.css',
+      ]),
+    });
+
+    const html = await readFile(
+      path.join(root, 'data', 'offline-snapshots', 'sites', snapshot.token, 'index.html'),
+      'utf8',
+    );
+    expect(html).toContain('<base href="/offline-snapshots/' + snapshot.token + '/">');
+    expect(html).not.toContain('/offline-snapshots/' + snapshot.token + '//');
+    expect(html).toContain('url("/offline-snapshots/' + snapshot.token + '/assets/hero.png")');
+    expect(html).toContain('@import "/offline-snapshots/' + snapshot.token + '/styles/app.css"');
+    expect(html).toContain('@import url("/offline-snapshots/' + snapshot.token + '/styles/theme.css")');
+    // The `url()` form must not be rewritten twice into a bogus root reference.
+    expect(snapshot.warnings.filter((warning) => warning.code === 'ROOT_REFERENCE_UNRESOLVED')).toEqual([]);
+  });
+
+  it('fails closed when an inline style block references a missing asset', async () => {
+    const root = await makeTempRoot();
+    const projectRoot = path.join(root, 'project');
+    await mkdir(projectRoot, { recursive: true });
+    await writeFile(
+      path.join(projectRoot, 'index.html'),
+      '<style>.hero{background:url(/assets/missing.png)}</style>',
+      'utf8',
+    );
+    const store = createOfflineSnapshotStore({ dataDir: path.join(root, 'data'), mimeFor });
+
+    await expect(store.create({
+      projectId: 'project-1',
+      projectRoot,
+      entryPath: 'index.html',
+      files: await fileEntries(projectRoot, ['index.html']),
+    })).rejects.toMatchObject({
+      status: 422,
+      code: 'MISSING_LOCAL_DEPENDENCY',
+      details: { dependency: 'assets/missing.png' },
+    });
+  });
+
   it('rejects path traversal and expired tokens', async () => {
     const root = await makeTempRoot();
     const dataDir = path.join(root, 'data');

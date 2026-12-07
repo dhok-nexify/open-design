@@ -52,6 +52,12 @@ export interface StandaloneHtmlExportRequest {
 export interface OfflineSnapshotRequest {
   /** Project-relative path of the HTML entry file. */
   fileName: string;
+  /**
+   * Historical version of the entry. Rejected until every dependency is
+   * versioned with the HTML, so a snapshot never mixes a past entry with
+   * today's assets.
+   */
+  versionId?: string;
 }
 
 export type OfflineSnapshotWarningCode =

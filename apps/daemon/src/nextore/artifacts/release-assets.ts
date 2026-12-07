@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { javascriptImageReferences } from '../../artifacts/javascript-image-references.js';
 import { isPublishableNextorePath, mimeTypeFor } from './registry.js';
 
 /**
@@ -20,6 +21,8 @@ export interface ReleaseStaticAsset {
 }
 
 const STATIC_ROOT_DIRECTORIES = ['assets'] as const;
+const SCRIPT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs']);
+const MAX_SCANNED_SCRIPT_BYTES = 2 * 1024 * 1024;
 const URL_SCHEME_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/iu;
 const HTML_REFERENCE_RE = /\b(?:src|href|poster|data-src)\s*=\s*(["'])([^"']+)\1/giu;
 const HTML_SRCSET_RE = /\bsrcset\s*=\s*(["'])([^"']+)\1/giu;
@@ -48,11 +51,15 @@ function decodeReference(value: string): string | null {
   }
 }
 
-function referencePath(ownerRelativePath: string, reference: string): string | null {
+function resolveReference(baseDir: string, reference: string): string | null {
   const decoded = decodeReference(reference);
   if (decoded === null) return null;
   if (decoded.startsWith('/')) return normalizeRelative(decoded.slice(1));
-  return normalizeRelative(path.posix.join(path.posix.dirname(ownerRelativePath), decoded));
+  return normalizeRelative(path.posix.join(baseDir || '.', decoded));
+}
+
+function referencePath(ownerRelativePath: string, reference: string): string | null {
+  return resolveReference(path.posix.dirname(ownerRelativePath), reference);
 }
 
 function addCandidate(
@@ -90,6 +97,7 @@ function addReferences(
   queue: string[],
   seen: Set<string>,
   absoluteSeen: Set<string>,
+  documentDirs: readonly string[],
 ): void {
   const references: string[] = [];
   if (extension === '.html' || extension === '.htm') {
@@ -108,6 +116,37 @@ function addReferences(
   for (const reference of references) {
     const relative = referencePath(ownerRelativePath, reference);
     if (relative) addCandidate(projectRoot, queue, seen, absoluteSeen, relative);
+  }
+  // Prototypes routinely pick images from JavaScript (`img.src = "images/x.png"`)
+  // instead of markup. Without this pass the Release ZIP ships a page that asks
+  // for a file the recipient never received.
+  if (SCRIPT_EXTENSIONS.has(extension)) {
+    // A module string resolves against the script; a DOM string resolves
+    // against whichever published document loads the script. Try both the
+    // script folder and every known document root and keep the files that exist.
+    const scriptDir = path.posix.dirname(ownerRelativePath);
+    for (const site of javascriptImageReferences(text)) {
+      const bases = site.relativeTo === 'script' ? [scriptDir] : documentDirs;
+      for (const base of bases) {
+        const relative = resolveReference(base, site.ref);
+        if (relative) addCandidate(projectRoot, queue, seen, absoluteSeen, relative);
+      }
+    }
+  }
+  if (extension === '.html' || extension === '.htm') {
+    for (const match of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu)) {
+      if (/(?:^|\s)src\s*=/iu.test(match[1] ?? '')) continue;
+      const body = match[2] ?? '';
+      if (!body || body.length > MAX_SCANNED_SCRIPT_BYTES) continue;
+      // An inline script's base URL is its own document. Include the project
+      // root as well in case the publisher moves the entry to the ZIP root.
+      for (const site of javascriptImageReferences(body)) {
+        for (const base of new Set(['', path.posix.dirname(ownerRelativePath)])) {
+          const relative = resolveReference(base, site.ref);
+          if (relative) addCandidate(projectRoot, queue, seen, absoluteSeen, relative);
+        }
+      }
+    }
   }
 }
 
@@ -157,6 +196,16 @@ export function collectReleaseStaticAssets(
   const queue: string[] = [];
   const seen = new Set<string>();
   const absoluteSeen = new Set<string>();
+  // Documents that a Release publishes; a script's document-relative strings
+  // resolve against one of these folders (plus the root, the default view).
+  const documentDirs = new Set<string>(['']);
+  for (const publishedPath of publishedPaths) {
+    const extension = path.posix.extname(publishedPath).toLowerCase();
+    if (extension === '.html' || extension === '.htm') {
+      documentDirs.add(path.posix.dirname(publishedPath));
+    }
+  }
+  const documentDirList = [...documentDirs];
   for (const directory of STATIC_ROOT_DIRECTORIES) {
     walkStaticRoot(projectRoot, directory, queue, seen, absoluteSeen);
   }
@@ -171,16 +220,23 @@ export function collectReleaseStaticAssets(
     if (visited.has(key)) continue;
     visited.add(key);
     const extension = path.posix.extname(relativePath).toLowerCase();
-    if (extension === '.html' || extension === '.htm' || extension === '.css') {
+    const isMarkup = extension === '.html' || extension === '.htm' || extension === '.css';
+    const isScript = SCRIPT_EXTENSIONS.has(extension);
+    if (isMarkup || isScript) {
       try {
+        const absolute = path.resolve(projectRoot, relativePath);
+        // Bundled vendor scripts can be hundreds of kilobytes; they reference no
+        // project images, so skip anything that is clearly not authored code.
+        if (isScript && lstatSync(absolute).size > MAX_SCANNED_SCRIPT_BYTES) continue;
         addReferences(
           projectRoot,
           relativePath,
-          readFileSync(path.resolve(projectRoot, relativePath), 'utf8'),
+          readFileSync(absolute, 'utf8'),
           extension,
           queue,
           seen,
           absoluteSeen,
+          documentDirList,
         );
       } catch {
         // A file that disappears between discovery and reading is simply not

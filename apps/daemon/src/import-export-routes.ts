@@ -1550,22 +1550,32 @@ export function registerProjectExportRoutes(app: Express, ctx: RegisterProjectEx
       )) return;
       const metadata = project?.metadata ?? null;
       const versionId = normalizeExportVersionId(req.body?.versionId);
-      const sourceHtml = await readExportVersionSource(req.params.id, fileName, versionId, metadata);
+      if (versionId) {
+        // Rendering a historical entry over the current asset tree would freeze
+        // a page that its own version never shipped. Until assets are versioned
+        // with the HTML, refuse instead of silently exporting mixed content.
+        return sendApiError(
+          res,
+          409,
+          'CONFLICT',
+          'PDF export cannot mix a historical entry with current project dependencies',
+          { details: { kind: 'historical-dependency-snapshot-unavailable' } },
+        );
+      }
 
       // Headless daemon: render the file with Chromium --print-to-pdf and stream
       // the PDF back. Same engine as the desktop path, no save dialog and no
       // 45 s client-side canvas capture (which fails on long pages).
       if (typeof desktopPdfExporter !== 'function') {
-        const root = (metadata as { baseDir?: unknown } | null)?.baseDir;
-        const projectRoot = typeof root === 'string' && root.trim()
-          ? root.trim()
-          : nodePath.join(PROJECTS_DIR, req.params.id);
+        const projectRoot = resolveProjectDir(PROJECTS_DIR, req.params.id, metadata);
         const absolute = path.resolve(projectRoot, fileName);
         if (!absolute.startsWith(nodePath.resolve(projectRoot) + nodePath.sep)) {
           return sendApiError(res, 400, 'BAD_REQUEST', 'fileName escapes the project root');
         }
         try {
-          const rendered = await renderHtmlToPdf(absolute);
+          // Serve the whole project root, not just the HTML's directory: a page
+          // in a subfolder may still reference `/assets/...` from the root.
+          const rendered = await renderHtmlToPdf(absolute, { projectRoot });
           try {
             const downloadName = (typeof title === 'string' && title.trim() ? title.trim() : fileName)
               .replace(/[\\/:*?"<>|]+/g, '-');
@@ -1598,7 +1608,6 @@ export function registerProjectExportRoutes(app: Express, ctx: RegisterProjectEx
         metadata,
         projectId: req.params.id,
         projectsRoot: PROJECTS_DIR,
-        ...(sourceHtml !== undefined ? { sourceHtml } : {}),
         title: typeof title === 'string' ? title : undefined,
       });
       const result = await desktopPdfExporter(input);
@@ -1719,6 +1728,18 @@ export function registerProjectExportRoutes(app: Express, ctx: RegisterProjectEx
     const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : '';
     if (!fileName) {
       return sendApiError(res, 400, 'BAD_REQUEST', 'fileName required');
+    }
+    if (typeof req.body?.versionId === 'string' && req.body.versionId.trim()) {
+      // Static assets have no per-version copies, so a snapshot of an old entry
+      // would silently pair it with today's CSS/JS. Fail closed until the
+      // dependency graph is versioned alongside the HTML.
+      return sendApiError(
+        res,
+        409,
+        'CONFLICT',
+        'offline snapshots cannot mix a historical entry with current project dependencies',
+        { details: { kind: 'historical-dependency-snapshot-unavailable' } },
+      );
     }
     const project = getProject(db, projectId);
     if (!project) {
