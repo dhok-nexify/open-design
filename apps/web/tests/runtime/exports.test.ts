@@ -1063,6 +1063,37 @@ describe('binary project/design-system downloads', () => {
     expect(capturedFilename).toBe('system.zip');
   });
 
+  it('uses the daemon standalone bundle when a ZIP archive request fails', async () => {
+    const bundled = '<!doctype html><html><head><style>.hero{color:rgb(1,2,3)}</style></head></html>';
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('archive unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response(bundled, {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await exportProjectAsZip({
+      projectId: 'proj 1',
+      filePath: 'index.html',
+      fallbackHtml: '<link rel="stylesheet" href="assets/site.css">',
+      fallbackTitle: 'Main Page',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/projects/proj%201/export/html',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ fileName: 'index.html', title: 'Main Page' }),
+      }),
+    );
+    expect(capturedBlob).toBeDefined();
+    warn.mockRestore();
+  });
+
   it('downloads version ZIPs from the daemon inline HTML export endpoint', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<!doctype html><p>version</p>', {
       status: 200,

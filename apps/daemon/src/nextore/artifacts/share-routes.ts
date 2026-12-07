@@ -6,8 +6,15 @@ import type {
 } from '@open-design/contracts';
 
 import type { AuthorizeProjectRequest } from '../../collab/project-request-authority.js';
+import {
+  StandaloneHtmlExportError,
+} from '../../artifacts/standalone-html.js';
 import { NextoreClientError, type NextoreArtifactClient } from '../client.js';
-import type { NextoreArtifactRuntime } from './runtime.js';
+import { mimeTypeFor } from './registry.js';
+import {
+  standaloneShareArtifactId,
+  type NextoreArtifactRuntime,
+} from './runtime.js';
 
 export interface RegisterNextoreArtifactShareRoutesDeps {
   runtime: NextoreArtifactRuntime | null;
@@ -110,6 +117,53 @@ function mapClientError(res: Response, error: unknown, fallbackCode: string): vo
   fail(res, 500, 'internal_server_error', error instanceof Error ? error.message : undefined);
 }
 
+/** Source HTML shares point at the inlined copy, never at the raw entry file. */
+function usesStandaloneShare(
+  runtime: NextoreArtifactRuntime,
+  projectId: string,
+  artifactId: string,
+  representation: string,
+): boolean {
+  if (representation !== 'source') return false;
+  const record = runtime.artifactRecord(projectId, artifactId, 'source');
+  return record
+    ? /^text\/html(?:;|$)/iu.test(mimeTypeFor(record.relativePath))
+    : /\.html?$/iu.test(artifactId);
+}
+
+function shareTargetId(
+  runtime: NextoreArtifactRuntime,
+  projectId: string,
+  artifactId: string,
+  representation: string,
+): string {
+  return usesStandaloneShare(runtime, projectId, artifactId, representation)
+    ? standaloneShareArtifactId(artifactId)
+    : artifactId;
+}
+
+function mapShareBundleError(res: Response, error: unknown): void {
+  if (error instanceof NextoreClientError) {
+    mapClientError(res, error, 'share_bundle_failed');
+    return;
+  }
+  if (error instanceof StandaloneHtmlExportError) {
+    const status = error.kind === 'limit-exceeded'
+      ? 413
+      : error.kind === 'missing-local-dependency' || error.kind === 'invalid-source'
+        ? 422
+        : 400;
+    fail(res, status, 'share_bundle_failed', error.message, {
+      details: {
+        kind: error.kind,
+        ...(error.dependency ? { dependency: error.dependency } : {}),
+      },
+    });
+    return;
+  }
+  fail(res, 422, 'share_bundle_failed', error instanceof Error ? error.message : String(error));
+}
+
 /**
  * P04e share authority. New links are NexTore ShareObjects; the daemon never
  * mints its own token here. The legacy /s/<token> surface stays read-only for
@@ -170,11 +224,22 @@ export function registerNextoreArtifactShareRoutes(
       fail(res, 401, 'auth_required', 'The NexTore session has expired; sign in again.');
       return;
     }
+    const targetId = shareTargetId(runtime, projectId, artifactId, representation);
+    if (targetId !== artifactId) {
+      try {
+        await runtime.ensureStandaloneShareArtifact(
+          projectId, artifactId, accessToken, nextoreProjectId,
+        );
+      } catch (error) {
+        mapShareBundleError(res, error);
+        return;
+      }
+    }
     try {
       const result = await client.shareArtifact<NextoreArtifactShareResult | Record<string, unknown>>(
         accessToken,
         nextoreProjectId,
-        artifactId,
+        targetId,
         { ...body, representation, previewOnly: body.previewOnly !== false },
       );
       const url = typeof (result as { url?: unknown }).url === 'string'
@@ -226,7 +291,12 @@ export function registerNextoreArtifactShareRoutes(
       return;
     }
     try {
-      await client.revokeArtifactShare(accessToken, nextoreProjectId, artifactId, raw);
+      await client.revokeArtifactShare(
+        accessToken,
+        nextoreProjectId,
+        shareTargetId(runtime, projectId, artifactId, raw),
+        raw,
+      );
       res.json({ projectId, artifactId, representation: raw, revoked: true });
     } catch (error) {
       mapClientError(res, error, 'share_failed');
@@ -267,7 +337,10 @@ export function registerNextoreArtifactShareRoutes(
     }
     try {
       const result = await client.describeArtifactShare<{ url?: unknown }>(
-        accessToken, nextoreProjectId, artifactId, raw,
+        accessToken,
+        nextoreProjectId,
+        shareTargetId(runtime, projectId, artifactId, raw),
+        raw,
       );
       const moduleUrl = typeof result?.url === 'string' ? result.url : null;
       const url = moduleUrl ? brandedShareUrl(deps.designerBaseUrl, moduleUrl) : null;

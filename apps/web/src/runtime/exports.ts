@@ -965,6 +965,28 @@ export function exportReactComponentAsZip(
 // directory we scope the archive to that directory, otherwise we ask the
 // daemon for the whole project. Falls back to the in-memory single-file
 // ZIP on any failure so the action never silently no-ops.
+/**
+ * A ZIP fallback must still contain a styled document. Wrapping the raw entry
+ * file leaves its `assets/*` links outside the archive, so ask the daemon for
+ * the self-contained HTML bundle first and only fall back to the raw source
+ * when that request itself is unavailable.
+ */
+async function standaloneHtmlForZipFallback(opts: {
+  projectId: string;
+  filePath: string;
+  fallbackHtml: string;
+  fallbackTitle: string;
+  versionId?: string;
+  workspaceContext?: WorkspaceCollabContext | null;
+}): Promise<string> {
+  try {
+    return await fetchStandaloneArtifactHtml(opts);
+  } catch (error) {
+    console.warn('[exportProjectAsZip] standalone HTML fallback failed:', error);
+    return opts.fallbackHtml;
+  }
+}
+
 export async function exportProjectAsZip(opts: {
   projectId: string;
   filePath: string;
@@ -991,7 +1013,7 @@ export async function exportProjectAsZip(opts: {
       return exportAsZip(await resp.text(), opts.fallbackTitle);
     } catch (err) {
       console.warn('[exportProjectAsZip] falling back to single-file ZIP:', err);
-      return exportAsZip(opts.fallbackHtml, opts.fallbackTitle);
+      return exportAsZip(await standaloneHtmlForZipFallback(opts), opts.fallbackTitle);
     }
   }
   const root = archiveRootFromFilePath(opts.filePath);
@@ -1013,7 +1035,7 @@ export async function exportProjectAsZip(opts: {
     return saveExportDownload(blob, archiveFilenameFrom(resp, opts.fallbackTitle, root));
   } catch (err) {
     console.warn('[exportProjectAsZip] falling back to single-file ZIP:', err);
-    return exportAsZip(opts.fallbackHtml, opts.fallbackTitle);
+      return exportAsZip(await standaloneHtmlForZipFallback(opts), opts.fallbackTitle);
   }
 }
 

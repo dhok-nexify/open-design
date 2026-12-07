@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -887,5 +887,39 @@ describe('NextoreArtifactRuntime out-of-run trigger', () => {
     worker.stop();
 
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes a self-contained copy of a source HTML artifact for sharing', async () => {
+    await mkdir(join(projectRoot, 'assets'), { recursive: true });
+    await writeFile(
+      join(projectRoot, 'index.html'),
+      '<!doctype html><html><head><link rel="stylesheet" href="assets/site.css"></head>'
+        + '<body><p class="hero">Hello</p></body></html>',
+      'utf8',
+    );
+    await writeFile(join(projectRoot, 'assets', 'site.css'), '.hero{color:rgb(1,2,3)}', 'utf8');
+    seedPublishedRecord();
+    const { runtime: rt, publish } = runtime('publish+share');
+    let uploaded = '';
+    publish.mockImplementationOnce(async (...args: any[]) => {
+      uploaded = await readFile(args[4].path, 'utf8');
+      return {
+        representation: 'source' as const,
+        treeObjectId: 202,
+        version: 1,
+        versionLabel: '1',
+        auditId: 'audit-2',
+      };
+    });
+
+    const record = await rt.ensureStandaloneShareArtifact(
+      'project-1', 'artifact-1', 'token-1', 'nc-77',
+    );
+
+    expect(record.artifactId).toBe('artifact-1::share-html');
+    expect(uploaded).toContain('data-od-inline-asset="assets/site.css"');
+    expect(uploaded).not.toContain('<link rel="stylesheet"');
+    expect(getNextoreArtifact(db, 'project-1', 'artifact-1::share-html', 'source'))
+      .toMatchObject({ status: 'published', relativePath: 'index.share.html' });
   });
 });

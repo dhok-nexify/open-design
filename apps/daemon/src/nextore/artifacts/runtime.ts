@@ -1,10 +1,12 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import type Database from 'better-sqlite3';
 import type {
   NextoreArtifactRecord,
+  NextoreArtifactPublishResult,
   NextoreArtifactRepresentation,
   NextoreArtifactStatusResponse,
   NextoreTier,
@@ -28,6 +30,7 @@ import {
   rememberProjectMember,
   retryDeadLetteredNextorePublishForMember,
   retryNextorePublish,
+  upsertNextoreArtifact,
   type NextoreReleaseRecord,
 } from './store.js';
 import {
@@ -43,6 +46,7 @@ import {
   type NextoreDeliverableSnapshot,
 } from './registry.js';
 import { collectReleaseStaticAssets, releaseAssetArtifactId } from './release-assets.js';
+import { bundleStandaloneHtml } from '../../artifacts/standalone-html.js';
 import { resolveMemberAccessToken } from './session-access.js';
 import { buildNextoreArtifactStatus } from './status.js';
 import {
@@ -85,6 +89,27 @@ function hashQuietlySync(filePath: string): string | null {
 /** Stable artifact id for a Release ZIP; the web uses it to open the file share dialog. */
 export function releaseArtifactId(releaseId: string): string {
   return 'release:' + releaseId;
+}
+
+/**
+ * Stable id for the self-contained copy shared instead of a raw HTML source.
+ * A source share must not leak its sibling assets as unresolvable links; the
+ * raw artifact stays published for downloads and editing.
+ */
+export function standaloneShareArtifactId(artifactId: string): string {
+  return artifactId + '::share-html';
+}
+
+function standaloneShareRelativePath(relativePath: string): string {
+  const directory = path.posix.dirname(relativePath);
+  const name = path.posix.basename(relativePath);
+  const extension = path.posix.extname(name);
+  const bundledName = name.slice(0, name.length - extension.length) + '.share' + extension;
+  return directory === '.' ? bundledName : path.posix.join(directory, bundledName);
+}
+
+function isInsideDirectory(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(root + path.sep);
 }
 
 export interface NextoreReleaseZip {
@@ -1024,6 +1049,107 @@ export class NextoreArtifactRuntime {
     representation: NextoreArtifactRepresentation,
   ): NextoreArtifactRecord | null {
     return getNextoreArtifact(this.deps.db, projectId, artifactId, representation);
+  }
+
+  /**
+   * Publish a self-contained copy of a source HTML artifact for public sharing.
+   *
+   * A single-file ShareObject exposes only the artifact it points at. Raw HTML
+   * references sibling CSS/JS that the recipient cannot reach, so the share
+   * route points at this bundled copy instead. Missing local dependencies fail
+   * here rather than shipping a link that silently renders unstyled.
+   */
+  async ensureStandaloneShareArtifact(
+    projectId: string,
+    artifactId: string,
+    accessToken: string,
+    nextoreProjectId: string,
+  ): Promise<NextoreArtifactRecord> {
+    const source = getNextoreArtifact(this.deps.db, projectId, artifactId, 'source');
+    if (!source || source.status !== 'published') {
+      throw new Error('share_bundle_source_unavailable');
+    }
+    if (!/^text\/html(?:;|$)/iu.test(mimeTypeFor(source.relativePath))) {
+      throw new Error('share_bundle_unsupported');
+    }
+    const root = this.deps.resolveProjectRoot?.(projectId);
+    if (!root) throw new Error('share_bundle_project_root_unavailable');
+
+    const sourcePath = path.resolve(root, source.relativePath);
+    if (!isInsideDirectory(root, sourcePath)) {
+      throw new Error('share_bundle_path_outside_project');
+    }
+    let html: string;
+    try {
+      html = await readFile(sourcePath, 'utf8');
+    } catch {
+      throw new Error('share_bundle_source_missing');
+    }
+
+    const bundled = await bundleStandaloneHtml({
+      entryPath: source.relativePath,
+      html,
+      readAsset: async (projectPath) => {
+        const assetPath = path.resolve(root, projectPath);
+        if (!isInsideDirectory(root, assetPath)) return null;
+        try {
+          const buffer = await readFile(assetPath);
+          return { buffer, mime: mimeTypeFor(projectPath), size: buffer.length };
+        } catch {
+          return null;
+        }
+      },
+    });
+    const body = Buffer.from(bundled.html, 'utf8');
+    const hash = sha256(body);
+    const shareArtifactId = standaloneShareArtifactId(source.artifactId);
+    const existing = getNextoreArtifact(this.deps.db, projectId, shareArtifactId, 'source');
+    if (existing?.status === 'published' && existing.contentHash === hash) return existing;
+
+    const relativePath = standaloneShareRelativePath(source.relativePath);
+    const name = path.posix.basename(relativePath);
+    const cacheDir = path.join(this.deps.releaseZipDir ?? os.tmpdir(), 'nextore-share-html');
+    await mkdir(cacheDir, { recursive: true });
+    const cachePath = path.join(cacheDir, `${hash}-${randomBytes(6).toString('hex')}.html`);
+    await writeFile(cachePath, body);
+    const at = (this.deps.now ?? Date.now)();
+    try {
+      const result = await this.deps.client.publishArtifact<NextoreArtifactPublishResult>(
+        accessToken,
+        nextoreProjectId,
+        shareArtifactId,
+        {
+          representation: 'source',
+          relativePath,
+          name,
+          mimeType: mimeTypeFor(relativePath),
+          contentHash: hash,
+          idempotencyKey: `${projectId}:${shareArtifactId}:source:${hash}`,
+          runId: null,
+          tier: null,
+          savedAt: null,
+        },
+        { path: cachePath, name, mimeType: mimeTypeFor(relativePath) },
+      );
+      const record: NextoreArtifactRecord = {
+        projectId,
+        artifactId: shareArtifactId,
+        representation: 'source',
+        relativePath,
+        treeObjectId: result.treeObjectId,
+        currentVersion: result.version,
+        contentHash: hash,
+        status: 'published',
+        publishedAt: at,
+        lastError: null,
+        orphanedAt: null,
+        updatedAt: at,
+      };
+      upsertNextoreArtifact(this.deps.db, record);
+      return record;
+    } finally {
+      await rm(cachePath, { force: true });
+    }
   }
 
   /**

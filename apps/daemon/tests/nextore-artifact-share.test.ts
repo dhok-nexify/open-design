@@ -36,6 +36,7 @@ function runtimeStub(state: {
     artifactRecord: vi.fn(() => state.record === undefined ? record() : state.record),
     nextoreProjectId: vi.fn(() => state.mapping === undefined ? 'nc-77' : state.mapping),
     accessTokenFor: vi.fn(async () => state.token === undefined ? 'token-1' : state.token),
+    ensureStandaloneShareArtifact: vi.fn(async () => null),
   } as unknown as NextoreArtifactRuntime;
 }
 
@@ -238,6 +239,25 @@ describe('nextore artifact file link read route', () => {
     expect(await response.json()).toMatchObject({ representation: 'source', shared: false, url: null });
   });
 
+  it('reads the source HTML link from the bundled artifact', async () => {
+    const client = clientStub({
+      describeArtifactShare: async () => ({ shared: true, url: 'https://share.test/PublicShare?key=html' }),
+    });
+    const runtime = runtimeStub({
+      record: record({ representation: 'source', relativePath: 'dist/index.html' }),
+    });
+    const base = await startApp({ runtime, client });
+
+    const response = await fetch(
+      base + '/api/nextore/projects/project-1/artifacts/artifact-1/share?representation=source',
+    );
+
+    expect(response.status).toBe(200);
+    expect(client.describeArtifactShare).toHaveBeenCalledWith(
+      'token-1', 'nc-77', 'artifact-1::share-html', 'source',
+    );
+  });
+
   it('rejects an unknown representation', async () => {
     const base = await startApp({ runtime: runtimeStub(), client: clientStub({}) });
 
@@ -271,6 +291,31 @@ describe('nextore artifact share routes', () => {
       'nc-77',
       'artifact-1',
       expect.objectContaining({ representation: 'snapshot', previewOnly: true }),
+    );
+  });
+
+  it('shares a self-contained copy of a source HTML artifact', async () => {
+    const client = clientStub({});
+    const runtime = runtimeStub({
+      record: record({ representation: 'source', relativePath: 'dist/index.html' }),
+    });
+    const base = await startApp({ runtime, client });
+
+    const response = await postJson(
+      base,
+      '/api/nextore/projects/project-1/artifacts/artifact-1/share',
+      { representation: 'source', previewOnly: false },
+    );
+
+    expect(response.status).toBe(200);
+    expect(runtime.ensureStandaloneShareArtifact).toHaveBeenCalledWith(
+      'project-1', 'artifact-1', 'token-1', 'nc-77',
+    );
+    expect(client.shareArtifact).toHaveBeenCalledWith(
+      'token-1',
+      'nc-77',
+      'artifact-1::share-html',
+      expect.objectContaining({ representation: 'source', previewOnly: false }),
     );
   });
 
