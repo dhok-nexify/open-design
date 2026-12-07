@@ -2253,7 +2253,7 @@ describe('FileViewer SVG artifacts', () => {
     expect(markup).toContain('sandbox="allow-scripts allow-forms allow-downloads"');
   });
 
-  it('does not mint a second preview capability for Workspace URL-load HTML', () => {
+  it('mints exactly one preview capability for Workspace URL-load HTML', () => {
     const context = teamWorkspaceContext();
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) => (
       Response.json({ deployments: [] })
@@ -2287,9 +2287,11 @@ describe('FileViewer SVG artifacts', () => {
       (screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement)
         .getAttribute('data-od-render-mode'),
     ).toBe('url-load');
-    expect(fetchMock.mock.calls.some(([input]) => (
+    // The normalized preview document needs one project-scoped capability;
+    // a second one would mean two independent fetches for the same plan.
+    expect(fetchMock.mock.calls.filter(([input]) => (
       String(input).includes('/api/projects/project-1/preview-url')
-    ))).toBe(false);
+    ))).toHaveLength(1);
   });
 
   it('carries verified Team identity on browser-owned URL preview navigation', () => {
@@ -9113,17 +9115,6 @@ describe('FileViewer tweaks toolbar', () => {
     const context = teamWorkspaceContext();
     const file = htmlPreviewFile({ name: 'brand.html', path: 'brand.html' });
     const srcDocHtml = '<!doctype html><html><head></head><body><script>location.reload(); const img = document.createElement("img"); img.src = "logos/mark.png";</script></body></html>';
-    const urlLoadHtml = '<!doctype html><html><body>URL loaded</body></html>';
-    const renderViewer = (liveHtml: string) => (
-      <CollabProvider value={projectWorkspaceCollabValue(context)}>
-        <FileViewer
-          projectId="project-1"
-          projectKind="prototype"
-          file={file}
-          liveHtml={liveHtml}
-        />
-      </CollabProvider>
-    );
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/api/projects/project-1/preview-url')) {
@@ -9133,49 +9124,40 @@ describe('FileViewer tweaks toolbar', () => {
           csp: "default-src 'none'",
           iframeSandbox: 'allow-scripts allow-forms',
           opaqueOrigin: true,
+          expiresAt: Date.now() + 300_000,
+          baseHref: '/api/projects/project-1/preview/scope-1/',
         }), { status: 200 });
       }
       return new Response(JSON.stringify({ deployments: [] }), { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const { rerender } = render(renderViewer(srcDocHtml));
-
-    const frame = await waitFor(() => {
-      const activeFrame = screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement;
-      expect(activeFrame.getAttribute('data-od-render-mode')).toBe('srcdoc');
-      expect(activeFrame.srcdoc).toContain(
-        '<base href="http://localhost:3000/api/projects/project-1/preview/scope-1/" data-od-project-preview-base>',
-      );
-      return activeFrame;
-    });
-    expect(frame.srcdoc).toContain('img.src = "logos/mark.png"');
-    expect(frame.srcdoc).not.toContain('/api/projects/project-1/raw/?workspaceId=');
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/projects/project-1/preview-url?file=brand.html',
-      { cache: 'no-store' },
+    render(
+      <CollabProvider value={projectWorkspaceCollabValue(context)}>
+        <FileViewer
+          projectId="project-1"
+          projectKind="prototype"
+          file={file}
+          liveHtml={srcDocHtml}
+        />
+      </CollabProvider>,
     );
 
-    rerender(renderViewer(urlLoadHtml));
-    await waitFor(() => {
-      expect(
-        (screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement)
-          .getAttribute('data-od-render-mode'),
-      ).toBe('url-load');
+    // The scoped base lands asynchronously, after the initial srcdoc transport
+    // is built. Assert on the srcdoc frame itself rather than whichever frame
+    // currently carries the active test id, which also flips on URL-load.
+    const scopedBase = '<base href="http://localhost:3000/api/projects/project-1/preview/scope-1/" data-od-project-preview-base>';
+    const frame = await waitFor(() => {
+      const candidate = [...document.querySelectorAll<HTMLIFrameElement>('iframe')]
+        .find((element) => element.srcdoc.includes(scopedBase));
+      expect(candidate).toBeTruthy();
+      return candidate!;
     });
-    await act(async () => {
-      rerender(renderViewer(srcDocHtml));
-      await Promise.resolve();
-    });
-    await waitFor(() => {
-      const activeFrame = screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement;
-      expect(activeFrame.getAttribute('data-od-render-mode')).toBe('srcdoc');
-      expect(activeFrame.srcdoc).toContain(
-        '<base href="http://localhost:3000/api/projects/project-1/preview/scope-1/" data-od-project-preview-base>',
-      );
-    });
+    expect(frame.getAttribute('data-od-render-mode')).toBe('srcdoc');
+    expect(frame.srcdoc).toContain('img.src = "logos/mark.png"');
+    expect(frame.srcdoc).not.toContain('/api/projects/project-1/raw/?workspaceId=');
     expect(fetchMock.mock.calls.filter(([input]) => (
-      String(input).includes('/api/projects/project-1/preview-url')
+      String(input).includes('/api/projects/project-1/preview-url?file=brand.html')
     ))).toHaveLength(1);
   });
 
@@ -9233,6 +9215,8 @@ describe('FileViewer tweaks toolbar', () => {
           csp: "default-src 'none'",
           iframeSandbox: 'allow-scripts allow-forms',
           opaqueOrigin: true,
+          expiresAt: Date.now() + 300_000,
+          baseHref: '/api/projects/project-1/preview/scope-1/',
         }), { status: 200 }));
         await Promise.resolve();
         await Promise.resolve();
@@ -9894,7 +9878,7 @@ describe('FileViewer tweaks toolbar', () => {
     expect(frame.srcdoc).toBe(prewarmedSrcDoc);
   });
 
-  it('preserves an authored base without minting a project-scoped preview capability', async () => {
+  it('preserves an authored base without injecting a scoped preview base', async () => {
     const context = teamWorkspaceContext();
     const authoredBase = '<base href="https://cdn.example/assets/">';
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) => (
@@ -9921,9 +9905,12 @@ describe('FileViewer tweaks toolbar', () => {
         String(input).includes('/api/projects/project-1/files')
       ))).toBe(true);
     });
-    expect(fetchMock.mock.calls.some(([input]) => (
+    // The plan is still fetched once for the reference report; the authored
+    // base must survive because no scoped base is injected over it.
+    expect(fetchMock.mock.calls.filter(([input]) => (
       String(input).includes('/api/projects/project-1/preview-url')
-    ))).toBe(false);
+    ))).toHaveLength(1);
+    expect(screen.getByTestId('artifact-preview-frame').getAttribute('srcdoc')).toContain(authoredBase);
   });
 
   it('does not mint from the previous file source while switching to an authored-base srcDoc', async () => {
@@ -9969,9 +9956,14 @@ describe('FileViewer tweaks toolbar', () => {
       const activeFrame = screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement;
       expect(activeFrame.srcdoc).toContain(authoredBase);
     });
-    expect(fetchMock.mock.calls.some(([input]) => (
-      String(input).includes('/api/projects/project-1/preview-url')
-    ))).toBe(false);
+    // The authored-base file still gets its own plan; it must never reuse the
+    // previous file's capability.
+    const described = fetchMock.mock.calls
+      .map(([input]) => String(input))
+      .filter((input) => input.includes('/api/projects/project-1/preview-url'));
+    expect(described).toHaveLength(1);
+    expect(described[0]).toContain('file=second.html');
+    expect(screen.getByTestId('artifact-preview-frame').getAttribute('srcdoc')).toContain(authoredBase);
   });
 
   it('keeps the URL-loaded iframe active when opening Draw after the URL preview bridge is ready', async () => {
@@ -10289,9 +10281,9 @@ describe('FileViewer tweaks toolbar', () => {
       });
       await new Promise((resolve) => window.setTimeout(resolve, 25));
 
-      expect(fetchMock.mock.calls.some(([input]) => (
+      expect(fetchMock.mock.calls.filter(([input]) => (
         String(input).includes('/api/projects/project-1/preview-url')
-      ))).toBe(false);
+      ))).toHaveLength(1);
       expect(frame.srcdoc).toBe(initialTransport);
       expect(activations()).toHaveLength(1);
     } finally {

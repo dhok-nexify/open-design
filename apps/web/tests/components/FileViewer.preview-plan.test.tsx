@@ -26,8 +26,8 @@ vi.mock('../../src/providers/registry', async () => {
     fetchProjectPreviewReferenceReport: vi.fn(async () => ({
       entryFile: 'index.html',
       references: [],
-      external: [],
-      dynamic: [],
+      external: ['https://cdn.example/app.js'],
+      dynamic: ['/data/${name}.json'],
       missing: [{
         raw: 'assets/missing.png',
         ownerFile: 'index.html',
@@ -85,5 +85,10 @@ describe('FileViewer preview plan', () => {
     const warning = await screen.findByTitle(/assets\/missing\.png/);
     expect(warning.textContent).toContain('1');
     expect(warning.getAttribute('data-od-reference-missing')).toBe('1');
+
+    const note = await screen.findByRole('note');
+    expect(note.getAttribute('data-od-reference-external')).toBe('1');
+    expect(note.getAttribute('data-od-reference-dynamic')).toBe('1');
+    expect(note.textContent).toContain('2');
   });
 });

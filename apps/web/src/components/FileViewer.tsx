@@ -10893,37 +10893,67 @@ function HtmlViewer({
     ),
     [currentSourceIdentity, routingHtmlSource, routingSourceIdentity],
   );
+  // One preview plan serves the URL-load document, the srcDoc <base>, and the
+  // reference report. It must not depend on useUrlLoadPreview: the plan feeds
+  // the URL that decides that flag, so gating on it would loop and re-mint the
+  // scope on every flip. previewPlanSettled tells srcDoc whether to wait or to
+  // proceed without a scoped base.
+  const needsPreviewPlan = workspaceActive && mode === 'preview';
+  const [previewPlan, setPreviewPlan] = useState<ProjectPreviewUrlResponse | null>(null);
+  const [previewPlanSettled, setPreviewPlanSettled] = useState(false);
+  useEffect(() => {
+    if (!needsPreviewPlan) {
+      setPreviewPlan(null);
+      setPreviewPlanSettled(false);
+      return;
+    }
+    const controller = new AbortController();
+    setPreviewPlan(null);
+    setPreviewPlanSettled(false);
+    void fetchProjectPreviewPlan(
+      projectId,
+      file.name,
+      workspaceContext,
+      controller.signal,
+    ).then((plan) => {
+      if (controller.signal.aborted) return;
+      setPreviewPlan(plan);
+      setPreviewPlanSettled(true);
+    });
+    return () => controller.abort();
+  }, [file.name, needsPreviewPlan, projectId, reloadKey, workspaceContext]);
+  // Never apply a plan that belongs to the previous file while a file switch
+  // settles; fall back to the raw URL until the matching plan arrives.
+  const activePreviewPlan =
+    previewPlan && previewPlan.file === file.name ? previewPlan : null;
   useEffect(() => {
     if (
       workspaceContext?.workspaceType !== 'team'
-      ||
-      useUrlLoadPreview
+      || useUrlLoadPreview
       || authoredSrcDocBase !== false
       || effectiveScopedSrcDocPreviewBase
       || !workspaceActive
       || projectResourceReadBlocked
+      || !previewPlanSettled
     ) return;
-    let cancelled = false;
+    const plan = activePreviewPlan;
+    if (!plan?.baseHref || typeof plan.expiresAt !== 'number') return;
     const identity = srcDocPreviewBaseIdentity;
-    void fetchProjectPreviewBaseHref(projectId, file.name).then((scope) => {
-      if (cancelled || !scope) return;
-      const next = { identity, scope };
-      activeSrcDocPreviewBaseRef.current = next;
-      setScopedSrcDocPreviewBase(next);
-      setAuxiliarySrcDocPreviewBase({ identity, href: scope.href });
-    });
-    return () => {
-      cancelled = true;
-    };
+    // Injected srcdoc documents lose the app origin (Electron blob bootstrap),
+    // so the capability must be pinned absolute before it reaches buildSrcdoc.
+    const scope = { href: previewRuntimeUrl(plan.baseHref), expiresAt: plan.expiresAt };
+    const next = { identity, scope };
+    activeSrcDocPreviewBaseRef.current = next;
+    setScopedSrcDocPreviewBase(next);
+    setAuxiliarySrcDocPreviewBase({ identity, href: scope.href });
   }, [
+    activePreviewPlan,
     authoredSrcDocBase,
     effectiveScopedSrcDocPreviewBase,
-    file.name,
-    projectId,
+    previewPlanSettled,
     projectResourceReadBlocked,
     srcDocPreviewBaseIdentity,
     useUrlLoadPreview,
-    workspaceActive,
     workspaceContext,
   ]);
   const urlPreviewBaseIdentity = `url\0${srcDocPreviewBaseIdentity}`;
@@ -11060,55 +11090,42 @@ function HtmlViewer({
     urlPreviewBaseIdentity,
     workspaceActive,
   ]);
-  const [previewPlan, setPreviewPlan] = useState<ProjectPreviewUrlResponse | null>(null);
-  useEffect(() => {
-    if (!workspaceActive || mode !== 'preview') {
-      setPreviewPlan(null);
-      return;
-    }
-    const controller = new AbortController();
-    setPreviewPlan(null);
-    void fetchProjectPreviewPlan(
-      projectId,
-      file.name,
-      workspaceContext,
-      controller.signal,
-    ).then((plan) => {
-      if (!controller.signal.aborted) setPreviewPlan(plan);
-    });
-    return () => controller.abort();
-  }, [file.name, mode, projectId, reloadKey, workspaceActive, workspaceContext]);
   const [referenceReport, setReferenceReport] = useState<ProjectPreviewReferenceReport | null>(null);
   useEffect(() => {
-    if (!previewPlan?.reportUrl) {
+    if (!activePreviewPlan?.reportUrl) {
       setReferenceReport(null);
       return;
     }
     const controller = new AbortController();
-    void fetchProjectPreviewReferenceReport(previewPlan.reportUrl, controller.signal).then((report) => {
+    void fetchProjectPreviewReferenceReport(activePreviewPlan.reportUrl, controller.signal).then((report) => {
       if (!controller.signal.aborted) setReferenceReport(report);
     });
     return () => controller.abort();
-  }, [previewPlan?.reportUrl]);
+  }, [activePreviewPlan?.reportUrl]);
   const referenceIssueCount =
     (referenceReport?.missing.length ?? 0) + (referenceReport?.invalid.length ?? 0);
+  const referenceNoteCount =
+    (referenceReport?.external.length ?? 0) + (referenceReport?.dynamic.length ?? 0);
   const firstReferenceIssue = referenceReport?.missing[0] ?? referenceReport?.invalid[0] ?? null;
 
   useEffect(() => {
-    if (!previewPlan?.baseHref || typeof previewPlan.expiresAt !== 'number') return;
+    if (!activePreviewPlan?.baseHref || typeof activePreviewPlan.expiresAt !== 'number') return;
     const next = {
       identity: urlPreviewBaseIdentity,
-      scope: { href: previewPlan.baseHref, expiresAt: previewPlan.expiresAt },
+      scope: {
+        href: previewRuntimeUrl(activePreviewPlan.baseHref),
+        expiresAt: activePreviewPlan.expiresAt,
+      },
     };
     urlLoadedPreviewBaseRef.current = next;
     setUrlLoadedPreviewBase(next);
-  }, [previewPlan, urlPreviewBaseIdentity]);
+  }, [activePreviewPlan, urlPreviewBaseIdentity]);
   const basePreviewSrcUrl = useMemo(
     () => appendResourceQuery(
-      previewPlan?.url ?? projectRawUrl(projectId, file.name, workspaceContext),
+      activePreviewPlan?.url ?? projectRawUrl(projectId, file.name, workspaceContext),
       `v=${Math.round(file.mtime)}&r=${reloadKey}&${previewBridgeQuery}`,
     ),
-    [previewPlan?.url, projectId, file.name, file.mtime, previewBridgeQuery, reloadKey, workspaceContext],
+    [activePreviewPlan?.url, projectId, file.name, file.mtime, previewBridgeQuery, reloadKey, workspaceContext],
   );
   const [previewSrcUrl, setPreviewSrcUrl] = useState(basePreviewSrcUrl);
   // Hold the iframe URL still (it carries file.mtime) while the user is mid
@@ -18311,21 +18328,38 @@ function HtmlViewer({
             </div>
       </>)}
       <div className="viewer-body" ref={previewBodyRef}>
-        {referenceIssueCount > 0 ? (
-          <div
-            className="viewer-reference-warning"
-            role="status"
-            title={firstReferenceIssue
-              ? t('fileViewer.previewAssetBlockedDetail', {
-                filePath: firstReferenceIssue.projectPath ?? firstReferenceIssue.raw,
-              })
-              : t('fileViewer.previewAssetBlockedTitle')}
-            data-od-reference-missing={referenceReport?.missing.length ?? 0}
-            data-od-reference-invalid={referenceReport?.invalid.length ?? 0}
-          >
-            <span aria-hidden="true">⚠</span>
-            <span>{referenceIssueCount}</span>
-            <span className="sr-only">{t('fileViewer.previewAssetBlockedTitle')}</span>
+        {referenceIssueCount > 0 || referenceNoteCount > 0 ? (
+          <div className="viewer-reference-badges">
+            {referenceIssueCount > 0 ? (
+              <div
+                className="viewer-reference-warning"
+                role="status"
+                title={firstReferenceIssue
+                  ? t('fileViewer.previewAssetBlockedDetail', {
+                    filePath: firstReferenceIssue.projectPath ?? firstReferenceIssue.raw,
+                  })
+                  : t('fileViewer.previewAssetBlockedTitle')}
+                data-od-reference-missing={referenceReport?.missing.length ?? 0}
+                data-od-reference-invalid={referenceReport?.invalid.length ?? 0}
+              >
+                <span aria-hidden="true">⚠</span>
+                <span>{referenceIssueCount}</span>
+                <span className="sr-only">{t('fileViewer.previewAssetBlockedTitle')}</span>
+              </div>
+            ) : null}
+            {referenceNoteCount > 0 ? (
+              <div
+                className="viewer-reference-note"
+                role="note"
+                title={'External: ' + (referenceReport?.external.length ?? 0)
+                  + ' · Dynamic: ' + (referenceReport?.dynamic.length ?? 0)}
+                data-od-reference-external={referenceReport?.external.length ?? 0}
+                data-od-reference-dynamic={referenceReport?.dynamic.length ?? 0}
+              >
+                <span aria-hidden="true">ⓘ</span>
+                <span>{referenceNoteCount}</span>
+              </div>
+            ) : null}
           </div>
         ) : null}
         {initialPreviewLoading ? (
