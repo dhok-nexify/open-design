@@ -1947,11 +1947,16 @@ function rewriteHtmlAttributes(rawAttrs: string, tagName: string, attrs: Map<str
     /([^\s"'<>/=]+)(\s*=\s*)("([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g,
     (full, rawName, equals, _rawValue, doubleQuoted, singleQuoted, unquoted) => {
       const name = String(rawName).toLowerCase();
+      // SVG references (`<use href="/sprite.svg#icon">`) are assets, and may
+      // still arrive through the legacy `xlink:href` spelling.
+      const isSvgAssetHref = (name === 'href' || name === 'xlink:href')
+        && SVG_ASSET_HREF_TAGS.has(tagName);
       if (
         name !== 'src' &&
         name !== 'poster' &&
         name !== 'srcset' &&
         name !== 'href' &&
+        name !== 'xlink:href' &&
         name !== 'style' &&
         name !== 'action'
       ) {
@@ -1959,12 +1964,14 @@ function rewriteHtmlAttributes(rawAttrs: string, tagName: string, attrs: Map<str
       }
       const isNavigationAction = name === 'action' && rewriteNavigation && tagName === 'form';
       if (name === 'action' && !isNavigationAction) return full;
-      if (name === 'href' && !shouldRewriteHref && !navigationHref) return full;
+      if (name === 'xlink:href' && !isSvgAssetHref) return full;
+      if (name === 'href' && !shouldRewriteHref && !navigationHref && !isSvgAssetHref) return full;
 
       const value = doubleQuoted ?? singleQuoted ?? unquoted ?? '';
       let nextValue;
       if (name === 'srcset') nextValue = rewriteSrcset(value, baseDir, share);
       else if (name === 'style') nextValue = rewriteCssReferences(value, baseDir, share);
+      else if (isSvgAssetHref) nextValue = rewriteHtmlReference(value, baseDir, share);
       else if (name === 'href' && !shouldRewriteHref) nextValue = rewriteNavigationReference(value, baseDir, share);
       else if (isNavigationAction) nextValue = rewriteNavigationReference(value, baseDir, share);
       else nextValue = rewriteHtmlReference(value, baseDir, share);
@@ -2011,6 +2018,10 @@ function rewriteNavigationReference(raw: string, baseDir: string, share?: ShareR
   const directory = pathPart.endsWith('/') || target === '' ? '/' : '';
   return `${relative}${directory}${suffix}`;
 }
+
+// SVG elements whose `href`/`xlink:href` points at a file in the package
+// (`<use>` pulls a sprite, `<image>`/`<feImage>` embed pixels).
+const SVG_ASSET_HREF_TAGS = new Set(['use', 'image', 'feimage']);
 
 function shouldCollectHref(tagName: string, attrs: Map<string, string>) {
   if (tagName !== 'link') return false;

@@ -201,7 +201,9 @@ describe('public share routes', () => {
         : new Response(
             '<!doctype html><html><head><base href="/"><link rel="stylesheet" href="/assets/site.css">'
             + '<style>.x{background:url("/images/hero.png")}</style></head>'
-            + '<body><img src="/images/hero.png"><div style="background:url(/images/hero.png)"></div></body></html>',
+            + '<body><img src="/images/hero.png"><div style="background:url(/images/hero.png)"></div>'
+            + '<svg><use href="/icons.svg#star"></use><use xlink:href="/icons.svg#bell"></use>'
+            + '<image href="/images/hero.png"></image></svg></body></html>',
             { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
           ),
     });
@@ -215,6 +217,10 @@ describe('public share routes', () => {
     expect(html).toContain('href="assets/site.css"');
     expect(html).toContain('src="images/hero.png"');
     expect(html).toContain('url(images/hero.png)');
+    // SVG sprite references are assets too, in both attribute spellings.
+    expect(html).toContain('<use href="icons.svg#star">');
+    expect(html).toContain('<use xlink:href="icons.svg#bell">');
+    expect(html).toContain('<image href="images/hero.png">');
 
     const css = await fetch(base + '/api/public-share/key-folder/asset/assets/site.css');
     expect(css.status).toBe(200);
@@ -245,6 +251,7 @@ describe('public share routes', () => {
         + '<a href="https://example.com/x">External</a>'
         + '<a href="/api/projects/p1/files">API</a>'
         + '<map><area href="/pricing.html" alt="Pricing"></map>'
+        + '<svg><use href="/icons.svg#star"></use></svg>'
         + '<form action="/submit"><input name="q"></form>'
         + '</body></html>',
         { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
@@ -256,6 +263,7 @@ describe('public share routes', () => {
     // A page inside `pages/` must walk up one level to reach the share root.
     expect(html).toContain('href="../pricing.html"');
     expect(html).toContain('<area href="../pricing.html" alt="Pricing">');
+    expect(html).toContain('<use href="../icons.svg#star">');
     expect(html).toContain('href="../docs/?ref=nav#top"');
     expect(html).toContain('href="#section"');
     expect(html).toContain('href="https://example.com/x"');
@@ -269,7 +277,8 @@ describe('public share routes', () => {
     zip.file(
       'index.html',
       '<!doctype html><html><head><base href="/"><link rel="stylesheet" href="/assets/app.css"></head>'
-      + '<body><img src="/images/hero.png"><a href="/about.html">About</a></body></html>',
+      + '<body><img src="/images/hero.png"><a href="/about.html">About</a>'
+      + '<svg><use href="/icons.svg#star"></use></svg></body></html>',
     );
     zip.file('assets/app.css', 'body{background:url(/images/hero.png)}');
     const bytes = await zip.generateAsync({ type: 'uint8array' });
@@ -291,6 +300,7 @@ describe('public share routes', () => {
     expect(html).toContain('href="assets/app.css"');
     expect(html).toContain('src="images/hero.png"');
     expect(html).toContain('<a href="about.html">About</a>');
+    expect(html).toContain('<use href="icons.svg#star">');
 
     const css = await (await fetch(base + '/api/public-share/key-zip-root/archive/assets/app.css')).text();
     expect(css).toContain('url(../images/hero.png)');
