@@ -2751,15 +2751,21 @@ export async function fetchProjectPreviewBaseHref(
  * without carrying the host session. The preview route authorizes the
  * document and its relative assets by the minted scope.
  */
-export async function fetchProjectPreviewDocumentUrl(
+export async function fetchProjectPreviewPlan(
   projectId: string,
   name: string,
-): Promise<string | null> {
+  workspaceContext?: WorkspaceCollabContext | null,
+  signal?: AbortSignal,
+): Promise<ProjectPreviewUrlResponse | null> {
   const params = new URLSearchParams({ file: name });
   try {
     const response = await fetch(
       `/api/projects/${encodeURIComponent(projectId)}/preview-url?${params.toString()}`,
-      { cache: 'no-store' },
+      {
+        cache: 'no-store',
+        ...(signal ? { signal } : {}),
+        ...(workspaceContext ? { headers: workspaceProjectHeaders(workspaceContext) } : {}),
+      },
     );
     if (!response.ok) return null;
     const body = (await response.json()) as ProjectPreviewUrlResponse;
@@ -2767,10 +2773,22 @@ export async function fetchProjectPreviewDocumentUrl(
     const parsed = new URL(body.url, 'http://open-design.local');
     const expectedPrefix = `/api/projects/${encodeURIComponent(projectId)}/preview/`;
     if (!parsed.pathname.startsWith(expectedPrefix)) return null;
-    return appendResourceQuery(body.url, 'odPreviewBridge=scroll&odPreviewBridge=sandbox');
+    return body;
   } catch {
     return null;
   }
+}
+
+export async function fetchProjectPreviewDocumentUrl(
+  projectId: string,
+  name: string,
+  workspaceContext?: WorkspaceCollabContext | null,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const plan = await fetchProjectPreviewPlan(projectId, name, workspaceContext, signal);
+  return plan
+    ? appendResourceQuery(plan.url, 'odPreviewBridge=scroll&odPreviewBridge=sandbox')
+    : null;
 }
 
 export async function renewProjectPreviewBaseScope(

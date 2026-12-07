@@ -7621,6 +7621,10 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
         return;
       }
       /** @type {import('@open-design/contracts').ProjectPreviewUrlResponse} */
+      const ownerDir = path.posix.dirname(meta.name);
+      const baseSuffix = ownerDir === '.'
+        ? ''
+        : encodeProjectPathForUrl(ownerDir) + '/';
       const body = {
         url: `/api/projects/${encodeURIComponent(project.id)}/preview/${scope}/${encodeProjectPathForUrl(meta.name)}`,
         file: meta.name,
@@ -7630,6 +7634,7 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
         expiresAt,
         transport: 'url-load' as const,
         reportUrl: `/api/projects/${encodeURIComponent(project.id)}/preview-report/${scope}/${encodeProjectPathForUrl(meta.name)}`,
+        baseHref: `/api/projects/${encodeURIComponent(project.id)}/preview/${scope}/${baseSuffix}`,
       };
       res.setHeader('Cache-Control', 'no-store');
       res.json(body);

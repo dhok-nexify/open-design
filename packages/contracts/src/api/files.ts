@@ -195,6 +195,8 @@ export interface ProjectPreviewUrlResponse {
   transport?: 'url-load' | 'inline' | 'snapshot' | 'powered';
   /** Lazy reference report for diagnostics and missing/external/dynamic refs. */
   reportUrl?: string;
+  /** Scope base the document's relative URLs resolve against. */
+  baseHref?: string;
 }
 
 export interface ProjectPreviewScopeRenewResponse {
