@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import type {
   NextorePublicArchiveDescriptor,
@@ -269,14 +269,16 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [data, setData] = useState<NextorePublicArchiveDescriptor | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [frameReady, setFrameReady] = useState(false);
-  // Some browsers can complete the first iframe navigation without firing a
-  // load event (the pane then stays blank until the user switches entries,
-  // which is really just a second navigation). Watch the first load and
-  // remount the frame once if it never arrives.
-  const [frameAttempt, setFrameAttempt] = useState(0);
-  const frameReadyRef = useRef(false);
-  const retriedForRef = useRef<string | null>(null);
+  // HTML entries are fetched by the host and rendered as srcDoc. A direct
+  // iframe navigation can silently commit a blank document in some browsers
+  // (the pane only recovered after the user switched entries, i.e. a second
+  // navigation). A normal same-origin fetch can be retried and its status
+  // checked, and the srcDoc keeps the entry's injected base + shim.
+  const [htmlEntry, setHtmlEntry] = useState<{
+    status: 'idle' | 'loading' | 'ready' | 'error';
+    body: string | null;
+  }>({ status: 'idle', body: null });
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!url) {
@@ -313,17 +315,39 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
     };
   }, [url]);
 
+  const current = data?.entries.find((entry) => entry.url === selected) ?? null;
+  const currentIsHtml = Boolean(current
+    && (current.mimeType === 'text/html' || /\.html?$/iu.test(current.path)));
+
   useEffect(() => {
-    setFrameReady(false);
-    frameReadyRef.current = false;
-    if (!selected) return;
-    const timer = window.setTimeout(() => {
-      if (frameReadyRef.current || retriedForRef.current === selected) return;
-      retriedForRef.current = selected;
-      setFrameAttempt((attempt) => attempt + 1);
-    }, 6000);
-    return () => window.clearTimeout(timer);
-  }, [selected]);
+    setHtmlEntry({ status: 'idle', body: null });
+    if (!selected || !currentIsHtml) return;
+    let cancelled = false;
+    const load = async (attempt: number): Promise<void> => {
+      if (cancelled) return;
+      setHtmlEntry({ status: 'loading', body: null });
+      try {
+        const response = await fetch(selected, {
+          headers: { accept: 'text/html' },
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error('entry_unavailable');
+        const body = await response.text();
+        if (!cancelled) setHtmlEntry({ status: 'ready', body });
+      } catch {
+        if (cancelled) return;
+        if (attempt < 1) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          return load(attempt + 1);
+        }
+        setHtmlEntry({ status: 'error', body: null });
+      }
+    };
+    void load(0);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentIsHtml, reloadKey, selected]);
 
   if (state === 'loading') {
     return (
@@ -342,7 +366,6 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
     );
   }
 
-  const current = data.entries.find((entry) => entry.url === selected) ?? null;
   return (
     <div className={styles.archive}>
       <div className={styles.archiveBar}>
@@ -350,19 +373,7 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
         <span className={styles.archiveCurrent} title={current?.path ?? undefined}>
           {current?.path ?? ''}
         </span>
-        <span className={styles.archiveBarActions}>
-          {data.truncated ? <span className={styles.archiveNote}>{copy.archiveTruncated}</span> : null}
-          {selected ? (
-            <a
-              className={styles.archiveOpen}
-              href={selected}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              {copy.openPage}
-            </a>
-          ) : null}
-        </span>
+        {data.truncated ? <span className={styles.archiveNote}>{copy.archiveTruncated}</span> : null}
       </div>
       <div className={styles.archiveBody}>
         <nav className={styles.archiveList} aria-label={copy.files}>
@@ -382,25 +393,45 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
         </nav>
         {selected ? (
           <div className={styles.archiveFrameWrap}>
-            <iframe
-              key={`${selected}:${frameAttempt}`}
-              className={styles.archiveFrame}
-              src={frameAttempt === 0
-                ? selected
-                : `${selected}${selected.includes('?') ? '&' : '?'}odRetry=${frameAttempt}`}
-              title={current?.name ?? name ?? copy.files}
-              {...frameProps(current?.name ?? null)}
-              referrerPolicy="no-referrer"
-              onLoad={() => {
-                frameReadyRef.current = true;
-                setFrameReady(true);
-              }}
-            />
-            {frameReady ? null : (
-              <div className={styles.archiveFrameOverlay} role="status" aria-live="polite">
-                <p className={styles.stateBody}>{copy.loading}</p>
-                <p className={styles.stateBody}>{copy.loadingHint}</p>
-              </div>
+            {currentIsHtml ? (
+              htmlEntry.status === 'ready' && htmlEntry.body !== null ? (
+                <iframe
+                  className={styles.archiveFrame}
+                  srcDoc={htmlEntry.body}
+                  title={current?.name ?? name ?? copy.files}
+                  {...frameProps(current?.name ?? null)}
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className={styles.archiveFrameOverlay} role="status" aria-live="polite">
+                  {htmlEntry.status === 'error' ? (
+                    <>
+                      <p className={styles.stateTitle}>{copy.openFailedTitle}</p>
+                      <p className={styles.stateBody}>{copy.openFailedBody}</p>
+                      <button
+                        type="button"
+                        className={styles.secondaryAction}
+                        onClick={() => setReloadKey((key) => key + 1)}
+                      >
+                        {copy.retry}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p className={styles.stateBody}>{copy.loading}</p>
+                      <p className={styles.stateBody}>{copy.loadingHint}</p>
+                    </>
+                  )}
+                </div>
+              )
+            ) : (
+              <iframe
+                className={styles.archiveFrame}
+                src={selected}
+                title={current?.name ?? name ?? copy.files}
+                {...frameProps(current?.name ?? null)}
+                referrerPolicy="no-referrer"
+              />
             )}
           </div>
         ) : (
@@ -659,17 +690,6 @@ export function PublicSharePage() {
                 <span aria-hidden="true">·</span>
                 <span className={styles.expiry}>{copy.expires} {expiryLabel}</span>
               </>
-            ) : null}
-            {!isFolder && view.data.contentUrl
-              && ['html', 'pdf', 'image', 'video'].includes(shareFileKind(view.data.fileName)) ? (
-              <a
-                className={styles.headOpen}
-                href={view.data.contentUrl}
-                target="_blank"
-                rel="noreferrer noopener"
-              >
-                {copy.openPage}
-              </a>
             ) : null}
             {!view.data.previewOnly && !isFolder && view.data.contentUrl ? (
               <a
