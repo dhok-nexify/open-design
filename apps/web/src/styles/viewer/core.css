@@ -622,17 +622,11 @@
   background: var(--bg);
   overflow: auto;
 }
-.viewer-reference-badges {
+.viewer-reference-warning {
   position: absolute;
   top: 12px;
   left: 12px;
   z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  pointer-events: none;
-}
-.viewer-reference-warning {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -649,24 +643,6 @@
 }
 .viewer-reference-warning > span[aria-hidden='true'] {
   color: var(--amber, #b45309);
-}
-.viewer-reference-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-panel);
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.2;
-  pointer-events: none;
-  user-select: none;
-}
-.viewer-reference-note > span[aria-hidden='true'] {
-  color: var(--accent);
 }
 /* Initial-load skeleton for the HTML preview, owned by FileViewer's source===null branch. */
 .viewer-loading {

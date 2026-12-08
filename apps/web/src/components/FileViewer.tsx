@@ -2475,7 +2475,7 @@ export function LiveArtifactViewer({
           title={t('common.exitFullscreen')}
           aria-label={t('common.exitFullscreen')}
         >
-          <Icon name="close" size={14} />
+          <Icon name="close" size={18} strokeWidth={2.2} />
         </button>
       ) : null}
       <div className="viewer-toolbar">
@@ -11120,8 +11120,6 @@ function HtmlViewer({
   }, [activePreviewPlan?.reportUrl]);
   const referenceIssueCount =
     (referenceReport?.missing.length ?? 0) + (referenceReport?.invalid.length ?? 0);
-  const referenceNoteCount =
-    (referenceReport?.external.length ?? 0) + (referenceReport?.dynamic.length ?? 0);
   const firstReferenceIssue = referenceReport?.missing[0] ?? referenceReport?.invalid[0] ?? null;
 
   useEffect(() => {
@@ -18344,38 +18342,21 @@ function HtmlViewer({
             </div>
       </>)}
       <div className="viewer-body" ref={previewBodyRef}>
-        {referenceIssueCount > 0 || referenceNoteCount > 0 ? (
-          <div className="viewer-reference-badges">
-            {referenceIssueCount > 0 ? (
-              <div
-                className="viewer-reference-warning"
-                role="status"
-                title={firstReferenceIssue
-                  ? t('fileViewer.previewAssetBlockedDetail', {
-                    filePath: firstReferenceIssue.projectPath ?? firstReferenceIssue.raw,
-                  })
-                  : t('fileViewer.previewAssetBlockedTitle')}
-                data-od-reference-missing={referenceReport?.missing.length ?? 0}
-                data-od-reference-invalid={referenceReport?.invalid.length ?? 0}
-              >
-                <span aria-hidden="true">⚠</span>
-                <span>{referenceIssueCount}</span>
-                <span className="sr-only">{t('fileViewer.previewAssetBlockedTitle')}</span>
-              </div>
-            ) : null}
-            {referenceNoteCount > 0 ? (
-              <div
-                className="viewer-reference-note"
-                role="note"
-                title={'External: ' + (referenceReport?.external.length ?? 0)
-                  + ' · Dynamic: ' + (referenceReport?.dynamic.length ?? 0)}
-                data-od-reference-external={referenceReport?.external.length ?? 0}
-                data-od-reference-dynamic={referenceReport?.dynamic.length ?? 0}
-              >
-                <span aria-hidden="true">ⓘ</span>
-                <span>{referenceNoteCount}</span>
-              </div>
-            ) : null}
+        {referenceIssueCount > 0 ? (
+          <div
+            className="viewer-reference-warning"
+            role="status"
+            title={firstReferenceIssue
+              ? t('fileViewer.previewAssetBlockedDetail', {
+                filePath: firstReferenceIssue.projectPath ?? firstReferenceIssue.raw,
+              })
+              : t('fileViewer.previewAssetBlockedTitle')}
+            data-od-reference-missing={referenceReport?.missing.length ?? 0}
+            data-od-reference-invalid={referenceReport?.invalid.length ?? 0}
+          >
+            <span aria-hidden="true">⚠</span>
+            <span>{referenceIssueCount}</span>
+            <span className="sr-only">{t('fileViewer.previewAssetBlockedTitle')}</span>
           </div>
         ) : null}
         {initialPreviewLoading ? (
@@ -18973,7 +18954,7 @@ function HtmlViewer({
             title={t('fileViewer.exitPresentation')}
             aria-label={t('fileViewer.exitPresentation')}
           >
-            <Icon name="close" size={14} />
+            <Icon name="close" size={18} strokeWidth={2.2} />
           </button>
           {/* Lives INSIDE the overlay (not a body-portaled toast) so it stays
               visible when the overlay is the fullscreen element — a sibling
