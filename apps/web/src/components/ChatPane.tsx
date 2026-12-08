@@ -545,7 +545,7 @@ function ChatArtifactPreview({
     if (!projectId || file.kind !== 'html') return () => { cancelled = true; };
     // The iframe is sandboxed without allow-same-origin. A scope URL is the
     // capability that authorizes both the document and its relative assets.
-    void fetchProjectPreviewDocumentUrl(projectId, file.name).then((url) => {
+    void fetchProjectPreviewDocumentUrl(projectId, file.name, workspaceContext).then((url) => {
       if (cancelled) return;
       setPreviewDocumentUrl(url ?? appendResourceQuery(
         projectRawUrl(projectId, file.name, workspaceContext),
@@ -553,7 +553,7 @@ function ChatArtifactPreview({
       ));
     });
     return () => { cancelled = true; };
-  }, [projectId, file.kind, file.name, file.mtime]);
+  }, [projectId, file.kind, file.name, file.mtime, workspaceContext]);
 
   if (!projectId) {
     return <ChatArtifactFallback kind={file.kind} />;
