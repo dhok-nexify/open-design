@@ -649,14 +649,20 @@ describe('public share routes', () => {
         headers: { 'content-type': 'application/zip' },
       });
     });
-    const base = await startApp(clientStub({
-      describePublicShare: async () => ({
+    const describe = vi.fn(async () => {
+      // Real share validation is a network round-trip; keep it in flight so
+      // the parallel entry requests actually overlap.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return {
         fileName: 'release-parallel.zip',
         previewOnly: true,
         expiresAt: null,
         size: bytes.length,
         modifiedAt: '2026-12-07T00:00:00.000Z',
-      }),
+      };
+    });
+    const base = await startApp(clientStub({
+      describePublicShare: describe,
       fetchPublicShareContent: fetchContent,
     }));
 
@@ -667,8 +673,10 @@ describe('public share routes', () => {
     for (const response of responses) {
       expect(await response.text()).toContain('console.log(');
     }
-    // Cold parallel reads share one upstream download and one index build.
+    // Cold parallel reads share one upstream download, one index build, and
+    // one share-validation call.
     expect(fetchContent).toHaveBeenCalledTimes(1);
+    expect(describe).toHaveBeenCalledTimes(1);
   });
 
   it('refuses ZIP entries that escape the archive root', async () => {

@@ -96,10 +96,29 @@ const ARCHIVE_READ_WINDOW_MS = 60 * 1000;
 // A browser opens ~6 connections per document, so a multi-file preview issues
 // its scripts and stylesheets in parallel. A cap of 2 rejected most of them
 // with 429 JSON, which ORB then blocked as script responses and left the page
-// half-rendered. The cap now only guards against unbounded decompression;
-// concurrent loads of the same archive are shared through archiveLoads below.
-const MAX_CONCURRENT_ARCHIVE_READS = 16;
-let activeArchiveReads = 0;
+// half-rendered. Caps are per share (so several viewers do not starve each
+// other) plus a global ceiling for total decompression; concurrent loads of
+// one archive are shared through archiveLoads below.
+const MAX_CONCURRENT_ARCHIVE_READS_PER_KEY = 16;
+const MAX_CONCURRENT_ARCHIVE_READS_TOTAL = 64;
+const activeArchiveReads = new Map<string, number>();
+let activeArchiveReadsTotal = 0;
+
+function acquireArchiveRead(key: string): boolean {
+  const current = activeArchiveReads.get(key) ?? 0;
+  if (current >= MAX_CONCURRENT_ARCHIVE_READS_PER_KEY) return false;
+  if (activeArchiveReadsTotal >= MAX_CONCURRENT_ARCHIVE_READS_TOTAL) return false;
+  activeArchiveReads.set(key, current + 1);
+  activeArchiveReadsTotal += 1;
+  return true;
+}
+
+function releaseArchiveRead(key: string): void {
+  const current = activeArchiveReads.get(key) ?? 0;
+  if (current <= 1) activeArchiveReads.delete(key);
+  else activeArchiveReads.set(key, current - 1);
+  activeArchiveReadsTotal = Math.max(0, activeArchiveReadsTotal - 1);
+}
 const archiveReadWindows = new Map<string, { count: number; resetAt: number }>();
 
 function allowArchiveRead(key: string): boolean {
@@ -193,6 +212,9 @@ const archives = new Map<string, ArchiveRecord>();
 // Single-flight archive loads: parallel entry requests for one share must not
 // each download and index the whole ZIP. They await the same promise instead.
 const archiveLoads = new Map<string, Promise<ArchiveRecord>>();
+// A page load asks for every entry at once. Share validation is a network call
+// per entry, so concurrent requests for one share await a single validation.
+const archiveValidations = new Map<string, Promise<ModuleNode>>();
 
 function sweepArchives(now: number): void {
   for (const [cacheKey, record] of archives) {
@@ -406,17 +428,34 @@ async function openArchive(
   // Re-validate the share on every archive request before the cache answers.
   // A revoked or expired key must stop serving even when the ZIP bytes are
   // still in memory, and a folder share must never be reinterpreted as one.
-  const node = await client.describePublicShare<ModuleNode>(key, password);
-  if (node?.kind === 'folder'
-    || typeof node?.fileName !== 'string'
-    || !/\.zip$/iu.test(node.fileName)) {
-    throw new NextoreClientError(
-      'nextore_response_invalid',
-      'the shared file is not a ZIP archive',
-      422,
-      'archive_invalid',
-    );
+  // Concurrent requests for the same share share one validation call; the
+  // promise is dropped as soon as it settles so the next request re-validates.
+  const validationKey = archiveCacheKey(key, password, 'validation');
+  let validation = archiveValidations.get(validationKey);
+  if (!validation) {
+    validation = (async () => {
+      const described = await client.describePublicShare<ModuleNode>(key, password);
+      if (described?.kind === 'folder'
+        || typeof described?.fileName !== 'string'
+        || !/\.zip$/iu.test(described.fileName)) {
+        throw new NextoreClientError(
+          'nextore_response_invalid',
+          'the shared file is not a ZIP archive',
+          422,
+          'archive_invalid',
+        );
+      }
+      return described as ModuleNode;
+    })();
+    archiveValidations.set(validationKey, validation);
+    const settle = () => {
+      if (archiveValidations.get(validationKey) === validation) {
+        archiveValidations.delete(validationKey);
+      }
+    };
+    void validation.then(settle, settle);
   }
+  const node = await validation;
   const identity = [
     typeof node.size === 'number' && Number.isFinite(node.size) ? String(node.size) : '',
     typeof node.modifiedAt === 'string' ? node.modifiedAt : '',
@@ -912,11 +951,11 @@ export function registerNextorePublicShareRoutes(
       res.status(429).json({ error: 'archive_rate_limited' });
       return;
     }
-    if (activeArchiveReads >= MAX_CONCURRENT_ARCHIVE_READS) {
+    if (!acquireArchiveRead(key)) {
+      res.setHeader('retry-after', '2');
       res.status(429).json({ error: 'archive_busy' });
       return;
     }
-    activeArchiveReads += 1;
     try {
       const record = await openArchive(deps.client, key, passwordFor(req, key));
       res.setHeader('cache-control', 'no-store');
@@ -924,7 +963,7 @@ export function registerNextorePublicShareRoutes(
     } catch (error) {
       res.status(statusFor(error)).json(failure(deps.client, key, error));
     } finally {
-      activeArchiveReads -= 1;
+      releaseArchiveRead(key);
     }
   });
 
@@ -939,18 +978,18 @@ export function registerNextorePublicShareRoutes(
       res.status(429).json({ error: 'archive_rate_limited' });
       return;
     }
-    if (activeArchiveReads >= MAX_CONCURRENT_ARCHIVE_READS) {
+    if (!acquireArchiveRead(key)) {
+      res.setHeader('retry-after', '2');
       res.status(429).json({ error: 'archive_busy' });
       return;
     }
-    activeArchiveReads += 1;
     try {
       const record = await openArchive(deps.client, key, passwordForToken(key, token));
       await sendArchiveEntry(res, key, record, relativePath, token, deps.edition, connectSrc);
     } catch (error) {
       res.status(statusFor(error)).json(failure(deps.client, key, error));
     } finally {
-      activeArchiveReads -= 1;
+      releaseArchiveRead(key);
     }
   };
 
