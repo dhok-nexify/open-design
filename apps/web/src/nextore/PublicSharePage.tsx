@@ -675,6 +675,13 @@ export function PublicSharePage() {
   const previewOnly = view.status === 'ready' ? view.data.previewOnly : true;
   const isFolder = view.status === 'ready' && view.data.kind === 'folder';
   const openIndex = openItem ? currentItems.findIndex((entry) => entry.id === openItem.id) : -1;
+  // Terminal failures (revoked, expired, invalid, not started) cannot be
+  // fixed by retrying or by bouncing to the host product; offering either
+  // action is a dead end. Only transient failures get Reload, and only the
+  // "needs host access" case points at NexTore.
+  const errorCode = view.status === 'error' ? view.code : null;
+  const canRetry = errorCode === 'network' || errorCode === 'share_lookup_failed';
+  const canOpenInNextore = errorCode === 'share_restricted';
   // Folder shares serve HTML through an asset proxy. The item's path gives the
   // daemon the base directory for its relative CSS/JS/font requests.
   const openItemPath = openItem && isFolder
@@ -749,7 +756,13 @@ export function PublicSharePage() {
           <div className={styles.sheet}>
             <div className={styles.state} role="alert">
               {view.code === 'share_needs_password' ? null : (
-                <span className={styles.stateIcon} aria-hidden="true">!</span>
+                <span className={styles.stateIcon} aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7.6v5.6" strokeLinecap="round" />
+                    <circle cx="12" cy="16.7" r="1" fill="currentColor" stroke="none" />
+                  </svg>
+                </span>
               )}
               <h1 className={styles.stateTitle}>
                 {view.code === 'share_expired'
@@ -809,24 +822,21 @@ export function PublicSharePage() {
                       {passwordBusy ? copy.passwordBusy : copy.passwordSubmit}
                     </button>
                   </div>
-                  {view.fallbackUrl ? (
-                    <a className={styles.fallbackLink} href={view.fallbackUrl} rel="noreferrer noopener">
+                </form>
+              ) : canOpenInNextore || canRetry ? (
+                <div className={styles.stateActions}>
+                  {canOpenInNextore && view.fallbackUrl ? (
+                    <a className={styles.primaryAction} href={view.fallbackUrl} rel="noreferrer noopener">
                       {copy.openInNextore}
                     </a>
                   ) : null}
-                </form>
-              ) : (
-              <div className={styles.stateActions}>
-                {view.fallbackUrl ? (
-                  <a className={styles.primaryAction} href={view.fallbackUrl} rel="noreferrer noopener">
-                    {copy.openInNextore}
-                  </a>
-                ) : null}
-                <button type="button" className={styles.secondaryAction} onClick={() => window.location.reload()}>
-                  {copy.retry}
-                </button>
-              </div>
-              )}
+                  {canRetry ? (
+                    <button type="button" className={styles.secondaryAction} onClick={() => window.location.reload()}>
+                      {copy.retry}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </div>
         ) : null}
