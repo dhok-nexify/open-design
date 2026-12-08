@@ -10803,13 +10803,19 @@ function HtmlViewer({
   // can't carry.
   // The daemon reference graph sees linked scripts the client source scan
   // cannot (a Worker created inside app.js). OR in its report so multi-file
-  // powered artifacts reach the isolated document instead of url-load.
-  const [referenceReportPoweredRequired, setReferenceReportPoweredRequired] = useState(false);
+  // powered artifacts reach the isolated document instead of url-load. The
+  // file name travels with the flag so a switch cannot inherit the previous
+  // file's powered requirement for a render.
+  const [referenceReportPowered, setReferenceReportPowered] = useState<{
+    file: string;
+    required: boolean;
+  } | null>(null);
   const needsPowered = useMemo(() => {
-    if (serverPoweredPreviewRequired || referenceReportPoweredRequired) return true;
+    if (serverPoweredPreviewRequired) return true;
+    if (referenceReportPowered?.file === file.name && referenceReportPowered.required) return true;
     const s = routingHtmlSource;
     return s != null && htmlNeedsPoweredPreview(s);
-  }, [referenceReportPoweredRequired, routingHtmlSource, serverPoweredPreviewRequired]);
+  }, [file.name, referenceReportPowered, routingHtmlSource, serverPoweredPreviewRequired]);
   const previewBridgeQuery = useMemo(() => {
     const query = [BASE_PREVIEW_BRIDGE_QUERY];
     // Preserve the old URL-load behavior for ordinary passive documents. Only
@@ -11098,14 +11104,17 @@ function HtmlViewer({
   useEffect(() => {
     if (!activePreviewPlan?.reportUrl) {
       setReferenceReport(null);
-      setReferenceReportPoweredRequired(false);
+      setReferenceReportPowered(null);
       return;
     }
     const controller = new AbortController();
     void fetchProjectPreviewReferenceReport(activePreviewPlan.reportUrl, controller.signal).then((report) => {
       if (controller.signal.aborted) return;
       setReferenceReport(report);
-      setReferenceReportPoweredRequired(report?.requiresPoweredPreview === true);
+      setReferenceReportPowered({
+        file: file.name,
+        required: report?.requiresPoweredPreview === true,
+      });
     });
     return () => controller.abort();
   }, [activePreviewPlan?.reportUrl]);
