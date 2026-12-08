@@ -269,6 +269,7 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [data, setData] = useState<NextorePublicArchiveDescriptor | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [frameReady, setFrameReady] = useState(false);
 
   useEffect(() => {
     if (!url) {
@@ -304,6 +305,10 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
       cancelled = true;
     };
   }, [url]);
+
+  useEffect(() => {
+    setFrameReady(false);
+  }, [selected]);
 
   if (state === 'loading') {
     return (
@@ -346,13 +351,22 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
           ))}
         </nav>
         {selected ? (
-          <iframe
-            className={styles.archiveFrame}
-            src={selected}
-            title={current?.name ?? name ?? copy.files}
-            {...frameProps(current?.name ?? null)}
-            referrerPolicy="no-referrer"
-          />
+          <div className={styles.archiveFrameWrap}>
+            <iframe
+              className={styles.archiveFrame}
+              src={selected}
+              title={current?.name ?? name ?? copy.files}
+              {...frameProps(current?.name ?? null)}
+              referrerPolicy="no-referrer"
+              onLoad={() => setFrameReady(true)}
+            />
+            {frameReady ? null : (
+              <div className={styles.archiveFrameOverlay} role="status" aria-live="polite">
+                <p className={styles.stateBody}>{copy.loading}</p>
+                <p className={styles.stateBody}>{copy.loadingHint}</p>
+              </div>
+            )}
+          </div>
         ) : (
           <div className={styles.state}>
             <p className={styles.stateBody}>{copy.previewUnavailable}</p>
