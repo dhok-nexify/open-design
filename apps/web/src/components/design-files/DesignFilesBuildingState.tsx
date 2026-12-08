@@ -106,6 +106,9 @@ export function DesignFilesBuildingState({
   const [previewDocumentUrl, setPreviewDocumentUrl] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
+    // A new file must not keep the previous file's scope URL while its own
+    // plan is in flight (or if that plan fails).
+    setPreviewDocumentUrl(null);
     void fetchProjectPreviewPlan(projectId, file.name, workspaceContext).then((plan) => {
       if (!cancelled && plan?.url) setPreviewDocumentUrl(plan.url);
     });

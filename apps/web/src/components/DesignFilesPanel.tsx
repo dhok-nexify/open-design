@@ -2309,6 +2309,7 @@ function HtmlCardThumbnail({
     baseHref,
     nearViewport,
     refreshKey,
+    projectFilePathSet,
     thumbnailScope.settled,
     tooLargeForThumbnail,
     url,
