@@ -694,9 +694,11 @@ export function PublicSharePage() {
                 {copy.download}
               </a>
             ) : null}
-            <span className={view.data.previewOnly ? styles.chip : styles.chipStrong}>
-              {view.data.previewOnly ? copy.previewOnly : copy.downloadable}
-            </span>
+            {/* Only the restriction is worth a chip. "Downloadable" sat
+                beside a Download button and repeated the action in words. */}
+            {view.data.previewOnly ? (
+              <span className={styles.chip}>{copy.previewOnly}</span>
+            ) : null}
           </div>
         ) : null}
       </header>

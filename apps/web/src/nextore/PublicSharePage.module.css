@@ -107,8 +107,7 @@
   white-space: nowrap;
 }
 
-.chip,
-.chipStrong {
+.chip {
   flex: 0 0 auto;
   padding: 5px 10px;
   border-radius: 999px;
@@ -117,11 +116,6 @@
   line-height: 1.2;
   color: var(--muted);
   white-space: nowrap;
-}
-
-.chipStrong {
-  border-color: rgba(122, 162, 255, 0.45);
-  color: var(--accent);
 }
 
 .downloadAction {
