@@ -3797,8 +3797,13 @@ export async function startServer({
   // Routes that serve content to sandboxed iframes (Origin: null) for
   // read-only purposes.  All other /api routes reject Origin: null.
   // The plugin asset handler further requires a declared, bundled asset.
+  // Public share pages embed their entry document in a sandboxed iframe
+  // (opaque origin). Incognito/third-party-cookie-blocking profiles send
+  // Origin: null on its asset requests, so the public, key-scoped share GETs
+  // must be allowed without a session — the share key is the capability.
+  // Unlock (POST) and every other mutating route stay blocked.
   const _NULL_ORIGIN_SAFE_GET_RE =
-    /^\/projects\/[^/]+\/(?:raw|preview)\/|^\/codex-pets\/[^/]+\/spritesheet$|^\/plugins\/[^/]+\/asset\/|^\/asset-cache$/;
+    /^\/projects\/[^/]+\/(?:raw|preview)\/|^\/codex-pets\/[^/]+\/spritesheet$|^\/plugins\/[^/]+\/asset\/|^\/asset-cache$|^\/public-share\//;
   const _POWERED_PREVIEW_SAFE_RE = /^\/projects\/[^/]+\/powered\/.+$/u;
 
   // Reserve project preview hosts before API exceptions and static serving.

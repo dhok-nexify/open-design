@@ -637,6 +637,10 @@ async function sendArchiveEntry(
   res.setHeader('content-disposition', 'inline');
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-content-type-options', 'nosniff');
+  // Sandboxed share documents have an opaque origin; their runtime fetch of
+  // packaged data needs an explicit CORS allowance. The key already scopes
+  // what this route can read.
+  res.setHeader('access-control-allow-origin', '*');
   applySameOriginPreviewFrameHeaders(
     edition,
     res,
@@ -1242,6 +1246,7 @@ export function registerNextorePublicShareRoutes(
       // an authored external image or font from learning it.
       res.setHeader('referrer-policy', 'no-referrer');
       res.setHeader('x-robots-tag', 'noindex');
+      res.setHeader('access-control-allow-origin', '*');
       res.setHeader('content-type', contentType);
       res.setHeader('content-length', String(body.length));
       res.setHeader('content-disposition', 'inline');

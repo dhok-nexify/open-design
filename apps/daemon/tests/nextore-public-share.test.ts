@@ -703,6 +703,7 @@ describe('public share routes', () => {
     const etag = first.headers.get('etag');
     expect(etag).toBeTruthy();
     expect(first.headers.get('cache-control')).toBe('private, no-cache');
+    expect(first.headers.get('access-control-allow-origin')).toBe('*');
     expect(await first.text()).toContain('console.log("etag")');
 
     const conditional = await fetch(base + '/api/public-share/key-etag/archive/assets/app.js', {
