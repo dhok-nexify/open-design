@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import type {
   NextorePublicArchiveDescriptor,
@@ -269,15 +269,15 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [data, setData] = useState<NextorePublicArchiveDescriptor | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  // HTML entries are fetched by the host and rendered as srcDoc. A direct
-  // iframe navigation can silently commit a blank document in some browsers
-  // (the pane only recovered after the user switched entries, i.e. a second
-  // navigation). A normal same-origin fetch can be retried and its status
-  // checked, and the srcDoc keeps the entry's injected base + shim.
-  const [htmlEntry, setHtmlEntry] = useState<{
-    status: 'idle' | 'loading' | 'ready' | 'error';
-    body: string | null;
-  }>({ status: 'idle', body: null });
+  // Warm the entry with a normal same-origin fetch before handing it to the
+  // iframe. A cold first navigation can commit a blank document (and a srcDoc
+  // would lose the document URL, which ORB needs for its same-origin assets),
+  // so the frame only starts once the entry actually answers 200.
+  const [entryWarm, setEntryWarm] = useState(false);
+  const [frameReady, setFrameReady] = useState(false);
+  const [frameAttempt, setFrameAttempt] = useState(0);
+  const frameReadyRef = useRef(false);
+  const retriedForRef = useRef<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -315,39 +315,43 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
     };
   }, [url]);
 
-  const current = data?.entries.find((entry) => entry.url === selected) ?? null;
-  const currentIsHtml = Boolean(current
-    && (current.mimeType === 'text/html' || /\.html?$/iu.test(current.path)));
-
   useEffect(() => {
-    setHtmlEntry({ status: 'idle', body: null });
-    if (!selected || !currentIsHtml) return;
+    setEntryWarm(false);
+    if (!selected) return;
     let cancelled = false;
-    const load = async (attempt: number): Promise<void> => {
+    const warm = async (attempt: number): Promise<void> => {
       if (cancelled) return;
-      setHtmlEntry({ status: 'loading', body: null });
       try {
-        const response = await fetch(selected, {
-          headers: { accept: 'text/html' },
-          cache: 'no-store',
-        });
+        const response = await fetch(selected, { cache: 'no-store' });
         if (!response.ok) throw new Error('entry_unavailable');
-        const body = await response.text();
-        if (!cancelled) setHtmlEntry({ status: 'ready', body });
+        if (!cancelled) setEntryWarm(true);
       } catch {
         if (cancelled) return;
         if (attempt < 1) {
           await new Promise((resolve) => setTimeout(resolve, 400));
-          return load(attempt + 1);
+          return warm(attempt + 1);
         }
-        setHtmlEntry({ status: 'error', body: null });
+        // Let the frame try anyway; the watchdog below retries once more.
+        if (!cancelled) setEntryWarm(true);
       }
     };
-    void load(0);
+    void warm(0);
     return () => {
       cancelled = true;
     };
-  }, [currentIsHtml, reloadKey, selected]);
+  }, [reloadKey, selected]);
+
+  useEffect(() => {
+    setFrameReady(false);
+    frameReadyRef.current = false;
+    if (!entryWarm) return;
+    const timer = window.setTimeout(() => {
+      if (frameReadyRef.current || retriedForRef.current === selected) return;
+      retriedForRef.current = selected;
+      setFrameAttempt((attempt) => attempt + 1);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [entryWarm, selected]);
 
   if (state === 'loading') {
     return (
@@ -366,6 +370,7 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
     );
   }
 
+  const current = data.entries.find((entry) => entry.url === selected) ?? null;
   return (
     <div className={styles.archive}>
       <div className={styles.archiveBar}>
@@ -393,45 +398,34 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
         </nav>
         {selected ? (
           <div className={styles.archiveFrameWrap}>
-            {currentIsHtml ? (
-              htmlEntry.status === 'ready' && htmlEntry.body !== null ? (
+            {entryWarm ? (
+              <>
                 <iframe
+                  key={`${selected}:${frameAttempt}`}
                   className={styles.archiveFrame}
-                  srcDoc={htmlEntry.body}
+                  src={frameAttempt === 0
+                    ? selected
+                    : `${selected}${selected.includes('?') ? '&' : '?'}odRetry=${frameAttempt}`}
                   title={current?.name ?? name ?? copy.files}
                   {...frameProps(current?.name ?? null)}
                   referrerPolicy="no-referrer"
+                  onLoad={() => {
+                    frameReadyRef.current = true;
+                    setFrameReady(true);
+                  }}
                 />
-              ) : (
-                <div className={styles.archiveFrameOverlay} role="status" aria-live="polite">
-                  {htmlEntry.status === 'error' ? (
-                    <>
-                      <p className={styles.stateTitle}>{copy.openFailedTitle}</p>
-                      <p className={styles.stateBody}>{copy.openFailedBody}</p>
-                      <button
-                        type="button"
-                        className={styles.secondaryAction}
-                        onClick={() => setReloadKey((key) => key + 1)}
-                      >
-                        {copy.retry}
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <p className={styles.stateBody}>{copy.loading}</p>
-                      <p className={styles.stateBody}>{copy.loadingHint}</p>
-                    </>
-                  )}
-                </div>
-              )
+                {frameReady ? null : (
+                  <div className={styles.archiveFrameOverlay} role="status" aria-live="polite">
+                    <p className={styles.stateBody}>{copy.loading}</p>
+                    <p className={styles.stateBody}>{copy.loadingHint}</p>
+                  </div>
+                )}
+              </>
             ) : (
-              <iframe
-                className={styles.archiveFrame}
-                src={selected}
-                title={current?.name ?? name ?? copy.files}
-                {...frameProps(current?.name ?? null)}
-                referrerPolicy="no-referrer"
-              />
+              <div className={styles.archiveFrameOverlay} role="status" aria-live="polite">
+                <p className={styles.stateBody}>{copy.loading}</p>
+                <p className={styles.stateBody}>{copy.loadingHint}</p>
+              </div>
             )}
           </div>
         ) : (

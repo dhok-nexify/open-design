@@ -359,7 +359,9 @@
 .present-overlay .present-exit-btn:focus-visible {
   opacity: 1;
   color: #fff;
-  background: rgba(0, 0, 0, 0.68);
+  /* background-color, not the shorthand: the shorthand would drop the
+     CSS-drawn X and recreate the "empty black circle" while hovered. */
+  background-color: rgba(0, 0, 0, 0.68);
 }
 .present-overlay .present-exit-btn:focus-visible {
   outline: 2px solid var(--accent);
