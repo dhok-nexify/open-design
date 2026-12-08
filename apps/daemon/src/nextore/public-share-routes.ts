@@ -386,7 +386,10 @@ async function loadArchiveUncached(
     order,
     sizes,
     entryPath,
-    fingerprint,
+    // A descriptor without size/mtime/hash/version cannot prove the bytes did
+    // not change. Give each load its own seed so a client can never revalidate
+    // an old entry with a stale ETag.
+    fingerprint: cacheable ? fingerprint : fingerprint + '\u0000' + randomBytes(8).toString('hex'),
     mounts,
     expiresAt: cacheable ? now + ARCHIVE_TTL_MS : now,
   };

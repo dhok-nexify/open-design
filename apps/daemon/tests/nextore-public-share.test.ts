@@ -747,6 +747,37 @@ describe('public share routes', () => {
     expect(asset.status).toBe(404);
   });
 
+  it('does not reuse an ETag when the descriptor cannot prove byte identity', async () => {
+    const zip = new JSZip();
+    zip.file('index.html', '<html><body>Volatile</body></html>');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-volatile.zip',
+        previewOnly: true,
+        expiresAt: null,
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+
+    const first = await fetch(base + '/api/public-share/key-volatile/archive/index.html');
+    expect(first.status).toBe(200);
+    const firstEtag = first.headers.get('etag');
+    expect(firstEtag).toBeTruthy();
+
+    const second = await fetch(base + '/api/public-share/key-volatile/archive/index.html');
+    expect(second.status).toBe(200);
+    expect(second.headers.get('etag')).not.toBe(firstEtag);
+
+    const conditional = await fetch(base + '/api/public-share/key-volatile/archive/index.html', {
+      headers: { 'if-none-match': firstEtag as string },
+    });
+    expect(conditional.status).toBe(200);
+  });
+
   it('refuses ZIP entries that escape the archive root', async () => {
     const zip = new JSZip();
     zip.file('index.html', '<html></html>');
