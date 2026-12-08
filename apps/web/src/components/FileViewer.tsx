@@ -66,7 +66,6 @@ import {
   type ShareStatus,
   type WorkspaceCollabContext,
   type ProjectPreviewUrlResponse,
-  type ProjectPreviewReferenceReport,
 } from '@open-design/contracts';
 import { PREVIEW_OBSERVABILITY_HOST_STATE_MESSAGE_TYPE } from '@open-design/contracts/runtime/preview-observability';
 import { PREVIEW_URL_GUARD_MAX_HTML_BYTES } from '@open-design/contracts/runtime/preview-guards';
@@ -2474,9 +2473,7 @@ export function LiveArtifactViewer({
           onClick={() => setInTabPresent(false)}
           title={t('common.exitFullscreen')}
           aria-label={t('common.exitFullscreen')}
-        >
-          <Icon name="close" size={18} strokeWidth={2.2} />
-        </button>
+        />
       ) : null}
       <div className="viewer-toolbar">
         <div className="viewer-toolbar-left">
@@ -11100,17 +11097,14 @@ function HtmlViewer({
     urlPreviewBaseIdentity,
     workspaceActive,
   ]);
-  const [referenceReport, setReferenceReport] = useState<ProjectPreviewReferenceReport | null>(null);
   useEffect(() => {
     if (!activePreviewPlan?.reportUrl) {
-      setReferenceReport(null);
       setReferenceReportPowered(null);
       return;
     }
     const controller = new AbortController();
     void fetchProjectPreviewReferenceReport(activePreviewPlan.reportUrl, controller.signal).then((report) => {
       if (controller.signal.aborted) return;
-      setReferenceReport(report);
       setReferenceReportPowered({
         file: file.name,
         required: report?.requiresPoweredPreview === true,
@@ -11118,9 +11112,6 @@ function HtmlViewer({
     });
     return () => controller.abort();
   }, [activePreviewPlan?.reportUrl]);
-  const referenceIssueCount =
-    (referenceReport?.missing.length ?? 0) + (referenceReport?.invalid.length ?? 0);
-  const firstReferenceIssue = referenceReport?.missing[0] ?? referenceReport?.invalid[0] ?? null;
 
   useEffect(() => {
     if (!activePreviewPlan?.baseHref || typeof activePreviewPlan.expiresAt !== 'number') return;
@@ -18342,23 +18333,6 @@ function HtmlViewer({
             </div>
       </>)}
       <div className="viewer-body" ref={previewBodyRef}>
-        {referenceIssueCount > 0 ? (
-          <div
-            className="viewer-reference-warning"
-            role="status"
-            title={firstReferenceIssue
-              ? t('fileViewer.previewAssetBlockedDetail', {
-                filePath: firstReferenceIssue.projectPath ?? firstReferenceIssue.raw,
-              })
-              : t('fileViewer.previewAssetBlockedTitle')}
-            data-od-reference-missing={referenceReport?.missing.length ?? 0}
-            data-od-reference-invalid={referenceReport?.invalid.length ?? 0}
-          >
-            <span aria-hidden="true">⚠</span>
-            <span>{referenceIssueCount}</span>
-            <span className="sr-only">{t('fileViewer.previewAssetBlockedTitle')}</span>
-          </div>
-        ) : null}
         {initialPreviewLoading ? (
           <FileViewerLoadingSkeleton />
         ) : (
@@ -18953,9 +18927,7 @@ function HtmlViewer({
             onClick={() => closeInTabPresentation()}
             title={t('fileViewer.exitPresentation')}
             aria-label={t('fileViewer.exitPresentation')}
-          >
-            <Icon name="close" size={18} strokeWidth={2.2} />
-          </button>
+          />
           {/* Lives INSIDE the overlay (not a body-portaled toast) so it stays
               visible when the overlay is the fullscreen element — a sibling
               toast would be clipped out of the fullscreen render. */}

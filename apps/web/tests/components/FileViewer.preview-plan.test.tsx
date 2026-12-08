@@ -82,8 +82,5 @@ describe('FileViewer preview plan', () => {
     await waitFor(() => {
       expect(frame.getAttribute('src')).toContain('/api/projects/project-1/preview/scope-1/index.html');
     });
-    const warning = await screen.findByTitle(/assets\/missing\.png/);
-    expect(warning.textContent).toContain('1');
-    expect(warning.getAttribute('data-od-reference-missing')).toBe('1');
   });
 });
