@@ -275,6 +275,7 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
   // so the frame only starts once the entry actually answers 200.
   const [entryWarm, setEntryWarm] = useState(false);
   const [frameReady, setFrameReady] = useState(false);
+  const [frameTimedOut, setFrameTimedOut] = useState(false);
   const [frameAttempt, setFrameAttempt] = useState(0);
   const frameReadyRef = useRef(false);
   const retriedForRef = useRef<string | null>(null);
@@ -342,16 +343,28 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
   }, [reloadKey, selected]);
 
   useEffect(() => {
+    retriedForRef.current = null;
+    setFrameTimedOut(false);
+    setFrameReady(false);
+    frameReadyRef.current = false;
+  }, [selected]);
+
+  useEffect(() => {
     setFrameReady(false);
     frameReadyRef.current = false;
     if (!entryWarm) return;
     const timer = window.setTimeout(() => {
-      if (frameReadyRef.current || retriedForRef.current === selected) return;
-      retriedForRef.current = selected;
-      setFrameAttempt((attempt) => attempt + 1);
+      if (frameReadyRef.current) return;
+      if (retriedForRef.current !== selected) {
+        // A second navigation is the reliable fallback observed in the field.
+        retriedForRef.current = selected;
+        setFrameAttempt((attempt) => attempt + 1);
+        return;
+      }
+      setFrameTimedOut(true);
     }, 6000);
     return () => window.clearTimeout(timer);
-  }, [entryWarm, selected]);
+  }, [entryWarm, frameAttempt, selected]);
 
   if (state === 'loading') {
     return (
@@ -412,9 +425,27 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
                   onLoad={() => {
                     frameReadyRef.current = true;
                     setFrameReady(true);
+                    setFrameTimedOut(false);
                   }}
                 />
-                {frameReady ? null : (
+                {frameReady ? null : frameTimedOut ? (
+                  <div className={styles.archiveFrameOverlay} role="alert">
+                    <p className={styles.stateTitle}>{copy.openFailedTitle}</p>
+                    <p className={styles.stateBody}>{copy.openFailedBody}</p>
+                    <button
+                      type="button"
+                      className={styles.primaryAction}
+                      onClick={() => {
+                        retriedForRef.current = null;
+                        setFrameTimedOut(false);
+                        setFrameAttempt(0);
+                        setReloadKey((key) => key + 1);
+                      }}
+                    >
+                      {copy.retry}
+                    </button>
+                  </div>
+                ) : (
                   <div className={styles.archiveFrameOverlay} role="status" aria-live="polite">
                     <p className={styles.stateBody}>{copy.loading}</p>
                     <p className={styles.stateBody}>{copy.loadingHint}</p>
