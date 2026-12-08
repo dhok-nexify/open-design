@@ -345,6 +345,91 @@ describe("DesignFilesPanel thumbnail preview base", () => {
   });
 });
 
+describe("DesignFilesPanel thumbnail authored base", () => {
+  it("keeps an authored base instead of overriding it with the scope", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/preview-url")) {
+        return Response.json({
+          url: "/api/projects/lazy-render-project/preview/scope-1/index.html",
+          file: "index.html",
+          csp: "connect-src 'none'",
+          iframeSandbox: "allow-scripts",
+          opaqueOrigin: true,
+          expiresAt: Date.now() + 300_000,
+          transport: "url-load",
+          reportUrl: "/api/projects/lazy-render-project/preview-report/scope-1/index.html",
+          baseHref: "/api/projects/lazy-render-project/preview/scope-1/",
+        });
+      }
+      return new Response(
+        '<!doctype html><html><head><base href="https://cdn.example/app/"><link rel="stylesheet" href="styles.css"></head><body>page</body></html>',
+        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel(nestedHtmlFiles(1));
+
+    intersectAll(".df-thumb-scale-host");
+
+    await waitFor(() => {
+      const frame = document.querySelector<HTMLIFrameElement>(
+        'iframe[title="ja/plugins/p1/index.html"]',
+      );
+      expect(frame?.srcdoc).toContain('<base href="https://cdn.example/app/">');
+      expect(frame?.srcdoc).not.toContain(
+        '<base href="/api/projects/lazy-render-project/preview/scope-1/ja/plugins/p1/"',
+      );
+    });
+  });
+});
+
+describe("DesignFilesPanel thumbnail root-relative refs", () => {
+  it("rewrites confirmed root-relative asset refs to document-relative", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/preview-url")) {
+        return Response.json({
+          url: "/api/projects/lazy-render-project/preview/scope-1/index.html",
+          file: "index.html",
+          csp: "connect-src 'none'",
+          iframeSandbox: "allow-scripts",
+          opaqueOrigin: true,
+          expiresAt: Date.now() + 300_000,
+          transport: "url-load",
+          reportUrl: "/api/projects/lazy-render-project/preview-report/scope-1/index.html",
+          baseHref: "/api/projects/lazy-render-project/preview/scope-1/",
+        });
+      }
+      return new Response(
+        '<!doctype html><html><head><link rel="stylesheet" href="/assets/app.css"></head><body>page</body></html>',
+        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel([
+      ...nestedHtmlFiles(1),
+      {
+        name: "assets/app.css",
+        path: "assets/app.css",
+        type: "file",
+        size: 100,
+        mtime: BASE_MTIME,
+        kind: "code",
+        mime: "text/css",
+      },
+    ]);
+
+    intersectAll(".df-thumb-scale-host");
+
+    await waitFor(() => {
+      const frame = document.querySelector<HTMLIFrameElement>(
+        'iframe[title="ja/plugins/p1/index.html"]',
+      );
+      expect(frame?.srcdoc).toContain('href="../../../assets/app.css"');
+      expect(frame?.srcdoc).not.toContain('href="/assets/app.css"');
+    });
+  });
+});
+
 describe("DesignFilesPanel incremental grid rendering", () => {
   it("renders at most 48 page cards initially for 500 files and grows on sentinel intersection", () => {
     const { fetchMock } = pendingFetchMock();

@@ -15,6 +15,7 @@ import {
 } from '../collab/workspace-identity';
 import { useProjectCollabContext } from '../collab/collab-context';
 import { buildSrcdoc } from '../runtime/srcdoc';
+import { normalizeRootRelativeProjectAssetRefs } from './file-viewer-preview-assets';
 import type { LiveArtifactWorkspaceEntry, ProjectFile, ProjectFileKind, ProjectFolder } from '../types';
 import {
   createFileSystemReadError,
@@ -763,6 +764,13 @@ export function DesignFilesPanel({
     }
     return counts;
   }, [files]);
+  // Root-relative refs (`/assets/x.css`) resolve against the origin, not a
+  // <base> path, so the thumbnail rewrites confirmed project paths to be
+  // document-relative before injecting the preview scope base.
+  const projectFilePathSet = useMemo(
+    () => new Set(files.flatMap((file) => (typeof file.path === 'string' ? [file.path] : []))),
+    [files],
+  );
 
   // Prune selections that no longer exist in the current file list
   // (e.g. after a refresh or delete within the same project).
@@ -1122,6 +1130,7 @@ export function DesignFilesPanel({
             projectId={projectId}
             file={f}
             filesRefreshKey={filesRefreshKey}
+            projectFilePathSet={projectFilePathSet}
           />
         </button>
         <div className="df-card-meta">
@@ -2109,11 +2118,12 @@ async function loadThumbnailPreviewScopeRoot(
 
 // A self-contained thumbnail needs no capability base; only pages that pull
 // relative project assets must resolve one (one request per grid, cached).
-const THUMBNAIL_RELATIVE_ASSET_RE = /<(?:script|link|img|source|video|audio|iframe|use)\b[^>]*\b(?:src|href|poster|data)\s*=\s*["']?(?!https?:|data:|blob:|mailto:|#|\/\/)/iu;
+const THUMBNAIL_RELATIVE_ASSET_RE = /<(?:script|link|img|source|video|audio|iframe|object|embed|input|use)\b[^>]*\b(?:src|href|poster|data)\s*=\s*["']?(?!https?:|data:|blob:|mailto:|#|\/\/)/iu;
+const THUMBNAIL_RELATIVE_CSS_URL_RE = /(?:url\(\s*['"]?(?!https?:|data:|blob:|#|\/\/)|@import\s)/iu;
 
 function htmlReferencesProjectSubresources(html: string): boolean {
   if (THUMBNAIL_RELATIVE_ASSET_RE.test(html)) return true;
-  return /(?:url\(\s*['"]?(?:\/|\.{1,2}\/)|@import\s)/iu.test(html);
+  return THUMBNAIL_RELATIVE_CSS_URL_RE.test(html);
 }
 
 function thumbnailBaseFromScopeRoot(scopeRoot: string, fileName: string): string {
@@ -2137,10 +2147,12 @@ function HtmlCardThumbnail({
   projectId,
   file,
   filesRefreshKey,
+  projectFilePathSet,
 }: {
   projectId: string;
   file: ProjectFile;
   filesRefreshKey: number;
+  projectFilePathSet: ReadonlySet<string>;
 }) {
   const {
     workspaceContext,
@@ -2169,6 +2181,9 @@ function HtmlCardThumbnail({
   const baseHref = thumbnailScope.root
     ? thumbnailBaseFromScopeRoot(thumbnailScope.root, file.name)
     : projectRawUrl(projectId, baseDirForFile(file.name), workspaceContext);
+  const normalizeThumbnailSource = (source: string): string => (
+    normalizeRootRelativeProjectAssetRefs(source, file.name, projectFilePathSet)
+  );
   const [srcDoc, setSrcDoc] = useState<string | null>(() => {
     if (!thumbnailIdentity) return null;
     const source =
@@ -2181,7 +2196,9 @@ function HtmlCardThumbnail({
       ?? getHtmlThumbnailSource(thumbnailIdentity);
     // A thumbnail never owns playback. Only marked motion videos wait for a
     // host grant, which this static card intentionally never provides.
-    return source === null ? null : buildSrcdoc(source, { baseHref, motionPreview: true });
+    return source === null
+      ? null
+      : buildSrcdoc(normalizeThumbnailSource(source), { baseHref, motionPreview: true });
   });
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState<number | null>(null);
@@ -2240,11 +2257,12 @@ function HtmlCardThumbnail({
       )?.source
       ?? getHtmlThumbnailSource(thumbnailIdentity);
     if (cachedSource !== null) {
-      if (htmlReferencesProjectSubresources(cachedSource) && !thumbnailScope.settled) {
+      const prepared = normalizeThumbnailSource(cachedSource);
+      if (htmlReferencesProjectSubresources(prepared) && !thumbnailScope.settled) {
         setThumbnailNeedsScope(true);
         return;
       }
-      setSrcDoc(buildSrcdoc(cachedSource, { baseHref, motionPreview: true }));
+      setSrcDoc(buildSrcdoc(prepared, { baseHref, motionPreview: true }));
       return;
     }
     // Only an actual network load waits for viewport proximity (cached
@@ -2264,11 +2282,12 @@ function HtmlCardThumbnail({
         },
       ).then((html) => {
           if (cancelled || html === null) return;
-          if (htmlReferencesProjectSubresources(html) && !thumbnailScope.settled) {
+          const prepared = normalizeThumbnailSource(html);
+          if (htmlReferencesProjectSubresources(prepared) && !thumbnailScope.settled) {
             setThumbnailNeedsScope(true);
             return;
           }
-          const nextSrcDoc = buildSrcdoc(html, { baseHref, motionPreview: true });
+          const nextSrcDoc = buildSrcdoc(prepared, { baseHref, motionPreview: true });
           if (!cancelled) setSrcDoc(nextSrcDoc);
         })
         .catch(() => {
