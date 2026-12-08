@@ -346,8 +346,23 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
   return (
     <div className={styles.archive}>
       <div className={styles.archiveBar}>
-        <span>{data.entries.length} {copy.files}</span>
-        {data.truncated ? <span className={styles.archiveNote}>{copy.archiveTruncated}</span> : null}
+        <span className={styles.archiveCount}>{data.entries.length} {copy.files}</span>
+        <span className={styles.archiveCurrent} title={current?.path ?? undefined}>
+          {current?.path ?? ''}
+        </span>
+        <span className={styles.archiveBarActions}>
+          {data.truncated ? <span className={styles.archiveNote}>{copy.archiveTruncated}</span> : null}
+          {selected ? (
+            <a
+              className={styles.archiveOpen}
+              href={selected}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              {copy.openPage}
+            </a>
+          ) : null}
+        </span>
       </div>
       <div className={styles.archiveBody}>
         <nav className={styles.archiveList} aria-label={copy.files}>
@@ -644,6 +659,17 @@ export function PublicSharePage() {
                 <span aria-hidden="true">·</span>
                 <span className={styles.expiry}>{copy.expires} {expiryLabel}</span>
               </>
+            ) : null}
+            {!isFolder && view.data.contentUrl
+              && ['html', 'pdf', 'image', 'video'].includes(shareFileKind(view.data.fileName)) ? (
+              <a
+                className={styles.headOpen}
+                href={view.data.contentUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                {copy.openPage}
+              </a>
             ) : null}
             {!view.data.previewOnly && !isFolder && view.data.contentUrl ? (
               <a
@@ -951,8 +977,11 @@ export function PublicSharePage() {
                 className={styles.navButton}
                 onClick={() => setOpenItem(null)}
                 aria-label={copy.close}
+                autoFocus
               >
-                ×
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
+                </svg>
               </button>
             </div>
           </div>
