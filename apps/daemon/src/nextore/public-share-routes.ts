@@ -201,6 +201,8 @@ interface ArchiveRecord {
   order: string[];
   sizes: Map<string, number>;
   entryPath: string | null;
+  // Descriptor identity: changes whenever the archive bytes may have changed.
+  fingerprint: string;
   // Prefixes (ending in '/') where a nested archive was mounted. Root-relative
   // references inside those trees resolve against the nested mount, not the
   // outer archive root.
@@ -384,6 +386,7 @@ async function loadArchiveUncached(
     order,
     sizes,
     entryPath,
+    fingerprint,
     mounts,
     expiresAt: cacheable ? now + ARCHIVE_TTL_MS : now,
   };
@@ -523,6 +526,27 @@ function archiveRootScope(
   };
 }
 
+function archiveSpaFallback(record: ArchiveRecord, entryPath: string): string | null {
+  let directory = entryPath.includes('/') ? entryPath.slice(0, entryPath.lastIndexOf('/')) : '';
+  for (;;) {
+    const candidate = directory ? directory + '/index.html' : 'index.html';
+    if (record.entries.has(candidate)) return candidate;
+    if (!directory) return null;
+    const cut = directory.lastIndexOf('/');
+    directory = cut === -1 ? '' : directory.slice(0, cut);
+  }
+}
+
+function archiveEntryEtag(record: ArchiveRecord, entryPath: string, size: number): string {
+  return '"' + createHash('sha1')
+    .update(record.fingerprint)
+    .update('\u0000')
+    .update(entryPath)
+    .update('\u0000')
+    .update(String(size))
+    .digest('hex') + '"';
+}
+
 async function sendArchiveEntry(
   res: Response,
   key: string,
@@ -531,15 +555,39 @@ async function sendArchiveEntry(
   token: string | null,
   edition: Edition,
   connectSrc?: string,
+  ifNoneMatch?: string,
+  acceptHtml?: boolean,
 ): Promise<void> {
-  const entry = record.entries.get(entryPath);
+  let resolvedPath = entryPath;
+  let entry = record.entries.get(resolvedPath);
   if (!entry) {
-    res.status(404).json({ error: 'entry_not_found' });
-    return;
+    // A client-side route (`/app/users/42`) is not a file. A navigation falls
+    // back to the nearest index.html so a refresh keeps the SPA alive; asset
+    // requests still 404 rather than receiving HTML.
+    const fallback = acceptHtml === true ? archiveSpaFallback(record, entryPath) : null;
+    if (!fallback) {
+      res.status(404).json({ error: 'entry_not_found' });
+      return;
+    }
+    resolvedPath = fallback;
+    entry = record.entries.get(fallback);
+    if (!entry) {
+      res.status(404).json({ error: 'entry_not_found' });
+      return;
+    }
   }
-  const size = record.sizes.get(entryPath) ?? 0;
+  const size = record.sizes.get(resolvedPath) ?? 0;
   if (size > ARCHIVE_MAX_ENTRY_BYTES) {
     res.status(413).json({ error: 'archive_entry_too_large' });
+    return;
+  }
+  // Every entry stays revalidated (revocation must win), but an unchanged
+  // entry answers 304 without paying for another decompression.
+  const etag = archiveEntryEtag(record, resolvedPath, size);
+  res.setHeader('etag', etag);
+  res.setHeader('cache-control', 'private, no-cache');
+  if (ifNoneMatch && ifNoneMatch.split(',').map((value) => value.trim()).includes(etag)) {
+    res.status(304).end();
     return;
   }
   let body: Buffer;
@@ -553,23 +601,23 @@ async function sendArchiveEntry(
     res.status(413).json({ error: 'archive_entry_too_large' });
     return;
   }
-  const mimeType = mimeTypeFor(entryPath);
-  const directory = entryPath.includes('/')
-    ? entryPath.slice(0, entryPath.lastIndexOf('/'))
+  const mimeType = mimeTypeFor(resolvedPath);
+  const directory = resolvedPath.includes('/')
+    ? resolvedPath.slice(0, resolvedPath.lastIndexOf('/'))
     : '';
   const archivePrefix = archiveBasePath(key, token, '').replace(/\/$/u, '');
-  const { known, urlPrefix } = archiveRootScope(entryPath, record, archivePrefix);
+  const { known, urlPrefix } = archiveRootScope(resolvedPath, record, archivePrefix);
   if (/^text\/html(?:;|$)/iu.test(mimeType)) {
     let html = injectDocumentSupport(
       body.toString('utf8'),
       archiveBasePath(key, token, directory),
       directory,
     );
-    html = rewriteInlineJavaScriptUrls(html, entryPath, known, urlPrefix, []);
+    html = rewriteInlineJavaScriptUrls(html, resolvedPath, known, urlPrefix, []);
     body = Buffer.from(html, 'utf8');
   } else if (/^(?:text|application)\/(?:javascript|ecmascript)(?:;|$)/iu.test(mimeType)) {
     body = Buffer.from(
-      rewriteJavaScriptUrls(body.toString('utf8'), entryPath, known, urlPrefix, []),
+      rewriteJavaScriptUrls(body.toString('utf8'), resolvedPath, known, urlPrefix, []),
       'utf8',
     );
   } else if (/^text\/css(?:;|$)/iu.test(mimeType)) {
@@ -581,7 +629,6 @@ async function sendArchiveEntry(
       'utf8',
     );
   }
-  res.setHeader('cache-control', 'no-store');
   res.setHeader('content-type', mimeType);
   res.setHeader('content-length', String(body.length));
   res.setHeader('content-disposition', 'inline');
@@ -973,19 +1020,34 @@ export function registerNextorePublicShareRoutes(
     token: string | null,
     relativePath: string,
     connectSrc?: string,
+    ifNoneMatch?: string,
+    acceptHtml?: boolean,
   ): Promise<void> => {
     if (!allowArchiveRead(key)) {
-      res.status(429).json({ error: 'archive_rate_limited' });
+      // Entry URLs are loaded as scripts/styles; a JSON body would be turned
+      // into an opaque ORB block. Plain text keeps the failure legible.
+      res.setHeader('retry-after', '60');
+      res.status(429).type('text/plain').send('archive_rate_limited');
       return;
     }
     if (!acquireArchiveRead(key)) {
       res.setHeader('retry-after', '2');
-      res.status(429).json({ error: 'archive_busy' });
+      res.status(429).type('text/plain').send('archive_busy');
       return;
     }
     try {
       const record = await openArchive(deps.client, key, passwordForToken(key, token));
-      await sendArchiveEntry(res, key, record, relativePath, token, deps.edition, connectSrc);
+      await sendArchiveEntry(
+        res,
+        key,
+        record,
+        relativePath,
+        token,
+        deps.edition,
+        connectSrc,
+        ifNoneMatch,
+        acceptHtml,
+      );
     } catch (error) {
       res.status(statusFor(error)).json(failure(deps.client, key, error));
     } finally {
@@ -1006,7 +1068,15 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_archive_path' });
       return;
     }
-    await serveArchiveEntry(res, key, String(params[1] ?? ''), relativePath, shareConnectSource(req, key));
+    await serveArchiveEntry(
+      res,
+      key,
+      String(params[1] ?? ''),
+      relativePath,
+      shareConnectSource(req, key),
+      typeof req.get('if-none-match') === 'string' ? req.get('if-none-match') : undefined,
+      /text\/html/iu.test(req.get('accept') ?? '') || req.get('sec-fetch-dest') === 'document',
+    );
   });
 
   app.get(/^\/api\/public-share\/([^/]+)\/archive\/(.+)$/u, async (req, res: Response) => {
@@ -1022,7 +1092,15 @@ export function registerNextorePublicShareRoutes(
       res.status(400).json({ error: 'invalid_archive_path' });
       return;
     }
-    await serveArchiveEntry(res, key, tokenFor(req), relativePath, shareConnectSource(req, key));
+    await serveArchiveEntry(
+      res,
+      key,
+      tokenFor(req),
+      relativePath,
+      shareConnectSource(req, key),
+      typeof req.get('if-none-match') === 'string' ? req.get('if-none-match') : undefined,
+      /text\/html/iu.test(req.get('accept') ?? '') || req.get('sec-fetch-dest') === 'document',
+    );
   });
 
   const serveAsset = async (

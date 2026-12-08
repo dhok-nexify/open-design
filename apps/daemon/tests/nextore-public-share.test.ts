@@ -679,6 +679,74 @@ describe('public share routes', () => {
     expect(describe).toHaveBeenCalledTimes(1);
   });
 
+  it('revalidates an unchanged archive entry with a 304', async () => {
+    const zip = new JSZip();
+    zip.file('index.html', '<html><body>ETag</body></html>');
+    zip.file('assets/app.js', 'console.log("etag");');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-etag.zip',
+        previewOnly: true,
+        expiresAt: null,
+        size: bytes.length,
+        modifiedAt: '2026-12-07T00:00:00.000Z',
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+
+    const first = await fetch(base + '/api/public-share/key-etag/archive/assets/app.js');
+    expect(first.status).toBe(200);
+    const etag = first.headers.get('etag');
+    expect(etag).toBeTruthy();
+    expect(first.headers.get('cache-control')).toBe('private, no-cache');
+    expect(await first.text()).toContain('console.log("etag")');
+
+    const conditional = await fetch(base + '/api/public-share/key-etag/archive/assets/app.js', {
+      headers: { 'if-none-match': etag as string },
+    });
+    expect(conditional.status).toBe(304);
+    expect(await conditional.text()).toBe('');
+  });
+
+  it('serves the nearest index.html for a navigation to a client-side route', async () => {
+    const zip = new JSZip();
+    zip.file('app/index.html', '<html><head><link rel="stylesheet" href="styles.css"></head><body>SPA</body></html>');
+    zip.file('app/styles.css', 'body{color:red}');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const base = await startApp(clientStub({
+      describePublicShare: async () => ({
+        fileName: 'release-spa.zip',
+        previewOnly: true,
+        expiresAt: null,
+        size: bytes.length,
+        modifiedAt: '2026-12-07T00:00:00.000Z',
+      }),
+      fetchPublicShareContent: async () => new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
+    }));
+
+    const navigation = await fetch(base + '/api/public-share/key-spa/archive/app/users/42', {
+      headers: { accept: 'text/html,application/xhtml+xml' },
+    });
+    expect(navigation.status).toBe(200);
+    const html = await navigation.text();
+    expect(html).toContain('SPA');
+    // The document keeps the SPA's own directory as its base, not the virtual
+    // route, so styles.css still resolves.
+    expect(html).toContain('<base href="/api/public-share/key-spa/archive/app/">');
+
+    const asset = await fetch(base + '/api/public-share/key-spa/archive/app/users/42', {
+      headers: { accept: '*/*' },
+    });
+    expect(asset.status).toBe(404);
+  });
+
   it('refuses ZIP entries that escape the archive root', async () => {
     const zip = new JSZip();
     zip.file('index.html', '<html></html>');
