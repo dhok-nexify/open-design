@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../src/i18n';
@@ -87,16 +87,32 @@ function send(frame: HTMLIFrameElement, data: unknown) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 describe('DesignFilesBuildingState', () => {
-  it('previews the real file, busting on BOTH the mtime and the refresh key', () => {
+  it('previews the scoped document, busting on BOTH the mtime and the refresh key', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      url: '/api/projects/p1/preview/scope-1/index.html',
+      file: 'index.html',
+      csp: "connect-src 'none'",
+      iframeSandbox: 'allow-scripts',
+      opaqueOrigin: true,
+      expiresAt: Date.now() + 300_000,
+      transport: 'url-load',
+      reportUrl: '/api/projects/p1/preview-report/scope-1/index.html',
+      baseHref: '/api/projects/p1/preview/scope-1/',
+    })));
     const { container } = renderState();
     const frame = container.querySelector('iframe');
-    const src = frame?.getAttribute('src') ?? '';
 
-    expect(src).toContain('/api/projects/p1/raw/index.html');
+    await waitFor(() => {
+      expect(frame?.getAttribute('src')).toContain('/preview/scope-1/index.html');
+    });
+    const src = frame?.getAttribute('src') ?? '';
+    // The opaque sandbox has no session, so the raw document would 401.
+    expect(src).not.toContain('/raw/index.html');
     expect(src).toContain('v=1756000000123');
     // An agent can rewrite one file twice inside a single mtime tick; without
     // the refresh key the second write would show the first write's bytes.

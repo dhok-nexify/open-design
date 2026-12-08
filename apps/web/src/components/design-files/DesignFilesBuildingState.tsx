@@ -10,7 +10,7 @@ import {
 import { bindMotionPreviewActivity, unbindMotionPreviewActivity } from '../../runtime/motion-preview-activity';
 import { useT } from '../../i18n';
 import { appendResourceQuery } from '../../collab/workspace-identity';
-import { projectRawUrl } from '../../providers/registry';
+import { fetchProjectPreviewPlan, projectRawUrl } from '../../providers/registry';
 import type { WorkspaceCollabContext } from '@open-design/contracts';
 import type { ProjectFile } from '../../types';
 import type { RunProgressStep } from '../../runtime/run-progress';
@@ -99,16 +99,30 @@ export function DesignFilesBuildingState({
   const current = steps[0] ?? null;
   const anchor = current?.anchor ?? null;
 
+  // The frame is an opaque-origin sandbox: a /raw document and its assets
+  // answer 401 there because the requests carry no session. Resolve the
+  // project preview scope document first and keep the raw route only as the
+  // first-paint fallback, exactly like the main preview.
+  const [previewDocumentUrl, setPreviewDocumentUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void fetchProjectPreviewPlan(projectId, file.name, workspaceContext).then((plan) => {
+      if (!cancelled && plan?.url) setPreviewDocumentUrl(plan.url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [file.name, projectId, workspaceContext]);
   const src = useMemo(
     () =>
       appendResourceQuery(
-        projectRawUrl(projectId, file.name, workspaceContext),
+        previewDocumentUrl ?? projectRawUrl(projectId, file.name, workspaceContext),
         // `v` is the established mtime bust; `fr` is the necessary second half —
         // an agent can rewrite the same file twice inside one filesystem mtime
         // tick, and the refresh key moves on every coalesced change batch.
         `v=${Math.round(file.mtime)}&fr=${filesRefreshKey}&odPreviewBridge=buildfocus`,
       ),
-    [projectId, file.name, file.mtime, filesRefreshKey, workspaceContext],
+    [previewDocumentUrl, projectId, file.name, file.mtime, filesRefreshKey, workspaceContext],
   );
 
   const request = useCallback((text: string | null, section: string | null) => {
