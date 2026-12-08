@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import type {
   NextorePublicArchiveDescriptor,
@@ -270,6 +270,13 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
   const [data, setData] = useState<NextorePublicArchiveDescriptor | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [frameReady, setFrameReady] = useState(false);
+  // Some browsers can complete the first iframe navigation without firing a
+  // load event (the pane then stays blank until the user switches entries,
+  // which is really just a second navigation). Watch the first load and
+  // remount the frame once if it never arrives.
+  const [frameAttempt, setFrameAttempt] = useState(0);
+  const frameReadyRef = useRef(false);
+  const retriedForRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!url) {
@@ -308,6 +315,14 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
 
   useEffect(() => {
     setFrameReady(false);
+    frameReadyRef.current = false;
+    if (!selected) return;
+    const timer = window.setTimeout(() => {
+      if (frameReadyRef.current || retriedForRef.current === selected) return;
+      retriedForRef.current = selected;
+      setFrameAttempt((attempt) => attempt + 1);
+    }, 6000);
+    return () => window.clearTimeout(timer);
   }, [selected]);
 
   if (state === 'loading') {
@@ -353,12 +368,18 @@ function ArchivePane({ url, name, copy }: { url: string | null; name: string | n
         {selected ? (
           <div className={styles.archiveFrameWrap}>
             <iframe
+              key={`${selected}:${frameAttempt}`}
               className={styles.archiveFrame}
-              src={selected}
+              src={frameAttempt === 0
+                ? selected
+                : `${selected}${selected.includes('?') ? '&' : '?'}odRetry=${frameAttempt}`}
               title={current?.name ?? name ?? copy.files}
               {...frameProps(current?.name ?? null)}
               referrerPolicy="no-referrer"
-              onLoad={() => setFrameReady(true)}
+              onLoad={() => {
+                frameReadyRef.current = true;
+                setFrameReady(true);
+              }}
             />
             {frameReady ? null : (
               <div className={styles.archiveFrameOverlay} role="status" aria-live="polite">
