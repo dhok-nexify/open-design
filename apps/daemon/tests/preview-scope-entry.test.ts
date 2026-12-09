@@ -16,6 +16,15 @@ describe('preview scope entry resolution', () => {
     expect(registry.resolve('project-1', scope, 7)).toEqual({ workspaceId: 'w1', workspaceMemberId: 'm1' });
   });
 
+  it('never adopts a one-shot minted scope for a live preview', () => {
+    const registry = createProjectPreviewScopeRegistry();
+    const oneShot = registry.mint('project-1', null, { memberId: 7 });
+    const live = registry.acquire('project-1', null, { memberId: 7 });
+    expect(live).not.toBe(oneShot);
+    // The live scope itself is reusable.
+    expect(registry.acquire('project-1', null, { memberId: 7 })).toBe(live);
+  });
+
   it("never reuses one member's reusable scope for another member", () => {
     const registry = createProjectPreviewScopeRegistry();
     const admin = registry.acquire('project-1', null, { memberId: 7 });

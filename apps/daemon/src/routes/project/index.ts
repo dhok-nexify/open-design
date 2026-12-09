@@ -7612,7 +7612,12 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
       const previewMemberId = (res.locals as {
         nextoreSession?: { memberId?: number };
       }).nextoreSession?.memberId;
-      const scope = projectPreviewScopes.mint(
+      // Live preview surfaces (FileViewer, cards, covers, version history) all
+      // read this plan. Minting a fresh scope per read grows the registry by
+      // one entry per card/reload and moves the served base; reuse the live
+      // scope for this project/workspace/member instead. One-shot export
+      // scopes are never adopted (acquire only reuses reusable entries).
+      const scope = projectPreviewScopes.acquire(
         project.id,
         requestContext === null || requestContext === 'missing'
           ? null
@@ -7622,6 +7627,12 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
             },
         typeof previewMemberId === 'number' ? { memberId: previewMemberId } : {},
       );
+      // A long-lived card or paused preview can hit an almost-expired reusable
+      // scope; refresh it on the plan read so the returned URL stays usable.
+      const currentExpiry = projectPreviewScopes.expiresAt(project.id, scope);
+      if (currentExpiry !== undefined && currentExpiry - Date.now() < 5 * 60 * 1000) {
+        projectPreviewScopes.renew(project.id, scope);
+      }
       const expiresAt = projectPreviewScopes.expiresAt(project.id, scope);
       if (expiresAt === undefined) {
         sendApiError(res, 503, 'PREVIEW_SCOPE_NOT_FOUND', 'preview scope not found');

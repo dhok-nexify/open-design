@@ -157,34 +157,36 @@ describe('project preview containment routes', () => {
     expect(await read()).toBe(first);
   });
 
-  // A scope minted for a one-shot job must never be handed to a live preview.
-  // Screenshot/PDF export mints a scope for the render and `revoke`s it in its
-  // `finally`; if a preview were allowed to adopt that scope, the export's
-  // teardown would revoke the very base the preview still serves its assets
-  // from -- blanking the artifact, which is the symptom this whole area exists
-  // to prevent. `preview-url` mints exactly the way an export does, so it
-  // stands in for one here without needing a renderer.
-  it('never reuses a one-shot minted scope for a live preview read', async () => {
+  // One-shot export scopes are isolated at the registry level
+  // (preview-scope-entry.test.ts: acquire never adopts a minted one). At the
+  // HTTP level, repeated live-preview plan reads must share one reusable scope
+  // so a grid of cards does not mint one capability per card.
+  it('reuses one live preview scope for repeated plan reads', async () => {
     const projectId = await createProject();
     await writeProjectFile(projectId, 'index.html', '<html><head></head><body>hi</body></html>');
 
-    const mintResponse = await fetch(
-      `${baseUrl}/api/projects/${projectId}/preview-url?file=index.html`,
-    );
-    expect(mintResponse.ok).toBe(true);
-    const mintedUrl = (await mintResponse.json() as { url: string }).url;
-    const mintedScope = /\/preview\/([^/]+)\//.exec(mintedUrl)?.[1];
-    expect(mintedScope).toBeTruthy();
+    const readScope = async () => {
+      const response = await fetch(
+        `${baseUrl}/api/projects/${projectId}/preview-url?file=index.html`,
+      );
+      expect(response.ok).toBe(true);
+      const url = (await response.json() as { url: string }).url;
+      return /\/preview\/([^/]+)\//.exec(url)?.[1] ?? null;
+    };
 
+    const first = await readScope();
+    const second = await readScope();
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+
+    // The srcDoc bridge path acquires the same live scope.
     const previewResponse = await fetch(
       `${baseUrl}/api/projects/${projectId}/raw/index.html?odPreviewBridge=scroll`,
     );
     expect(previewResponse.ok).toBe(true);
     const previewScope = /<base\b[^>]*href="[^"]*\/preview\/([^/]+)\//i
       .exec(await previewResponse.text())?.[1];
-
-    expect(previewScope).toBeTruthy();
-    expect(previewScope).not.toBe(mintedScope);
+    expect(previewScope).toBe(first);
   });
 
   it('returns a scoped preview URL with sandbox guidance and serves it with an opaque-origin CSP', async () => {

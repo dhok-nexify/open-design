@@ -167,6 +167,19 @@ function useHostVisible(
  * for raw subresources (401/ORB); the scope document serves the right MIME and
  * base. Callers keep their glyph until the URL resolves, then mount the frame.
  */
+// Hover plates, grid cards, and the switcher can ask for the same project's
+// preview document within seconds. The plan endpoint now reuses one live
+// scope, so caching the resolved URL per (project, file) avoids a burst of
+// identical plan requests without changing the served bytes.
+const coverPreviewDocumentCache = new Map<string, { url: string; expiresAt: number }>();
+const coverPreviewDocumentLoads = new Map<string, Promise<string | null>>();
+const COVER_PREVIEW_DOCUMENT_TTL_MS = 5 * 60 * 1000;
+
+export function __resetCoverPreviewDocumentCache(): void {
+  coverPreviewDocumentCache.clear();
+  coverPreviewDocumentLoads.clear();
+}
+
 export function useCoverPreviewDocumentUrl(src: string | undefined): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -186,10 +199,33 @@ export function useCoverPreviewDocumentUrl(src: string | undefined): string | nu
     }
     const projectId = decodeURIComponent(match[1]!);
     const filePath = match[2]!.split('/').map((segment) => decodeURIComponent(segment)).join('/');
+    const key = projectId + '\u0000' + filePath;
+    const cached = coverPreviewDocumentCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      setUrl(cached.url);
+      return;
+    }
     let cancelled = false;
-    void fetchProjectPreviewDocumentUrl(projectId, filePath).then((next) => {
-      if (cancelled) return;
-      setUrl(next ?? appendResourceQuery(src, 'odPreviewBridge=scroll&odPreviewBridge=sandbox'));
+    let load = coverPreviewDocumentLoads.get(key);
+    if (!load) {
+      load = fetchProjectPreviewDocumentUrl(projectId, filePath)
+        .then((next) => {
+          if (next) {
+            coverPreviewDocumentCache.set(key, {
+              url: next,
+              expiresAt: Date.now() + COVER_PREVIEW_DOCUMENT_TTL_MS,
+            });
+            return next;
+          }
+          return appendResourceQuery(src, 'odPreviewBridge=scroll&odPreviewBridge=sandbox');
+        })
+        .finally(() => {
+          if (coverPreviewDocumentLoads.get(key) === load) coverPreviewDocumentLoads.delete(key);
+        });
+      coverPreviewDocumentLoads.set(key, load);
+    }
+    void load.then((resolved) => {
+      if (!cancelled) setUrl(resolved);
     });
     return () => {
       cancelled = true;
