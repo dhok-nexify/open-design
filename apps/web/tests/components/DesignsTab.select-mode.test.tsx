@@ -19,6 +19,7 @@ vi.mock('../../src/collab/useWorkspaceContext', () => ({
 
 vi.mock('../../src/providers/registry', () => ({
   deleteLiveArtifact: vi.fn(),
+  invalidateLiveArtifacts: vi.fn(),
   fetchLiveArtifacts: vi.fn(async () => []),
   fetchProjectFiles: vi.fn(async (projectId: string) => {
     if (projectId === 'project-html-scan') {

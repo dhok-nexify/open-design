@@ -19,7 +19,7 @@ import {
 	projectCoverSnapshotKey,
 	setProjectCoverSnapshot,
 } from "../lib/project-cover-cache";
-import { deleteLiveArtifact, fetchLiveArtifacts, fetchProjectFiles, liveArtifactPreviewUrl } from "../providers/registry";
+import { deleteLiveArtifact, fetchLiveArtifacts, fetchProjectFiles, invalidateLiveArtifacts, liveArtifactPreviewUrl } from "../providers/registry";
 import type {
 	DesignSystemSummary,
 	LiveArtifactSummary,
@@ -386,6 +386,9 @@ export function DesignsTab({
 				});
 			}
 			try {
+				// A manual refresh is the user saying "show me what is there now";
+				// drop the preview snapshots so the scan below re-reads them.
+				if (source === "manual") invalidateLiveArtifacts();
 				await onRefresh();
 			} catch {
 				if (source === "manual") {

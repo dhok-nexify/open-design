@@ -47,6 +47,8 @@ import {
  * another window). One timer for every subscribed surface together.
  */
 const POLL_MS = 10_000;
+/** A remount inside this window reads the cache instead of re-asking. */
+const SUBSCRIBE_FRESH_MS = 15_000;
 
 const EMPTY_SUMMARIES: ReadonlyMap<string, ProjectRunSummary> = new Map();
 const EMPTY_STATUSES: ReadonlyMap<string, ProjectDisplayStatus> = new Map();
@@ -73,6 +75,8 @@ interface Subscription {
  * the project, and blanking the row would flash the default mark and back.
  */
 const summaries = new Map<string, ProjectRunSummary | null>();
+/** When each project last answered successfully; drives subscribe freshness. */
+const lastReadAt = new Map<string, number>();
 /**
  * Projects the server refused (403/404). Asking again on the next tick cannot
  * change the answer, so the poll skips them until a surface subscribes again —
@@ -132,6 +136,7 @@ async function readProject(projectId: string, context: WorkspaceCollabContext | 
     if (result.reason !== 'unavailable') unreadableProjectIds.add(projectId);
     return;
   }
+  lastReadAt.set(projectId, Date.now());
   const next = foldRunsToProjectRunSummaries(
     result.runs,
     result.awaitingInputProjectIds,
@@ -163,11 +168,19 @@ export function releaseProjectRunStatusReads(projectId: string): void {
 }
 
 /** Ask about each id not already being asked about. Answers land as they come. */
-function refresh(ids: Iterable<string>, contextFor: (projectId: string) => WorkspaceCollabContext | null): void {
+function refresh(
+  ids: Iterable<string>,
+  contextFor: (projectId: string) => WorkspaceCollabContext | null,
+  minAgeMs = 0,
+): void {
   for (const projectId of ids) {
     if (unpersistedProjectIds.has(projectId)) continue;
     if (unreadableProjectIds.has(projectId)) continue;
     if (inFlight.has(projectId)) continue;
+    if (minAgeMs > 0) {
+      const at = lastReadAt.get(projectId);
+      if (at !== undefined && Date.now() - at < minAgeMs) continue;
+    }
     inFlight.add(projectId);
     void readProject(projectId, contextFor(projectId)).finally(() => {
       inFlight.delete(projectId);
@@ -246,10 +259,12 @@ function addSubscription(subscription: Subscription): void {
   // A new surface is the healing point: a grant that landed since the refusal
   // is worth one more question.
   for (const projectId of subscription.ids) unreadableProjectIds.delete(projectId);
-  // Always revalidate on subscribe — a surface that comes back shows its last
-  // known answer at once and catches up on whatever moved meanwhile — but
-  // never blank: the cache is only ever replaced, not cleared.
-  refresh(subscription.ids, () => subscription.contextRef.current);
+  // A surface that comes back paints its last known answer at once. Only ask
+  // again when that answer is stale: hover previews and view switches remount
+  // these surfaces constantly, and re-asking on every mount is what turned one
+  // cached status into a request burst. The 10s backstop and RUNS_CHANGED_EVENT
+  // still force a read, so freshness never depends on this path.
+  refresh(subscription.ids, () => subscription.contextRef.current, SUBSCRIBE_FRESH_MS);
   startFeed();
 }
 
@@ -283,6 +298,7 @@ export function acknowledgeProjectCompletion(projectId: string): void {
 export function resetProjectRunStatusStore(): void {
   generation += 1;
   summaries.clear();
+  lastReadAt.clear();
   acknowledged = null;
   inFlight.clear();
   unpersistedProjectIds.clear();

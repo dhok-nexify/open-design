@@ -14,7 +14,8 @@ const context: WorkspaceCollabContext = {
 let workspaceContext: WorkspaceCollabContext | null = context;
 vi.mock('../../src/collab/useWorkspaceContext', () => ({ useWorkspaceContext: () => ({ context: workspaceContext, loading: false }) }));
 vi.mock('../../src/providers/registry', () => ({
-  deleteLiveArtifact: vi.fn(), fetchLiveArtifacts: vi.fn(async () => []),
+  deleteLiveArtifact: vi.fn(), invalidateLiveArtifacts: vi.fn(),
+  fetchLiveArtifacts: vi.fn(async () => []),
   fetchProjectFiles: vi.fn(async () => []), liveArtifactPreviewUrl: () => '/preview',
 }));
 

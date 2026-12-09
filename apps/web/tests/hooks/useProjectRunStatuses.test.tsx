@@ -125,6 +125,20 @@ describe('useProjectRunStatuses — one feed for every surface', () => {
     expect(switcher.result.current.get('p3')).toBe('failed');
   });
 
+  it('answers a quick remount from cache without a second request', async () => {
+    const first = renderHook(() => useProjectRunStatuses(['p1']));
+    await flush();
+    expect(runRequests('p1')).toHaveLength(1);
+    first.unmount();
+
+    // Switching views / hovering remounts these surfaces constantly inside the
+    // freshness window; each remount must not become another request.
+    const second = renderHook(() => useProjectRunStatuses(['p1']));
+    await flush();
+    expect(second.result.current.get('p1')).toBe('running');
+    expect(runRequests('p1')).toHaveLength(1);
+  });
+
   it('hands a remounting surface its last known statuses in the first render', async () => {
     // Leaving a project for Home remounts the rail. It must not start blank
     // and wait for the network again: the feed already knows the answer.
@@ -132,9 +146,9 @@ describe('useProjectRunStatuses — one feed for every surface', () => {
     await flush();
     expect(first.result.current.get('p1')).toBe('running');
     first.unmount();
-    // The coalescing window is one second; a genuine remount after that window
-    // must still revalidate.
-    await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+    // Inside the freshness window a remount reads the cache; once the answer
+    // is stale it must still revalidate.
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
 
     const second = renderHook(() => useProjectRunStatuses(['p1', 'p4']));
     // Synchronously — before any request could have answered.

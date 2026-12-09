@@ -21,6 +21,7 @@ const designsWorkspaceState = vi.hoisted(() => ({
 
 vi.mock('../../src/providers/registry', () => ({
   deleteLiveArtifact: vi.fn(),
+  invalidateLiveArtifacts: vi.fn(),
   fetchLiveArtifacts: vi.fn(async () => []),
   fetchProjectFiles: vi.fn(async () => []),
   liveArtifactPreviewUrl: (projectId: string, artifactId: string) =>

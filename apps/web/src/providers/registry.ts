@@ -2417,6 +2417,35 @@ export async function deleteProjectFolder(
   }
 }
 
+interface LiveArtifactsSnapshot {
+  at: number;
+  data: LiveArtifactSummary[];
+}
+
+/**
+ * Card surfaces (Projects grid, rail previews, hover previews) each ask for
+ * the same project's live artifacts on every mount. Re-reading all of them on
+ * every view switch or hover is pure cost: the payload only changes when the
+ * project's files change. Keep the last answer per project/workspace and serve
+ * it immediately, revalidating in the background once it goes stale.
+ */
+const liveArtifactsSnapshots = new Map<string, LiveArtifactsSnapshot>();
+const LIVE_ARTIFACTS_FRESH_MS = 30_000;
+
+/** Drop the cached previews for one project (or every project) after a write. */
+export function invalidateLiveArtifacts(
+  projectId?: string,
+  workspaceContext?: WorkspaceCollabContext | null,
+): void {
+  if (!projectId) {
+    liveArtifactsSnapshots.clear();
+    return;
+  }
+  liveArtifactsSnapshots.delete(
+    `live-artifacts:${workspaceIdentityCacheKey(workspaceContext)}:${projectId}`,
+  );
+}
+
 export async function fetchLiveArtifacts(
   projectId: string,
   options?: {
@@ -2424,37 +2453,57 @@ export async function fetchLiveArtifacts(
     workspaceContext?: WorkspaceCollabContext | null;
   },
 ): Promise<LiveArtifactSummary[]> {
-  const run = async () => {
-    try {
-      const url = workspaceResourceUrl(
-        `/api/live-artifacts?projectId=${encodeURIComponent(projectId)}`,
-        options?.workspaceContext,
-      );
-      const resp = await fetch(url, {
-        ...(options?.signal ? { signal: options.signal } : {}),
-        ...(options?.workspaceContext
-          ? { headers: workspaceProjectHeaders(options.workspaceContext) }
-          : {}),
-      });
-      if (!resp.ok) return [];
-      const json = (await resp.json()) as {
-        artifacts?: LiveArtifactSummary[];
-        liveArtifacts?: LiveArtifactSummary[];
-      };
-      return json.liveArtifacts ?? json.artifacts ?? [];
-    } catch {
-      return [];
-    }
+  const baseKey = `live-artifacts:${workspaceIdentityCacheKey(options?.workspaceContext)}:${projectId}`;
+  const cached = liveArtifactsSnapshots.get(baseKey);
+  if (cached && Date.now() - cached.at < LIVE_ARTIFACTS_FRESH_MS) {
+    return cached.data;
+  }
+
+  const run = async (signal?: AbortSignal): Promise<LiveArtifactSummary[]> => {
+    const url = workspaceResourceUrl(
+      `/api/live-artifacts?projectId=${encodeURIComponent(projectId)}`,
+      options?.workspaceContext,
+    );
+    const resp = await fetch(url, {
+      ...(signal ? { signal } : {}),
+      ...(options?.workspaceContext
+        ? { headers: workspaceProjectHeaders(options.workspaceContext) }
+        : {}),
+    });
+    if (!resp.ok) throw new Error('live artifacts unavailable');
+    const json = (await resp.json()) as {
+      artifacts?: LiveArtifactSummary[];
+      liveArtifacts?: LiveArtifactSummary[];
+    };
+    const data = json.liveArtifacts ?? json.artifacts ?? [];
+    liveArtifactsSnapshots.set(baseKey, { at: Date.now(), data });
+    return data;
   };
+
+  if (cached) {
+    // Stale-while-revalidate: paint the last preview now, refresh once in the
+    // background. `origin` means "no signal": a card unmount must not abort a
+    // request other surfaces will read.
+    void coalescedGet(baseKey + ':revalidate', async () => {
+      await run();
+    }, 5_000).catch(() => undefined);
+    return cached.data;
+  }
+
   // Foreground consumers keep the existing coalescing contract. Cancellable
   // card scans are background work: sharing their promise would let a hidden
   // EntryShell pane pin or abort the ProjectView request that needs to win
   // during a reopen.
-  if (options?.signal) return run();
-  return coalescedGet(
-    `live-artifacts:${workspaceIdentityCacheKey(options?.workspaceContext)}:${projectId}`,
-    run,
-  );
+  if (options?.signal) {
+    try {
+      return await run(options.signal);
+    } catch {
+      return [];
+    }
+  }
+  // Rejecting on failure keeps the coalescer honest: a failed read is never
+  // cached, so the next mount retries instead of painting an empty grid.
+  return coalescedGet(baseKey, () => run()).catch(() => []);
 }
 
 export async function fetchLiveArtifact(
