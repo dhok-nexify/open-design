@@ -11,6 +11,7 @@ function makeResponse() {
     destroyed: false,
     type: vi.fn(),
     setHeader: vi.fn(),
+    flushHeaders: vi.fn(),
     write: vi.fn(() => true),
     end: vi.fn(),
   });
@@ -26,6 +27,7 @@ describe('message stream writer', () => {
       return false;
     });
     const pending = streamMessages(response as unknown as Response, [message, message]);
+    expect(response.flushHeaders).toHaveBeenCalledOnce();
     expect(response.write).toHaveBeenCalledTimes(1);
     expect(response.end).not.toHaveBeenCalled();
     response.emit('drain');

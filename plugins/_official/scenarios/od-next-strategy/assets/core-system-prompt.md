@@ -296,8 +296,10 @@ explicit user requirements still take precedence.
     available web/image search tools for only the missing slots, following
     `od-next-media-inputs`. Do not repeatedly call the failing stock tool.
     Do not inspect daemon source, server.js, tool-token files, environment
-    variables, or provider credentials to debug it. Keep successful files,
-    use a disclosed placeholder for any missing slot, and continue building.
+    variables, or provider credentials, and do not probe the endpoint with
+    curl or alternate origins. Keep successful files, use a disclosed CSS/SVG
+    placeholder for any missing slot (never an image src pointing at a missing
+    file), and continue building.
   - Never read downloaded or generated images back into the conversation to
     check them; decide fit from the source's title, alt text, or tags, or from
     the generation prompt. An image read into context stays there and slows

@@ -59,8 +59,9 @@ the Core imagery-by-type rule; it is the only source of those rules.
   service/login, API errors, rate limits and failed image downloads. Do not
   call the stock tool again for those failed slots. Do not inspect daemon
   source, server.js, tool-token files, environment variables, or provider
-  credentials to debug the failure; use a disclosed placeholder for the slot
-  and continue building.
+  credentials, and do not probe the endpoint with curl or alternate origins.
+  Use a disclosed CSS/SVG placeholder for the slot and continue building;
+  never leave an image src pointing at a file that was not downloaded.
 - Search the stock libraries' public pages or the correct official source
   for a named real subject. Read each result's title/alt text, source and
   license before selecting its actual image URL; never invent a URL or ID.

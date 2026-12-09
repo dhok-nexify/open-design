@@ -13,6 +13,10 @@ export async function streamMessages(res: Response, messages: readonly ChatMessa
   res.once('close', onClose);
   res.type(MESSAGES_STREAM_CONTENT_TYPE);
   res.setHeader('Cache-Control', 'no-store');
+  // Send the headers before the first (possibly larger-than-highWaterMark)
+  // record. Without this, a client waiting for response headers and a server
+  // waiting for the first drain can both wait on each other.
+  res.flushHeaders?.();
   try {
     let count = 0;
     for (const message of messages) {
