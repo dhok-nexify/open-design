@@ -7942,7 +7942,7 @@ describe('FileViewer SVG artifacts', () => {
     const options = fileVersionPreviewOptions('project-1', 'slides.html', deckSource);
 
     expect(options.deck).toBe(true);
-    expect(options.baseHref).toBe('/api/projects/project-1/raw/');
+    expect(options.baseHref).toBe('http://localhost:3000/api/projects/project-1/raw/');
 
     expect(fileVersionPreviewOptions(
       'project-1',

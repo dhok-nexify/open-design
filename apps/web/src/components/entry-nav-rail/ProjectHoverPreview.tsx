@@ -36,7 +36,11 @@ import {
   resolveProjectCover,
 } from '../../lib/project-cover-pipeline';
 import { mutedMotionCoverUrl } from '../../lib/muted-motion-cover-url';
-import { projectCoverUrl, type ProjectCoverOverride } from '../project-cover';
+import {
+  projectCoverUrl,
+  useCoverPreviewDocumentUrl,
+  type ProjectCoverOverride,
+} from '../project-cover';
 import type { NextoreProjectSpaceBadge } from '../../nextore/workspace-labels';
 import type { Project } from '../../types';
 import { ProjectSpaceBadge } from '../ProjectSpaceBadge';
@@ -188,6 +192,7 @@ function HoverHtmlCover({
   const [srcDoc, setSrcDoc] = useState<string | null>(
     () => (deck ? getCachedDeckCover(src) ?? null : null),
   );
+  const previewUrl = useCoverPreviewDocumentUrl(src);
 
   useEffect(() => {
     setLoaded(false);
@@ -211,7 +216,7 @@ function HoverHtmlCover({
   }, [deck, src, srcDoc]);
 
   if (failed) return <>{glyph}</>;
-  const ready = deck ? srcDoc !== null : true;
+  const ready = deck ? srcDoc !== null : previewUrl !== null;
   const holdingGlyph = !ready || !loaded;
   return (
     <>
@@ -219,7 +224,9 @@ function HoverHtmlCover({
       {ready ? (
         <iframe
           className={`entry-nav-rail__recent-preview-frame${deck ? ' is-deck' : ''}`}
-          {...(deck ? { srcDoc: srcDoc ?? '', sandbox: '' } : { src: mutedMotionCoverUrl(src), sandbox: 'allow-scripts' })}
+          {...(deck
+            ? { srcDoc: srcDoc ?? '', sandbox: '' }
+            : { src: mutedMotionCoverUrl(previewUrl ?? src), sandbox: 'allow-scripts' })}
           title=""
           tabIndex={-1}
           style={holdingGlyph ? HIDDEN_UNTIL_LOADED : undefined}

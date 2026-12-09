@@ -97,7 +97,11 @@ import type { ProjectCollectionClickProps } from '@open-design/contracts/analyti
  *  = home's mixed private/shared, 'drafts' = the member's own private list,
  *  'team' = the全部项目 grid where every card is a team-shared project. */
 export type SpaceKind = 'recent' | 'drafts' | 'team';
-import { projectCoverUrl, type ProjectCoverOverride } from './project-cover';
+import {
+  projectCoverUrl,
+  useCoverPreviewDocumentUrl,
+  type ProjectCoverOverride,
+} from './project-cover';
 
 interface Props {
   projects: Project[];
@@ -2126,6 +2130,7 @@ function VerifiedHtmlCoverFrame({
   diagnostic: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const previewUrl = useCoverPreviewDocumentUrl(src);
   useEffect(() => setFailed(false), [src]);
   // The iframe document load is deferred until the card is near the viewport
   // and one of the shared thumbnail load slots is free, so a large grid
@@ -2137,7 +2142,7 @@ function VerifiedHtmlCoverFrame({
   if (failed) {
     return <span className="recent-projects__card-glyph">{initial}</span>;
   }
-  if (!canLoad) {
+  if (!canLoad || !previewUrl) {
     return (
       <span ref={inViewRef} className="recent-projects__card-glyph">
         {initial}
@@ -2147,7 +2152,7 @@ function VerifiedHtmlCoverFrame({
   return (
     <iframe
       className="recent-projects__thumb-iframe"
-      src={mutedMotionCoverUrl(src)}
+      src={mutedMotionCoverUrl(previewUrl)}
       title=""
       loading="lazy"
       sandbox="allow-scripts"

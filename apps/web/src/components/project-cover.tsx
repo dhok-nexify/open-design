@@ -161,6 +161,43 @@ function useHostVisible(
   return visible;
 }
 
+/**
+ * Resolve a raw cover URL (`/api/projects/:id/raw/...`) to the normalized
+ * preview-scope document. A sandboxed cover iframe has no usable document URL
+ * for raw subresources (401/ORB); the scope document serves the right MIME and
+ * base. Callers keep their glyph until the URL resolves, then mount the frame.
+ */
+export function useCoverPreviewDocumentUrl(src: string | undefined): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setUrl(null);
+    if (!src) return;
+    let parsed: URL;
+    try {
+      parsed = new URL(src, typeof location === 'undefined' ? 'http://open-design.local' : location.href);
+    } catch {
+      setUrl(src);
+      return;
+    }
+    const match = /^\/api\/projects\/([^/]+)\/raw\/(.+)$/u.exec(parsed.pathname);
+    if (!match) {
+      setUrl(src);
+      return;
+    }
+    const projectId = decodeURIComponent(match[1]!);
+    const filePath = match[2]!.split('/').map((segment) => decodeURIComponent(segment)).join('/');
+    let cancelled = false;
+    void fetchProjectPreviewDocumentUrl(projectId, filePath).then((next) => {
+      if (cancelled) return;
+      setUrl(next ?? appendResourceQuery(src, 'odPreviewBridge=scroll&odPreviewBridge=sandbox'));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+  return url;
+}
+
 export function HtmlProjectCoverFrame({
   src,
   initial,

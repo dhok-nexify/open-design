@@ -3429,10 +3429,15 @@ export function fileVersionPreviewOptions(
   fileName: string,
   source: string | null | undefined,
   workspaceContext?: WorkspaceCollabContext | null,
+  baseHrefOverride?: string | null,
 ) {
   return {
     deck: sourceLooksLikeDeckPreview(source),
-    baseHref: projectRawUrl(projectId, baseDirFor(fileName), workspaceContext),
+    // The version preview is a srcdoc document; a root-relative base cannot
+    // resolve there (about:srcdoc has no origin), so pin it absolute. Prefer
+    // the preview scope root when the caller resolved one.
+    baseHref: baseHrefOverride
+      ?? previewRuntimeUrl(projectRawUrl(projectId, baseDirFor(fileName), workspaceContext)),
   };
 }
 
@@ -3441,9 +3446,10 @@ function fileVersionPreviewSrcDoc(
   fileName: string,
   source: string,
   workspaceContext?: WorkspaceCollabContext | null,
+  baseHrefOverride?: string | null,
 ) {
   return buildSrcdoc(source, {
-    ...fileVersionPreviewOptions(projectId, fileName, source, workspaceContext),
+    ...fileVersionPreviewOptions(projectId, fileName, source, workspaceContext, baseHrefOverride),
     previewFocusGuard: true,
   });
 }
@@ -3530,6 +3536,18 @@ function FileVersionManagerModal({
   const { locale, t } = useI18n();
   const analytics = useAnalytics();
   const { workspaceContext } = useProjectCollabContext();
+  const [previewBaseHref, setPreviewBaseHref] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setPreviewBaseHref(null);
+    void fetchProjectPreviewPlan(projectId, file.name, workspaceContext).then((plan) => {
+      if (cancelled) return;
+      if (plan?.baseHref) setPreviewBaseHref(previewRuntimeUrl(plan.baseHref));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [file.name, projectId, workspaceContext]);
   const tRef = useRef(t);
   const [versions, setVersions] = useState<ProjectFileVersion[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -3662,8 +3680,14 @@ function FileVersionManagerModal({
     viewerOnly || !selectedVersion || selectedVersion.current || restoring || loadingContent || !selectedContentMatchesVersion;
   const srcDoc = useMemo(() => {
     if (!selectedContent) return '';
-    return fileVersionPreviewSrcDoc(projectId, file.name, selectedContent);
-  }, [file.name, projectId, selectedContent]);
+    return fileVersionPreviewSrcDoc(
+      projectId,
+      file.name,
+      selectedContent,
+      workspaceContext,
+      previewBaseHref,
+    );
+  }, [file.name, previewBaseHref, projectId, selectedContent, workspaceContext]);
   const frameReady = loadedSrcDoc === srcDoc;
 
   useEffect(() => {
