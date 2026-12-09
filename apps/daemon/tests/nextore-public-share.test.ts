@@ -446,10 +446,13 @@ describe('public share routes', () => {
     zip.file('assets/hero.png', 'png');
     zip.file('data.json', '{"ok":true}');
     zip.file('docs/index.html', '<base href="/app/"><link rel="stylesheet" href="styles/app.css"><style>body{background:url(images/bg.png)}</style><a href="pricing.html">Pricing</a>');
+    zip.file('docs/manifest.json', '{"user":"kept"}');
     zip.file('app/styles/app.css', 'body{color:blue}');
     zip.file('app/images/bg.png', 'png');
     zip.file('app/pricing.html', '<h1>Pricing</h1>');
     zip.file('README.md', '# readme');
+    zip.file('manifest.json', '{}');
+    zip.file('index.html.artifact.json', '{}');
     const bytes = await zip.generateAsync({ type: 'uint8array' });
     const base = await startApp(clientStub({
       describePublicShare: async () => ({
@@ -487,9 +490,17 @@ describe('public share routes', () => {
       'assets/hero.png',
       'data.json',
       'docs/index.html',
+      'docs/manifest.json',
       'index.html',
     ]);
+    expect(listing.entries.map((entry) => entry.path)).not.toContain('manifest.json');
+    expect(listing.entries.map((entry) => entry.path)).not.toContain('index.html.artifact.json');
     expect(listing.truncated).toBe(false);
+
+    const inline = await fetch(base + '/api/public-share/key-zip/content');
+    expect(inline.headers.get('content-disposition')).toBe('inline');
+    const download = await fetch(base + '/api/public-share/key-zip/content?download=1');
+    expect(download.headers.get('content-disposition')).toBe('attachment');
 
     const html = await fetch(base + listing.entryUrl);
     expect(html.status).toBe(200);

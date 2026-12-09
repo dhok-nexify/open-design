@@ -697,6 +697,8 @@ interface Props {
     assistantMessage: ChatMessage,
     recoveryActionType?: TrackingRunRecoveryActionType,
   ) => void;
+  /** Retry the authoritative transcript read after a failed message load. */
+  onRetryTranscript?: () => void;
   /**
    * 宿主这一刻**为什么**接不住报错卡上的恢复动作(OPEND-2821)。
    *
@@ -1395,6 +1397,7 @@ export function ChatPane({
   onDeleteComment,
   onSend,
   onRetry,
+  onRetryTranscript,
   recoveryActionsBlockedReason = null,
   accessError = null,
   retryPendingAssistantId = null,
@@ -4655,6 +4658,17 @@ export function ChatPane({
                           {t('chat.runError.contactSupportCta')}
                         </RunErrorCardAction>
                         <ExportLogsAction />
+                        {accessError === 'messages-unavailable' && onRetryTranscript ? (
+                          <RunErrorCardAction
+                            type="button"
+                            variant="primary"
+                            data-testid="chat-error-retry-transcript"
+                            onClick={onRetryTranscript}
+                          >
+                            <Icon name="refresh" size={11} />
+                            {t('promptTemplates.retry')}
+                          </RunErrorCardAction>
+                        ) : null}
                         {showCloudRetry && retryAssistant && onRetry ? (
                           <RunErrorCardAction
                             type="button"

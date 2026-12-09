@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../src/i18n';
 import { NextoreArtifactDialog } from '../../src/components/nextore/NextoreArtifactDialog';
+import { fetchProjectArtifacts } from '../../src/nextore/artifact-client';
 
 const state = vi.hoisted(() => ({ records: [] as unknown[] }));
 
@@ -82,5 +83,13 @@ describe('NextoreArtifactDialog heading', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     state.records = [];
+  });
+
+  it('offers a retry when the artifact status read fails', async () => {
+    vi.mocked(fetchProjectArtifacts).mockRejectedValueOnce(new Error('module unavailable'));
+    renderDialog('index.html');
+
+    expect(await screen.findByText('Status unavailable')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 });

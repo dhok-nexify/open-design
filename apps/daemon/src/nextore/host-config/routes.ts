@@ -80,7 +80,7 @@ const PROBE_TIMEOUT_MS = 10_000;
 export type ProbeOutcome =
   | { ok: true; status: number }
   | { ok: false; status: number; reason: 'credential_rejected' | 'upstream_error' }
-  | { ok: false; status: 0; reason: 'unreachable' | 'blocked_target' };
+  | { ok: false; status: 0; reason: 'unreachable' | 'blocked_target' | 'protocol_mismatch' };
 
 export type ProbeFn = (input: {
   protocol: HostConfigProtocol;
@@ -215,6 +215,14 @@ export const probeProvider: ProbeFn = async ({ protocol, baseUrl, apiKey }) => {
   } catch {
     return { ok: false, status: 0, reason: 'blocked_target' };
   }
+  // The two wire protocols share a /models surface, so a reachable OpenAI
+  // compatible gateway answered "ok" for an Anthropic Messages channel. The
+  // path is the cheap, deterministic signal available before a model is
+  // chosen; reject the obvious cross-protocol prefixes instead of reporting a
+  // false positive.
+  if (providerProtocolPathMismatch(protocol, url.pathname)) {
+    return { ok: false, status: 0, reason: 'protocol_mismatch' };
+  }
   const address = await resolvePublicAddress(url.hostname);
   if (!address) return { ok: false, status: 0, reason: 'blocked_target' };
   const target = new URL(url.toString());
@@ -259,6 +267,14 @@ export const probeProvider: ProbeFn = async ({ protocol, baseUrl, apiKey }) => {
     req.end();
   });
 };
+
+/** Reject the obvious cross-protocol base paths before probing /models. */
+export function providerProtocolPathMismatch(protocol: string, pathname: string): boolean {
+  if (protocol === 'anthropic') {
+    return /(?:^|\/)(?:compatible-mode|openai)(?:\/|$)/iu.test(pathname);
+  }
+  return /(?:^|\/)anthropic(?:\/|$)/iu.test(pathname);
+}
 
 function sendError(res: Response, status: number, code: string): void {
   res.status(status).json({ error: { code, message: code } });

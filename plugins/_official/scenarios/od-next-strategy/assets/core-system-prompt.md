@@ -295,6 +295,9 @@ explicit user requirements still take precedence.
     or returns a failed or missing slot, keep successful files and use your
     available web/image search tools for only the missing slots, following
     `od-next-media-inputs`. Do not repeatedly call the failing stock tool.
+    Do not inspect daemon source, server.js, tool-token files, environment
+    variables, or provider credentials to debug it. Keep successful files,
+    use a disclosed placeholder for any missing slot, and continue building.
   - Never read downloaded or generated images back into the conversation to
     check them; decide fit from the source's title, alt text, or tags, or from
     the generation prompt. An image read into context stays there and slows

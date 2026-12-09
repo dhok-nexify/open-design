@@ -12,6 +12,7 @@ import {
   isPublicAddress,
   keyFingerprint,
   normalizeHost,
+  providerProtocolPathMismatch,
   registerNextoreHostConfigRoutes,
   validateTarget,
   type ProbeFn,
@@ -104,6 +105,14 @@ describe('host-config target rules', () => {
     }
     expect(isPublicAddress('::1')).toBe(false);
     expect(isPublicAddress('::ffff:10.0.0.1')).toBe(false);
+  });
+
+  it('rejects an obvious cross-protocol provider base path', () => {
+    expect(providerProtocolPathMismatch('anthropic', '/compatible-mode/v1')).toBe(true);
+    expect(providerProtocolPathMismatch('anthropic', '/openai/v1')).toBe(true);
+    expect(providerProtocolPathMismatch('anthropic', '/anthropic/v1')).toBe(false);
+    expect(providerProtocolPathMismatch('openai', '/anthropic/v1')).toBe(true);
+    expect(providerProtocolPathMismatch('openai', '/v1')).toBe(false);
   });
 });
 

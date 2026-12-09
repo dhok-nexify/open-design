@@ -140,6 +140,11 @@ export function ArtifactStatusChip({
     }
   }, [artifactId, load, projectId, representation]);
 
+  const reload = useCallback(() => {
+    setLoading(true);
+    void load();
+  }, [load]);
+
   const version = formatNextoreArtifactVersion(row?.artifact.currentVersion ?? 0);
   const versionLabel = version
     ? t(STATE_KEY[state], { version })
@@ -163,6 +168,15 @@ export function ArtifactStatusChip({
           disabled={retrying}
         >
           {retrying ? t('nextore.artifact.retrying') : t('nextore.artifact.retry')}
+        </button>
+      )}
+      {state === 'unavailable' && (
+        <button
+          type="button"
+          className={styles.retry}
+          onClick={reload}
+        >
+          {t('nextore.artifact.retry')}
         </button>
       )}
       {state === 'failed' && errorKey !== 'none' && errorKey !== 'generic' && (

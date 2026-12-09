@@ -2259,6 +2259,9 @@ async function runMediaStockSearch(rawArgs) {
     let code;
     try { code = JSON.parse(text)?.error?.code; } catch { /* preserve the daemon error text */ }
     console.error(`daemon ${response.status}: ${text}`);
+    if (code === 'STOCK_SEARCH_UNAVAILABLE' || response.status >= 500) {
+      console.error('Do not retry this tool or inspect daemon source/credentials. Keep successful files and continue with a disclosed placeholder for any missing slot.');
+    }
     process.exit(code === 'STOCK_SEARCH_UNAVAILABLE' ? 5 : code === 'INVALID_STOCK_REQUEST' ? 2 : 4);
   }
   const report = await response.json() as StockSearchResponse;

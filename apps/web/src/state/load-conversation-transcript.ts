@@ -3,7 +3,12 @@ import type { ChatMessage } from '../types';
 import { listMessages, ProjectMessageListError } from './projects';
 
 const RETRY_DELAYS_MS = [500, 1_000, 2_000] as const;
-const LOAD_IDLE_TIMEOUT_MS = 15_000;
+// A large project transcript is assembled and serialized by the daemon before
+// the first NDJSON byte reaches the browser. 15s was shorter than that first
+// record for the largest local projects, so a healthy 200 response was being
+// aborted and surfaced as "conversation failed to load". Keep the inactivity
+// guard, but leave enough room for the first authoritative record.
+const LOAD_IDLE_TIMEOUT_MS = 60_000;
 
 function canRetry(error: unknown): boolean {
   if (!(error instanceof ProjectMessageListError) || !error.retryable) return false;

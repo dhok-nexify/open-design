@@ -726,7 +726,7 @@ describe('a Home auto-send identifies its caller before the project scope resolv
     view.unmount();
   });
 
-  it.each([false, true])('settles a hung transcript read within the original budget (retry: %s)', async (retry) => {
+  it.each([false, true])('settles a hung transcript read within the 60-second budget (retry: %s)', async (retry) => {
     vi.useFakeTimers();
     mockedListMessages.mockReturnValue(new Promise(() => {}));
     if (retry) {
@@ -737,7 +737,7 @@ describe('a Home auto-send identifies its caller before the project scope resolv
     const view = renderProjectView({ project: { ...project(), pendingPrompt: '' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(chatPaneSpy.mock.calls.at(-1)?.[0].loading).toBe(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(14_999); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
     expect(chatPaneSpy.mock.calls.at(-1)?.[0].loading).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(chatPaneSpy.mock.calls.at(-1)?.[0].loading).toBe(false);

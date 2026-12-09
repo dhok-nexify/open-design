@@ -28,15 +28,70 @@ function jsonHeaders(): HeadersInit {
   return { accept: 'application/json', 'content-type': 'application/json' };
 }
 
+const TRANSIENT_RETRY_DELAYS_MS = [250, 750] as const;
+
+function isTransientStatus(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+/**
+ * One bounded retry for artifact reads. The artifact module can answer 500 for
+ * a few hundred milliseconds while a publish or a module reload settles; the
+ * user sees a permanent "status unavailable" card only after this budget is
+ * exhausted. Authorization and missing-resource answers are never retried.
+ */
+async function fetchArtifactJson(
+  url: string,
+  init: RequestInit,
+  signal?: AbortSignal,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt += 1) {
+    signal?.throwIfAborted();
+    let response: Response;
+    try {
+      response = await fetch(url, { ...init, ...(signal ? { signal } : {}) });
+    } catch (error) {
+      if (signal?.aborted || attempt >= TRANSIENT_RETRY_DELAYS_MS.length) throw error;
+      await waitForRetry(TRANSIENT_RETRY_DELAYS_MS[attempt]!, signal);
+      continue;
+    }
+    if (response.ok) return response;
+    if (!isTransientStatus(response.status) || attempt >= TRANSIENT_RETRY_DELAYS_MS.length) {
+      return response;
+    }
+    if (response.body) await response.body.cancel().catch(() => {});
+    await waitForRetry(TRANSIENT_RETRY_DELAYS_MS[attempt]!, signal);
+  }
+}
+
+function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function fetchArtifactStatus(
   projectId: string,
   artifactId: string,
   signal?: AbortSignal,
 ): Promise<NextoreArtifactStatusResponse> {
-  const response = await fetch(
+  const response = await fetchArtifactJson(
     '/api/nextore/projects/' + encodeURIComponent(projectId)
       + '/artifacts/' + encodeURIComponent(artifactId) + '/status',
-    { headers: { accept: 'application/json' }, ...(signal ? { signal } : {}) },
+    { headers: { accept: 'application/json' } },
+    signal,
   );
   if (!response.ok) {
     throw new Error('artifact_status_' + response.status);
@@ -52,9 +107,10 @@ export async function fetchProjectArtifacts(
   projectId: string,
   signal?: AbortSignal,
 ): Promise<NextoreArtifactRecord[]> {
-  const response = await fetch(
+  const response = await fetchArtifactJson(
     '/api/nextore/projects/' + encodeURIComponent(projectId) + '/artifacts',
-    { headers: { accept: 'application/json' }, ...(signal ? { signal } : {}) },
+    { headers: { accept: 'application/json' } },
+    signal,
   );
   if (!response.ok) throw new Error('artifact_list_' + response.status);
   const payload = await response.json() as { artifacts?: NextoreArtifactRecord[] };
@@ -101,9 +157,10 @@ export async function fetchProjectReleases(
   projectId: string,
   signal?: AbortSignal,
 ): Promise<ProjectRelease[]> {
-  const response = await fetch(
+  const response = await fetchArtifactJson(
     '/api/nextore/projects/' + encodeURIComponent(projectId) + '/releases',
-    { headers: { accept: 'application/json' }, ...(signal ? { signal } : {}) },
+    { headers: { accept: 'application/json' } },
+    signal,
   );
   if (!response.ok) throw new Error('release_list_' + response.status);
   const payload = await response.json() as { releases?: ProjectRelease[] };

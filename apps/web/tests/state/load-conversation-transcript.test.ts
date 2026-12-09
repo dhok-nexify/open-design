@@ -34,7 +34,7 @@ describe('transcript stream inactivity', () => {
     return { body, cancel, fetchMock, controller, settled, result, send, finish };
   }
 
-  it('loads a progressing transcript beyond 15 seconds, even before a message is complete', async () => {
+  it('loads a progressing transcript beyond 60 seconds, even before a message is complete', async () => {
     const read = startRead();
     const line = `${JSON.stringify({ type: 'message', message: messages[0] })}\n`;
     try {
@@ -57,12 +57,12 @@ describe('transcript stream inactivity', () => {
     }
   });
 
-  it('times out only after 15 seconds without more bytes, not 15 seconds from starting', async () => {
+  it('times out only after 60 seconds without more bytes, not 60 seconds from starting', async () => {
     const read = startRead();
     try {
       await vi.advanceTimersByTimeAsync(10_000);
       read.send(`${JSON.stringify({ type: 'message', message: messages[0] })}\n`);
-      await vi.advanceTimersByTimeAsync(14_999);
+      await vi.advanceTimersByTimeAsync(59_999);
       expect(read.settled).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       await read.result;
@@ -83,7 +83,7 @@ describe('transcript stream inactivity', () => {
     try {
       await vi.advanceTimersByTimeAsync(10_000);
       read.send('');
-      await vi.advanceTimersByTimeAsync(4_999);
+      await vi.advanceTimersByTimeAsync(49_999);
       expect(read.settled).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       await read.result;
@@ -122,7 +122,7 @@ describe('transcript stream inactivity', () => {
     const result = loadConversationTranscript('project-1', 'conversation-1', null, controller.signal)
       .then(settled, settled);
     try {
-      await vi.advanceTimersByTimeAsync(14_999);
+      await vi.advanceTimersByTimeAsync(59_999);
       expect(settled).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       await result;

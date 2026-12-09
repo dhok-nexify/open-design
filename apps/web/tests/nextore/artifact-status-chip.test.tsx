@@ -113,6 +113,7 @@ describe('ArtifactStatusChip', () => {
 
     expect(await screen.findByText('Status unavailable')).toBeTruthy();
     expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
   it('renders the publishing state with a live region', async () => {

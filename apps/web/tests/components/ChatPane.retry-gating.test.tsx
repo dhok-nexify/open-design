@@ -161,6 +161,14 @@ describe('OPEND-2821 门控禁用动作，说明只使用已批准文案', () =>
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it('transcript 不可用时报错卡提供独立的 transcript retry', () => {
+    const onRetryTranscript = vi.fn();
+    renderChat({ accessError: 'messages-unavailable', onRetryTranscript });
+
+    fireEvent.click(screen.getByTestId('chat-error-retry-transcript'));
+    expect(onRetryTranscript).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('2026-09-14 有效重试接管旧错误卡', () => {

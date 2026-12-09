@@ -20,6 +20,7 @@ import { useT } from '../i18n';
 export function NextoreRemoteProjects() {
   const t = useT();
   const [projects, setProjects] = useState<NextoreProjectEntry[]>([]);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -30,7 +31,7 @@ export function NextoreRemoteProjects() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadNonce]);
 
   if (projects.length === 0) return null;
   return (
@@ -39,6 +40,13 @@ export function NextoreRemoteProjects() {
       <p className="nextore-remote-projects-hint">
         {t('nextoreRemote.hint')}
       </p>
+      <button
+        type="button"
+        className="nextore-remote-refresh"
+        onClick={() => setReloadNonce((value) => value + 1)}
+      >
+        {t('designFiles.refresh')}
+      </button>
       <ul className="nextore-remote-projects-list">
         {projects.map((project) => (
           <li

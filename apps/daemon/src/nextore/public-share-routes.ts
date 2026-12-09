@@ -486,13 +486,28 @@ function encodeArchiveEntryPath(path: string): string {
   return path.split('/').map((segment) => encodeURIComponent(segment)).join('/');
 }
 
+/**
+ * Release ZIPs carry daemon-owned bookkeeping next to the user's files. The
+ * share page is a user-facing file browser, not an archive inspector: hide the
+ * manifest and per-artifact metadata while keeping them addressable internally
+ * for preview and download resolution.
+ */
+function isInternalShareEntry(path: string): boolean {
+  // Only the Release packager's root-level bookkeeping is internal. A user may
+  // legitimately ship a nested docs/manifest.json, and hiding that would be a
+  // content loss, not a cleanup.
+  if (path.includes('/')) return false;
+  return path === 'manifest.json' || /\.artifact\.json$/iu.test(path);
+}
+
 function archiveDescriptor(
   key: string,
   record: ArchiveRecord,
   token: string | null,
 ): NextorePublicArchiveDescriptor {
   const base = archiveBasePath(key, token, '');
-  const entries: NextorePublicArchiveEntry[] = record.order
+  const visiblePaths = record.order.filter((path) => !isInternalShareEntry(path));
+  const entries: NextorePublicArchiveEntry[] = visiblePaths
     .slice(0, ARCHIVE_LIST_LIMIT)
     .map((path) => ({
       path,
@@ -504,7 +519,7 @@ function archiveDescriptor(
   return {
     entries,
     entryUrl: record.entryPath ? base + encodeArchiveEntryPath(record.entryPath) : null,
-    truncated: record.order.length > ARCHIVE_LIST_LIMIT,
+    truncated: visiblePaths.length > ARCHIVE_LIST_LIMIT,
   };
 }
 
@@ -971,6 +986,8 @@ export function registerNextorePublicShareRoutes(
       null,
       undefined,
       shareConnectSource(req, key),
+      undefined,
+      req.query.download === '1',
     );
   });
 
@@ -992,6 +1009,7 @@ export function registerNextorePublicShareRoutes(
       relativePath ? documentDirectory(relativePath) : undefined,
       shareConnectSource(req, key),
       relativePath ?? undefined,
+      req.query.download === '1',
     );
   });
 
@@ -1181,6 +1199,7 @@ export function registerNextorePublicShareRoutes(
     rewriteBaseDir?: string,
     connectSrc?: string,
     relativePath?: string,
+    download = false,
   ): Promise<void> {
     res.setHeader('cache-control', 'no-store');
     try {
@@ -1249,7 +1268,7 @@ export function registerNextorePublicShareRoutes(
       res.setHeader('access-control-allow-origin', '*');
       res.setHeader('content-type', contentType);
       res.setHeader('content-length', String(body.length));
-      res.setHeader('content-disposition', 'inline');
+      res.setHeader('content-disposition', download ? 'attachment' : 'inline');
       res.end(body);
     } catch (error) {
       res.status(statusFor(error)).json(failure(routeDeps.client, key, error));

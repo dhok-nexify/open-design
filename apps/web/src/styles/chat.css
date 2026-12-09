@@ -4364,6 +4364,24 @@ body.od-quick-switcher-open .chat-composer-fixed-layer .composer-att .msg-att-de
   font-size: 12px;
   color: var(--chat-message-muted-ink);
 }
+.nextore-remote-refresh {
+  margin: 0 0 10px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--chat-message-muted-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nextore-remote-refresh:hover {
+  background: var(--bg-fill-tertiary);
+}
+.nextore-remote-refresh:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
 .nextore-remote-projects-list {
   display: flex;
   flex-wrap: wrap;

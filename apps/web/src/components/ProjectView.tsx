@@ -2902,6 +2902,7 @@ export function ProjectView({
   const conversationMaterializationRecoveryInFlightRef =
     useRef<ConversationMaterializationRecovery | null>(null);
   const [messageLoadRetryNonce, setMessageLoadRetryNonce] = useState(0);
+  const [conversationLoadRetryNonce, setConversationLoadRetryNonce] = useState(0);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   // Claimed by Send/reattach, not by transcript order: a delayed host memory
   // notification can be appended after the currently running assistant row.
@@ -4334,6 +4335,7 @@ export function ProjectView({
     };
   }, [
     commitPreviewComments,
+    conversationLoadRetryNonce,
     conversationMaterializationGenerationController,
     nextoreProjectReadOnly,
     project.id,
@@ -15186,6 +15188,13 @@ export function ProjectView({
               onSend={handleComposerSend}
               onResendUserMessage={handleResendUserMessage}
               onRetry={handleRetry}
+              onRetryTranscript={() => {
+                setConversationLoadFailure(null);
+                setError(null);
+                setFailedMessagesConversationId(null);
+                setConversationLoadRetryNonce((value) => value + 1);
+                setMessageLoadRetryNonce((value) => value + 1);
+              }}
               // 这一刻接不接得住恢复动作,以及接不住时该说哪句话(OPEND-2821)。
               recoveryActionsBlockedReason={currentConversationActionBlockReason}
               accessError={currentConversationAccessError}

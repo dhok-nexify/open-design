@@ -57,7 +57,10 @@ the Core imagery-by-type rule; it is the only source of those rules.
   or `budget_exceeded`, keep successful local files and use your available
   web/image search tools for only the missing slots. This includes unavailable
   service/login, API errors, rate limits and failed image downloads. Do not
-  call the stock tool again for those failed slots.
+  call the stock tool again for those failed slots. Do not inspect daemon
+  source, server.js, tool-token files, environment variables, or provider
+  credentials to debug the failure; use a disclosed placeholder for the slot
+  and continue building.
 - Search the stock libraries' public pages or the correct official source
   for a named real subject. Read each result's title/alt text, source and
   license before selecting its actual image URL; never invent a URL or ID.

@@ -9,6 +9,7 @@
 
 import type { WorkspaceCollabContext } from '@open-design/contracts';
 
+import { NEXTORE_WEB_EDITION } from '../nextore/features';
 import { evictProjectCollabStatusRead, fetchProjectCollabStatus } from './collab-client';
 import { fetchTeamProjectsCatalog } from './team-projects-catalog';
 import { workspaceIdentityCacheKey } from './workspace-identity';
@@ -22,6 +23,11 @@ export function projectIsSharedWithWorkspace(
   workspaceContext: WorkspaceCollabContext | null,
   options?: { event?: Event },
 ): Promise<boolean> {
+  // The NexTore edition owns project sharing and ACLs on the module side. The
+  // local collab status route has no project row there and answers 400 without
+  // a workspace identity, so do not probe it just to decide whether to show a
+  // legacy local-collab badge.
+  if (NEXTORE_WEB_EDITION === 'nextore') return Promise.resolve(false);
   const event = options?.event;
   if (!event) return readWorkspaceScope(projectId, workspaceContext, false);
   let reads = eventScopeReads.get(event);

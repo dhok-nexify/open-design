@@ -48,6 +48,7 @@ export function NextoreArtifactDialog({
   const [releaseError, setReleaseError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<Element | null>(null);
 
@@ -99,7 +100,7 @@ export function NextoreArtifactDialog({
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, retryNonce]);
 
   useEffect(() => {
     if (loading || failed || primary) return;
@@ -211,7 +212,20 @@ export function NextoreArtifactDialog({
           {loading ? (
             <p role="status" aria-live="polite">{t('nextore.artifact.status.loading')}</p>
           ) : failed ? (
-            <p role="alert">{t('nextore.artifact.status.unavailable')}</p>
+            <div role="alert">
+              <p>{t('nextore.artifact.status.unavailable')}</p>
+              <button
+                type="button"
+                className={styles.download}
+                onClick={() => {
+                  setLoading(true);
+                  setFailed(false);
+                  setRetryNonce((value) => value + 1);
+                }}
+              >
+                {t('nextore.artifact.retry')}
+              </button>
+            </div>
           ) : !primary ? (
             <p role="status" aria-live="polite">{t('nextore.artifact.downloadUnavailable')}</p>
           ) : (

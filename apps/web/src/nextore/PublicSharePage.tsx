@@ -204,6 +204,11 @@ function withSharePath(contentUrl: string | null, path: string | null): string |
   return contentUrl + (contentUrl.includes('?') ? '&' : '?') + 'path=' + encodeURIComponent(path);
 }
 
+function withDownloadFlag(contentUrl: string | null): string | null {
+  if (!contentUrl) return contentUrl;
+  return contentUrl + (contentUrl.includes('?') ? '&' : '?') + 'download=1';
+}
+
 function viewerUrl(contentUrl: string, fileName: string | null): string {
   // Keep the browser's own PDF toolbar: readers use it for page jumps, zoom and
   // printing. Only the initial view is set, so the page fits the frame width.
@@ -726,7 +731,7 @@ export function PublicSharePage() {
             {!view.data.previewOnly && !isFolder && view.data.contentUrl ? (
               <a
                 className={styles.downloadAction}
-                href={view.data.contentUrl}
+                href={withDownloadFlag(view.data.contentUrl) ?? undefined}
                 download={view.data.fileName ?? undefined}
               >
                 {copy.download}
@@ -964,7 +969,7 @@ export function PublicSharePage() {
                 {!view.data.previewOnly ? (
                   <a
                     className={styles.primaryAction}
-                    href={view.data.contentUrl}
+                    href={withDownloadFlag(view.data.contentUrl) ?? undefined}
                     download={view.data.fileName ?? undefined}
                   >
                     {copy.download}
@@ -1047,7 +1052,7 @@ export function PublicSharePage() {
               <p className={styles.stateTitle}>{copy.unsupported}</p>
               <p className={styles.stateBody}>{openItem.name}</p>
               {!previewOnly && openItem.contentUrl ? (
-                <a className={styles.primaryAction} href={openItem.contentUrl} download={openItem.name}>
+                <a className={styles.primaryAction} href={withDownloadFlag(openItem.contentUrl) ?? undefined} download={openItem.name}>
                   {copy.download}
                 </a>
               ) : (
