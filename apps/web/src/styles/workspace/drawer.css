@@ -838,10 +838,14 @@
 }
 .project-thumb-image .project-thumb-glyph,
 .project-thumb-video .project-thumb-glyph,
-.project-thumb-html .project-thumb-glyph,
 .project-thumb-logo .project-thumb-glyph {
   display: none;
 }
+/* HTML covers keep their glyph on purpose. It is the pending face until the
+   preview document lands, the fallback when the frame fails, and the
+   IntersectionObserver sentinel that arms the lazy thumbnail load. Hiding it
+   (the old rule) left the card blank and made the observer report a zero-size
+   target, so the iframe was never requested. */
 .project-thumb-glyph {
   width: 46px;
   height: 46px;

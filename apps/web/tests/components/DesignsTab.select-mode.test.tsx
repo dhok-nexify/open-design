@@ -129,8 +129,11 @@ describe('DesignsTab select mode', () => {
     const thumb = container.querySelector('.project-thumb-html');
     expect(thumb).toBeTruthy();
     await waitFor(() => {
+      // The card now mounts the same preview-scope, muted-motion cover
+      // frame as the recent-projects strip, so the shared helper appends its
+      // thumbnail flag to the resolved document URL.
       expect(thumb?.querySelector('iframe')?.getAttribute('src')).toBe(
-        '/api/projects/project-html/files/index.html?v=700',
+        '/api/projects/project-html/files/index.html?v=700&odMotionThumbnail=1',
       );
       expect(thumb?.querySelector('.project-thumb-glyph')).toBeNull();
     });
@@ -165,7 +168,7 @@ describe('DesignsTab select mode', () => {
     await waitFor(() => {
       const frame = container.querySelector<HTMLIFrameElement>('.project-thumb-html iframe');
       expect(frame).toBeTruthy();
-      expect(frame?.getAttribute('src')).toBe('/api/projects/project-html-scan/files/index.html?v=300');
+      expect(frame?.getAttribute('src')).toBe('/api/projects/project-html-scan/files/index.html?v=300&odMotionThumbnail=1');
       expect(container.querySelector('.project-thumb-html .project-thumb-glyph')).toBeNull();
     });
   });

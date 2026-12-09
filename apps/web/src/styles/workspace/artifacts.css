@@ -3657,6 +3657,13 @@ button.agent-group-rescan-btn:hover:not(:disabled) {
   min-height: 0;
   overflow-y: auto;
 }
+/* The body is the scroll container, so its children must keep their intrinsic
+   height. Flex children shrink by default, which compressed the start-from
+   cards (thumb + name) until their labels were clipped instead of letting the
+   body scroll. */
+.newproj-body > * {
+  flex: 0 0 auto;
+}
 .newproj-title {
   margin: 0;
   font-size: 13px;
@@ -3755,6 +3762,9 @@ button.agent-group-rescan-btn:hover:not(:disabled) {
   flex-direction: column;
   min-width: 0;
   padding: 0;
+  /* The global button base sets a fixed 36px height. These cards size to
+     their thumb + label, so the card must opt back into content height. */
+  height: auto;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-panel);
@@ -3773,6 +3783,7 @@ button.agent-group-rescan-btn:hover:not(:disabled) {
   box-shadow: 0 0 0 1px var(--text-strong);
 }
 .newproj-start-thumb {
+  flex: 0 0 auto;
   height: 58px;
   display: flex;
   align-items: center;

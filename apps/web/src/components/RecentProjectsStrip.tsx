@@ -2120,14 +2120,18 @@ function RecentProjectHtmlThumb({
   return <DeckCoverThumb src={src} workspaceContext={workspaceContext} />;
 }
 
-function VerifiedHtmlCoverFrame({
+export function VerifiedHtmlCoverFrame({
   src,
   initial,
   diagnostic,
+  iframeClassName = 'recent-projects__thumb-iframe',
+  glyphClassName = 'recent-projects__card-glyph',
 }: {
   src: string;
   initial: string;
   diagnostic: string;
+  iframeClassName?: string;
+  glyphClassName?: string;
 }) {
   const [failed, setFailed] = useState(false);
   const previewUrl = useCoverPreviewDocumentUrl(src);
@@ -2140,18 +2144,18 @@ function VerifiedHtmlCoverFrame({
   });
   const { canLoad, settle } = useThumbnailLoadSlot(inView && !failed);
   if (failed) {
-    return <span className="recent-projects__card-glyph">{initial}</span>;
+    return <span className={glyphClassName}>{initial}</span>;
   }
   if (!canLoad || !previewUrl) {
     return (
-      <span ref={inViewRef} className="recent-projects__card-glyph">
+      <span ref={inViewRef} className={glyphClassName}>
         {initial}
       </span>
     );
   }
   return (
     <iframe
-      className="recent-projects__thumb-iframe"
+      className={iframeClassName}
       src={mutedMotionCoverUrl(previewUrl)}
       title=""
       loading="lazy"

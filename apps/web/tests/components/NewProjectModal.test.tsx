@@ -110,8 +110,11 @@ describe('NewProjectModal layout', () => {
       />,
     );
 
-    const modalBody = container.querySelector('.new-project-modal__body');
-    const panelBody = container.querySelector('.new-project-modal__body .newproj-body');
+    // The dialog portals to <body> so a filtered/transformed entry scroll
+    // pane cannot clip or offset the fixed backdrop (projects-page bug).
+    const modalBody = document.querySelector('.new-project-modal__body');
+    const panelBody = document.querySelector('.new-project-modal__body .newproj-body');
+    expect(container.querySelector('.new-project-modal__body')).toBeNull();
     expect(modalBody).toBeTruthy();
     expect(panelBody).toBeTruthy();
     expect(screen.getByTestId('new-project-panel')).toBeTruthy();

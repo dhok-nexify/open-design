@@ -7,6 +7,7 @@
 // when the panel calls onCreate and it completes (success path) or when the user
 // clicks the backdrop / Esc.
 
+import { createPortal } from 'react-dom';
 import { lockWebModalScroll } from './modal-scroll-lock';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -126,7 +127,10 @@ function NewProjectModalBody({
     }
   }
 
-  return (
+  // Portal to <body>: the entry shell / member frame uses backdrop-filter and
+  // overflow contexts that turn a fixed backdrop into a clipped, offset panel
+  // on the projects page. The modal must own the viewport stacking context.
+  return createPortal(
     <motion.div
       className="new-project-modal-backdrop"
       role="dialog"
@@ -196,6 +200,7 @@ function NewProjectModalBody({
           ) : null}
         </div>
       </motion.div>
-    </motion.div>
+    </motion.div>,
+    document.body,
   );
 }

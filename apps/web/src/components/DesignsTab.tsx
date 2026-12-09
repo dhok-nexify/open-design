@@ -43,12 +43,12 @@ import { ProjectDeleteConfirmDialog } from "./project-actions/ProjectDeleteConfi
 import { useProjectDeleteFlow } from "./project-actions/useProjectDeleteFlow";
 import { useBatchProjectShareCount } from "./project-actions/useBatchProjectShareCount";
 import {
-	HtmlProjectCoverFrame,
 	coverFromProjectFile,
 	projectCoverUrl,
 	selectProjectFileCover,
 	type ProjectCoverOverride,
 } from "./project-cover";
+import { VerifiedHtmlCoverFrame } from "./RecentProjectsStrip";
 
 type SubTab = "recent" | "yours";
 type ViewMode = "grid" | "kanban";
@@ -1084,8 +1084,11 @@ export function DesignsTab({
 										<img className="thumb-media" src={cover.src} alt="" loading="lazy" />
 									) : cover.kind === "video" && cover.src ? (
 										<video className="thumb-media" src={cover.src} muted preload="metadata" playsInline />
-									) : cover.kind === "html" ? (
-										<HtmlProjectCoverFrame
+									) : cover.kind === "html" && cover.src ? (
+										// Same previewable cover frame as the all-projects
+										// grid: it resolves the preview-scope document and
+										// mounts the live iframe as soon as the URL lands.
+										<VerifiedHtmlCoverFrame
 											src={cover.src}
 											initial={cover.initial}
 											iframeClassName="thumb-iframe"
