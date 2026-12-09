@@ -2470,6 +2470,13 @@ export async function fetchLiveArtifacts(
         ? { headers: workspaceProjectHeaders(options.workspaceContext) }
         : {}),
     });
+    if (resp.status === 404) {
+      // "No live artifacts on this device" is a definitive answer, not a
+      // failure: caching it keeps not-materialized projects from being
+      // re-asked on every view switch.
+      liveArtifactsSnapshots.set(baseKey, { at: Date.now(), data: [] });
+      return [];
+    }
     if (!resp.ok) throw new Error('live artifacts unavailable');
     const json = (await resp.json()) as {
       artifacts?: LiveArtifactSummary[];

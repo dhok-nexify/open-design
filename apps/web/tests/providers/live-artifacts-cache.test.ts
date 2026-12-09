@@ -49,6 +49,14 @@ describe('live artifact snapshot cache', () => {
     expect(refreshed).toEqual([{ id: 'new' }]);
   });
 
+  it('caches a 404 as "no artifacts on this device"', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404 } as unknown as Response);
+
+    expect(await fetchLiveArtifacts('p-missing')).toEqual([]);
+    expect(await fetchLiveArtifacts('p-missing')).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('does not cache a failed read', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500 } as unknown as Response);
     fetchMock.mockResolvedValueOnce(okJson({ liveArtifacts: [{ id: 'a' }] }));
