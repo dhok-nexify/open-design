@@ -521,7 +521,11 @@ export function registerNextoreArtifactShareRoutes(
         url: brandedShareUrl(deps.designerBaseUrl, url),
         scope: 'project',
         previewOnly: body.previewOnly !== false,
-        expiresAt: typeof body.expiresAt === 'string' ? body.expiresAt : null,
+        // The module clamps this to Share Link Max Days, so its answer wins:
+        // a project link must never outlive the configured policy.
+        expiresAt: typeof result?.expiresAt === 'string'
+          ? result.expiresAt
+          : (typeof body.expiresAt === 'string' ? body.expiresAt : null),
         hasPassword: Boolean(body.password),
       });
     } catch (error) {

@@ -463,6 +463,22 @@ describe('nextore artifact share routes', () => {
     });
   });
 
+  it('returns the expiry the module applied instead of the requested one', async () => {
+    const client = clientStub({
+      shareProject: async () => ({
+        url: 'https://share.test/PublicShare?key=folder',
+        expiresAt: '2026-12-11T00:00:00Z',
+      }),
+    });
+    const base = await startApp({ runtime: runtimeStub(), client });
+
+    const response = await postJson(base, '/api/nextore/projects/project-1/share', {
+      expiresAt: '2027-01-01T00:00:00Z',
+    });
+
+    expect(await response.json()).toMatchObject({ expiresAt: '2026-12-11T00:00:00Z' });
+  });
+
   it('requires a NexTore session', async () => {
     const base = await startApp({ runtime: runtimeStub(), client: clientStub({}), withSession: false });
 

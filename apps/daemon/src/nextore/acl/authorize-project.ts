@@ -87,7 +87,12 @@ function denialFor(
   if (options.capability === 'share') {
     return ['SHARE_FORBIDDEN', 'Sharing is not permitted for this project.'];
   }
-  return ['PROJECT_FORBIDDEN', 'You do not have access to this project.'];
+  // The caller can read the project, so "no access" would be wrong: name the
+  // capability that actually failed (readers see this when they try to edit).
+  if (options.capability === 'delete') {
+    return ['PROJECT_FORBIDDEN', 'You cannot delete this project.'];
+  }
+  return ['PROJECT_FORBIDDEN', 'You do not have permission to edit this project.'];
 }
 
 /**
