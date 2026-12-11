@@ -215,6 +215,9 @@
 /* Background-only match marker: no padding or border, so the highlighted
    letters stay part of the word instead of becoming a separate box. */
 .mark {
+  /* No padding or margin: the marker must not add space inside a word. */
+  padding: 0;
+  margin: 0;
   border-radius: 2px;
   background: color-mix(in srgb, var(--text) 16%, transparent);
   color: inherit;
@@ -309,7 +312,17 @@
   white-space: nowrap;
 }
 
+/* The name is one inline run so a highlighted fragment never becomes a flex
+   item of its own (which would add the container gap inside the word). */
+.treeName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .alreadyTag {
+  flex: 0 0 auto;
   color: var(--text);
   font-size: 11px;
 }

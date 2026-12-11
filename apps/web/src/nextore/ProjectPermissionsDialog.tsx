@@ -294,7 +294,12 @@ function GroupTreeNode({
             onChange={() => onToggle(node)}
           />
           <span className={styles.treeText}>
-            <Highlight text={node.name || t('nextorePermissions.group')} query={query} />
+            {/* One span around the highlighted name: as a direct flex child
+                the <mark> and the text around it became separate items and
+                the container gap pushed them apart. */}
+            <span className={styles.treeName}>
+              <Highlight text={node.name || t('nextorePermissions.group')} query={query} />
+            </span>
             {alreadyAdded ? (
               <small className={styles.alreadyTag}>
                 {'· ' + t('nextorePermissions.alreadyAdded')}

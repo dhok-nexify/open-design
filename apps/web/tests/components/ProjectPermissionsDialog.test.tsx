@@ -149,6 +149,12 @@ describe('ProjectPermissionsDialog', () => {
       target: { value: 'Content' },
     });
     await screen.findByLabelText('Content Group');
+
+    // The match is marked, but inside one inline run: the name must not be
+    // split into flex items by the surrounding layout.
+    const marked = screen.getByText('Content');
+    expect(marked.tagName).toBe('MARK');
+    expect(marked.parentElement?.textContent).toBe('Content Group');
     fireEvent.click(screen.getByLabelText('Content Group'));
 
     // Choose the role first, then add: one decision instead of a follow-up edit.
