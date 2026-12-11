@@ -152,7 +152,7 @@ describe('ProjectPermissionsDialog', () => {
 
     // The match is marked, but inside one inline run: the name must not be
     // split into flex items by the surrounding layout.
-    const marked = screen.getByText('Content');
+    const marked = await screen.findByText('Content');
     expect(marked.tagName).toBe('MARK');
     expect(marked.parentElement?.textContent).toBe('Content Group');
     fireEvent.click(screen.getByLabelText('Content Group'));
@@ -315,8 +315,8 @@ describe('ProjectPermissionsDialog', () => {
     });
     await screen.findByLabelText('Design');
 
-    expect(screen.getByText('Only the first 500 matches are shown. Type more to narrow the list.')).toBeTruthy();
-    expect(screen.getByText('Only the first 50 matches are shown. Type more to narrow the list.')).toBeTruthy();
+    expect(await screen.findByText('Only the first 500 matches are shown. Type more to narrow the list.')).toBeTruthy();
+    expect(await screen.findByText('Only the first 50 matches are shown. Type more to narrow the list.')).toBeTruthy();
   });
 
   it('lets a removal be undone before saving', async () => {

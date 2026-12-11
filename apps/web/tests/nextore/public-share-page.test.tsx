@@ -99,6 +99,26 @@ describe('PublicSharePage project viewer', () => {
     expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
   });
 
+  it('renders a single shared HTML file as a page, not a document sheet', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(descriptor({
+      kind: 'file',
+      fileName: 'landing.html',
+      contentUrl: '/api/public-share/key-1/file',
+      items: [],
+    }))));
+
+    renderShare();
+
+    // The bar carries the same name in a title attribute, so pick the frame.
+    const frames = await screen.findAllByTitle('landing.html');
+    const frame = frames.find((element) => element.tagName === 'IFRAME') as HTMLIFrameElement;
+    expect(frame.getAttribute('src')).toContain('/api/public-share/key-1/file');
+    expect(screen.queryByLabelText('Switch page')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Download' })).toBeTruthy();
+    // The brand header belongs to the old sheet; the page viewer replaces it.
+    expect(screen.queryByText('Made by Nexify')).toBeNull();
+  });
+
   it('falls back to the page cards when the project holds no HTML page', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(descriptor({
       items: [

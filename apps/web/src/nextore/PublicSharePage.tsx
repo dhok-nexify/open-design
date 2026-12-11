@@ -661,7 +661,26 @@ export function PublicSharePage() {
   const activePage = (activePageName
     ? projectPages.find((page) => page.name === activePageName)
     : undefined) ?? entryPage;
-  const pageViewer = activePage !== null;
+  // A single shared HTML file is the same experience as a project page: the
+  // document owns the screen and the bar carries only name and download.
+  const singleHtmlPage = view.status === 'ready'
+    && view.data.kind === 'file'
+    && shareFileKind(view.data.fileName) === 'html'
+    && view.data.contentUrl
+    ? {
+      name: view.data.fileName ?? copy.brand,
+      src: withSharePath(view.data.contentUrl, view.data.fileName) ?? view.data.contentUrl,
+      downloadUrl: view.data.contentUrl,
+    }
+    : null;
+  const viewerPage = activePage && activePage.contentUrl
+    ? {
+      name: activePage.name,
+      src: withSharePath(activePage.contentUrl, activePage.name) ?? activePage.contentUrl,
+      downloadUrl: activePage.contentUrl,
+    }
+    : singleHtmlPage;
+  const pageViewer = viewerPage !== null;
 
   const openFolder = useCallback(async (item: NextorePublicShareItem) => {
     if (!item.childrenUrl) return;
@@ -742,13 +761,13 @@ export function PublicSharePage() {
       <a className={styles.skip} href="#share-document">{copy.brand}</a>
 
       <header className={styles.header}>
-        {view.status === 'ready' && activePage ? (
+        {view.status === 'ready' && viewerPage ? (
           <div className={styles.pageBar}>
             <span className={styles.pageTitle} title={view.data.fileName ?? undefined}>
               {view.data.fileName ?? copy.brand}
             </span>
             <div className={styles.pageTools}>
-              {projectPages.length > 1 ? (
+              {projectPages.length > 1 && activePage ? (
                 <label className={styles.pagePicker}>
                   <span className={styles.visuallyHidden}>{copy.pageSwitcher}</span>
                   <select
@@ -762,11 +781,11 @@ export function PublicSharePage() {
                   </select>
                 </label>
               ) : null}
-              {!view.data.previewOnly && activePage.contentUrl ? (
+              {!view.data.previewOnly && viewerPage.downloadUrl ? (
                 <a
                   className={styles.downloadAction}
-                  href={withDownloadFlag(activePage.contentUrl) ?? undefined}
-                  download={activePage.name}
+                  href={withDownloadFlag(viewerPage.downloadUrl) ?? undefined}
+                  download={viewerPage.name}
                 >
                   {copy.downloadShort}
                 </a>
@@ -925,14 +944,14 @@ export function PublicSharePage() {
           </div>
         ) : null}
 
-        {view.status === 'ready' && activePage ? (
+        {view.status === 'ready' && viewerPage ? (
           <div className={styles.pageStage}>
             <iframe
-              key={activePage.name}
+              key={viewerPage.name}
               className={styles.pageFrame}
-              src={(withSharePath(activePage.contentUrl, activePage.name) ?? activePage.contentUrl) ?? undefined}
-              title={activePage.name}
-              {...frameProps(activePage.name)}
+              src={viewerPage.src}
+              title={viewerPage.name}
+              {...frameProps(viewerPage.name)}
               referrerPolicy="no-referrer"
             />
           </div>
@@ -1045,7 +1064,7 @@ export function PublicSharePage() {
           </div>
         ) : null}
 
-        {view.status === 'ready' && !isFolder ? (
+        {view.status === 'ready' && !isFolder && !pageViewer ? (
           <div className={styles.sheet}>
             {!view.data.contentUrl ? (
               <div className={styles.state}>

@@ -350,6 +350,10 @@ function AddPeopleRow({
     role: ProjectAccessRole,
   ) => void;
 }) {
+  // `input` is what the field shows; `query` is the settled value the lists
+  // are fetched and highlighted for. Typing therefore never re-renders a
+  // 500-row tree on each keystroke.
+  const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   // Open on focus, not only after typing: someone who does not know the
   // group names needs to be able to browse the list.
@@ -364,6 +368,11 @@ function AddPeopleRow({
   const [selectedMembers, setSelectedMembers] = useState<Map<number, NextorePermissionMember>>(new Map());
   const [role, setRole] = useState<ProjectAccessRole>('reader');
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(input.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [input]);
 
   const hasQuery = query.trim().length > 0;
   const panelOpen = open && !disabled;
@@ -387,36 +396,33 @@ function AddPeopleRow({
       return;
     }
     let cancelled = false;
-    const timer = window.setTimeout(() => {
-      setGroupsLoading(true);
-      setMembersLoading(true);
-      setFailed(false);
-      void fetchPermissionGroups(projectId, query)
-        .then((result) => {
-          if (cancelled) return;
-          setGroups(result.groups);
-          setGroupsTruncated(result.truncated);
-        })
-        .catch(() => {
-          if (!cancelled) setFailed(true);
-        })
-        .finally(() => {
-          if (!cancelled) setGroupsLoading(false);
-        });
-      void fetchPermissionMembers(projectId, query)
-        .then((result) => {
-          if (!cancelled) setMembers(result);
-        })
-        .catch(() => {
-          if (!cancelled) setFailed(true);
-        })
-        .finally(() => {
-          if (!cancelled) setMembersLoading(false);
-        });
-    }, 250);
+    setGroupsLoading(true);
+    setMembersLoading(true);
+    setFailed(false);
+    void fetchPermissionGroups(projectId, query)
+      .then((result) => {
+        if (cancelled) return;
+        setGroups(result.groups);
+        setGroupsTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setGroupsLoading(false);
+      });
+    void fetchPermissionMembers(projectId, query)
+      .then((result) => {
+        if (!cancelled) setMembers(result);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setMembersLoading(false);
+      });
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, [panelOpen, projectId, query]);
 
@@ -471,6 +477,7 @@ function AddPeopleRow({
     onAdd(Array.from(selectedGroups.values()), Array.from(selectedMembers.values()), role);
     setSelectedGroups(new Map());
     setSelectedMembers(new Map());
+    setInput('');
     setQuery('');
     setRole('reader');
     setOpen(false);
@@ -487,7 +494,7 @@ function AddPeopleRow({
         <span className={styles.addSearch}>
           <Input
             type="search"
-            value={query}
+            value={input}
             disabled={disabled}
             placeholder={t('nextorePermissions.addPlaceholder')}
             aria-label={t('nextorePermissions.addPlaceholder')}
@@ -495,7 +502,7 @@ function AddPeopleRow({
             aria-controls={panelOpen ? 'nextore-permission-results' : undefined}
             onFocus={() => setOpen(true)}
             onChange={(event) => {
-              setQuery(event.currentTarget.value);
+              setInput(event.currentTarget.value);
               setOpen(true);
             }}
             onKeyDown={(event) => {
@@ -503,6 +510,7 @@ function AddPeopleRow({
                 // Escape closes the results first; the dialog stays open.
                 event.preventDefault();
                 event.stopPropagation();
+                setInput('');
                 setQuery('');
                 setOpen(false);
                 return;
