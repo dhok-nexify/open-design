@@ -88,6 +88,12 @@ export interface NextoreDict {
   'nextorePermissions.customRoleBlocked': string;
   'nextorePermissions.inheritOnHint': string;
   'nextorePermissions.inheritOffHint': string;
+  'nextorePermissions.searchLabel': string;
+  'nextorePermissions.searchPlaceholder': string;
+  'nextorePermissions.noResults': string;
+  'nextorePermissions.selectedCount': string;
+  'nextorePermissions.addCount': string;
+  'nextorePermissions.noneSelected': string;
   
   'signedOut.title': string;
   

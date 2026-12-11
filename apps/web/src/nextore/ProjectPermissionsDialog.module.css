@@ -5,8 +5,10 @@
   max-height: min(860px, calc(100vh - 40px));
 }
 
+/* One column now: the old 900px sheet split a search into two half-empty
+   panes, and the member pane sat blank until someone guessed to type in it. */
 .pickerDialog {
-  width: min(900px, calc(100vw - 32px));
+  width: min(620px, calc(100vw - 32px));
   max-height: min(760px, calc(100vh - 40px));
 }
 
@@ -167,8 +169,8 @@
 .remove {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -256,24 +258,19 @@
 }
 
 .helper {
+  max-inline-size: 62ch;
   margin: 0;
   color: var(--text-soft);
   font-size: 12px;
   line-height: 1.5;
 }
 
-.pickerGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  min-height: 0;
-}
-
-.pickerColumn {
+.pickerBody {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
-  min-width: 0;
+  gap: 10px;
+  min-height: 0;
 }
 
 .field {
@@ -288,13 +285,63 @@
   font-weight: 500;
 }
 
-.treeBox,
-.memberBox {
-  height: 320px;
-  padding: 8px;
-  overflow: auto;
+/* Picked names stay above the list, so the result below can keep changing
+   with the query without losing what has already been chosen. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 240px;
+  min-block-size: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--text-faint); }
+.chip:focus-visible {
+  outline: 2px solid var(--selected);
+  outline-offset: 1px;
+}
+
+.chipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.results {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.resultHeading {
+  margin: 0 0 6px;
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .tree,
@@ -405,8 +452,8 @@
 
 .count {
   margin-right: auto;
-  color: var(--text-faint);
-  font-size: 12px;
+  color: var(--text-soft);
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -428,9 +475,7 @@
     width: calc(100vw - 16px);
     max-height: calc(100vh - 16px);
   }
-  .pickerGrid { grid-template-columns: minmax(0, 1fr); }
-  .treeBox,
-  .memberBox { height: 240px; }
+  .results { max-block-size: 260px; }
 }
 
 /* Below the role row's comfortable width the select drops under the name, so

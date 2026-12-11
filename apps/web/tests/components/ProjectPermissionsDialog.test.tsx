@@ -166,10 +166,16 @@ describe('ProjectPermissionsDialog', () => {
     await screen.findByText('Project permissions');
 
     fireEvent.click(screen.getByRole('button', { name: /Add people or groups/ }));
-    await screen.findByText('Add group or member');
+    await screen.findByRole('heading', { name: 'Add people or groups' });
+
+    // One search drives both lists: typing a name is the only thing the page asks.
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'Content' } });
     await screen.findByText('Content Group');
     fireEvent.click(screen.getByLabelText('Content Group'));
-    fireEvent.click(screen.getByRole('button', { name: 'Add selected' }));
+
+    await screen.findByRole('button', { name: 'Add 1' });
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1' }));
 
     await waitFor(() => expect(screen.getByText('Content Group')).toBeTruthy());
     expect((screen.getByLabelText('Role for Content Group') as HTMLSelectElement).value).toBe('reader');

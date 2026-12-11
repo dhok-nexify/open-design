@@ -251,8 +251,10 @@ function GroupMemberPicker({
 }) {
   const t = useT();
   const titleId = useId();
-  const [groupQuery, setGroupQuery] = useState('');
-  const [memberQuery, setMemberQuery] = useState('');
+  // One query drives both lookups: a person types a name once and sees every
+  // group and person that matches, instead of guessing which of two boxes owns
+  // the name they want.
+  const [query, setQuery] = useState('');
   const [groups, setGroups] = useState<NextorePermissionGroup[]>([]);
   const [members, setMembers] = useState<NextorePermissionMember[]>([]);
   const [selectedGroups, setSelectedGroups] = useState<Map<number, NextorePermissionGroup>>(new Map());
@@ -261,10 +263,11 @@ function GroupMemberPicker({
   const [membersLoading, setMembersLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const hasQuery = query.trim().length > 0;
+
   useEffect(() => {
     if (!open) return;
-    setGroupQuery('');
-    setMemberQuery('');
+    setQuery('');
     setGroups([]);
     setMembers([]);
     setSelectedGroups(new Map());
@@ -277,7 +280,7 @@ function GroupMemberPicker({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setGroupsLoading(true);
-      void fetchPermissionGroups(projectId, groupQuery)
+      void fetchPermissionGroups(projectId, query)
         .then((result) => {
           if (!cancelled) setGroups(result.groups);
         })
@@ -292,18 +295,19 @@ function GroupMemberPicker({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, projectId, groupQuery, t]);
+  }, [open, projectId, query, t]);
 
   useEffect(() => {
     if (!open) return;
-    if (!memberQuery.trim()) {
+    if (!query.trim()) {
       setMembers([]);
+      setMembersLoading(false);
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setMembersLoading(true);
-      void fetchPermissionMembers(projectId, memberQuery)
+      void fetchPermissionMembers(projectId, query)
         .then((result) => {
           if (!cancelled) setMembers(result);
         })
@@ -318,13 +322,18 @@ function GroupMemberPicker({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, projectId, memberQuery, t]);
+  }, [open, projectId, query, t]);
 
   const tree = useMemo(() => buildGroupTree(groups), [groups]);
   const selectedGroupIds = useMemo(
     () => new Set(selectedGroups.keys()),
     [selectedGroups],
   );
+
+  const groupLabel = (group: NextorePermissionGroup) =>
+    group.name.trim() || t('nextorePermissions.group');
+  const memberLabel = (member: NextorePermissionMember) =>
+    member.fullName.trim() || member.login.trim() || t('nextorePermissions.member');
 
   function toggleGroup(group: NextorePermissionGroup): void {
     setSelectedGroups((current) => {
@@ -369,26 +378,69 @@ function GroupMemberPicker({
       data-testid="nextore-permission-picker"
     >
       <div className={styles.header}>
-        <h2 id={titleId} className={styles.title}>{t('nextorePermissions.addTitle')}</h2>
+        <div>
+          <h2 id={titleId} className={styles.title}>{t('nextorePermissions.addTitle')}</h2>
+          <p className={styles.description}>{t('nextorePermissions.selectHint')}</p>
+        </div>
         <button type="button" className={styles.close} onClick={onClose} aria-label={t('common.close')}>
           <Icon name="close" size={16} />
         </button>
       </div>
-      <p className={styles.hint}>{t('nextorePermissions.selectHint')}</p>
-      {error ? <p className={styles.error} role="alert">{error}</p> : null}
-      <div className={styles.pickerGrid}>
-        <section className={styles.pickerColumn} aria-labelledby={titleId + '-groups'}>
-          <h3 id={titleId + '-groups'} className={styles.sectionTitle}>{t('nextorePermissions.group')}</h3>
-          <label className={styles.field}>
-            <span className={styles.label}>{t('nextorePermissions.searchGroups')}</span>
-            <Input
-              type="search"
-              value={groupQuery}
-              placeholder={t('nextorePermissions.searchGroups')}
-              onChange={(event) => setGroupQuery(event.currentTarget.value)}
-            />
-          </label>
-          <div className={styles.treeBox}>
+
+      <div className={styles.pickerBody}>
+        <label className={styles.field}>
+          <span className={styles.label}>{t('nextorePermissions.searchLabel')}</span>
+          <Input
+            type="search"
+            value={query}
+            autoFocus
+            placeholder={t('nextorePermissions.searchPlaceholder')}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+        </label>
+
+        {error ? <p className={styles.error} role="alert">{error}</p> : null}
+
+        {/* What is already picked stays visible while the list below keeps
+            changing with the query. */}
+        {selectedCount > 0 ? (
+          <ul className={styles.chips} aria-label={t('nextorePermissions.selected')}>
+            {Array.from(selectedGroups.values()).map((group) => (
+              <li key={'group:' + group.id}>
+                <button
+                  type="button"
+                  className={styles.chip}
+                  aria-label={t('nextorePermissions.remove') + ' ' + groupLabel(group)}
+                  onClick={() => toggleGroup(group)}
+                >
+                  <Icon name="users" size={12} />
+                  <span className={styles.chipLabel}>{groupLabel(group)}</span>
+                  <Icon name="close" size={11} />
+                </button>
+              </li>
+            ))}
+            {Array.from(selectedMembers.values()).map((member) => (
+              <li key={'member:' + member.id}>
+                <button
+                  type="button"
+                  className={styles.chip}
+                  aria-label={t('nextorePermissions.remove') + ' ' + memberLabel(member)}
+                  onClick={() => toggleMember(member)}
+                >
+                  <Icon name="user" size={12} />
+                  <span className={styles.chipLabel}>{memberLabel(member)}</span>
+                  <Icon name="close" size={11} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={styles.empty}>{t('nextorePermissions.noneSelected')}</p>
+        )}
+
+        <div className={styles.results}>
+          <section aria-labelledby={titleId + '-groups'}>
+            <h3 id={titleId + '-groups'} className={styles.resultHeading}>{t('nextorePermissions.group')}</h3>
             {groupsLoading ? <p className={styles.hint}>{t('common.loading')}</p> : null}
             {!groupsLoading && tree.length === 0 ? (
               <p className={styles.empty}>{t('nextorePermissions.noGroups')}</p>
@@ -407,26 +459,16 @@ function GroupMemberPicker({
                 ))}
               </ul>
             ) : null}
-          </div>
-        </section>
-        <section className={styles.pickerColumn} aria-labelledby={titleId + '-members'}>
-          <h3 id={titleId + '-members'} className={styles.sectionTitle}>{t('nextorePermissions.member')}</h3>
-          <label className={styles.field}>
-            <span className={styles.label}>{t('nextorePermissions.searchMembers')}</span>
-            <Input
-              type="search"
-              value={memberQuery}
-              placeholder={t('nextorePermissions.searchMembers')}
-              onChange={(event) => setMemberQuery(event.currentTarget.value)}
-            />
-          </label>
-          <div className={styles.memberBox}>
-            {membersLoading ? <p className={styles.hint}>{t('common.loading')}</p> : null}
-            {!membersLoading && !memberQuery.trim() ? (
+          </section>
+
+          <section aria-labelledby={titleId + '-members'}>
+            <h3 id={titleId + '-members'} className={styles.resultHeading}>{t('nextorePermissions.member')}</h3>
+            {!hasQuery ? (
               <p className={styles.empty}>{t('nextorePermissions.noMembers')}</p>
             ) : null}
-            {!membersLoading && memberQuery.trim() && members.length === 0 ? (
-              <p className={styles.empty}>{t('nextorePermissions.noMembers')}</p>
+            {hasQuery && membersLoading ? <p className={styles.hint}>{t('common.loading')}</p> : null}
+            {hasQuery && !membersLoading && members.length === 0 ? (
+              <p className={styles.empty}>{t('nextorePermissions.noResults')}</p>
             ) : null}
             {members.length > 0 ? (
               <ul className={styles.memberList}>
@@ -439,7 +481,7 @@ function GroupMemberPicker({
                         onChange={() => toggleMember(member)}
                       />
                       <span className={styles.memberText}>
-                        <span>{member.fullName || member.login || '#' + member.id}</span>
+                        <span>{memberLabel(member)}</span>
                         {member.email ? <small>{member.email}</small> : null}
                       </span>
                     </label>
@@ -447,11 +489,14 @@ function GroupMemberPicker({
                 ))}
               </ul>
             ) : null}
-          </div>
-        </section>
+          </section>
+        </div>
       </div>
+
       <div className={styles.footer}>
-        <span className={styles.count}>{selectedCount} {t('nextorePermissions.selected')}</span>
+        <span className={styles.count}>
+          {t('nextorePermissions.selectedCount', { count: selectedCount })}
+        </span>
         <Button type="button" onClick={onClose}>{t('common.cancel')}</Button>
         <Button
           type="button"
@@ -459,13 +504,14 @@ function GroupMemberPicker({
           disabled={selectedCount === 0}
           onClick={() => onConfirm(Array.from(selectedGroups.values()), Array.from(selectedMembers.values()))}
         >
-          {t('nextorePermissions.confirmAdd')}
+          {selectedCount > 0
+            ? t('nextorePermissions.addCount', { count: selectedCount })
+            : t('nextorePermissions.confirmAdd')}
         </Button>
       </div>
     </Dialog>
   );
 }
-
 export function ProjectPermissionsDialog({
   projectId,
   open,
