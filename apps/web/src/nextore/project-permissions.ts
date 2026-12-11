@@ -36,6 +36,53 @@ export function emptyPermissionRights(): NextoreProjectPermissionRights {
 }
 
 /**
+ * The three roles the project permission page offers.
+ *
+ * The native API still speaks individual rights; a role is only a named set of
+ * them, so the contract and every existing server check stay untouched.
+ */
+export type ProjectAccessRole = 'manager' | 'editor' | 'reader';
+
+export const PROJECT_ACCESS_ROLES: readonly ProjectAccessRole[] = ['manager', 'editor', 'reader'];
+
+const ROLE_RIGHTS: Record<ProjectAccessRole, NextoreProjectPermissionRights> = {
+  manager: {
+    manage: true, read: true, edit: true, delete: true,
+    download: true, checkOut: true, createFile: true, createFolder: true,
+  },
+  editor: {
+    manage: false, read: true, edit: true, delete: false,
+    download: true, checkOut: true, createFile: true, createFolder: true,
+  },
+  reader: {
+    manage: false, read: true, edit: false, delete: false,
+    download: true, checkOut: false, createFile: false, createFolder: false,
+  },
+};
+
+export function rightsForRole(role: ProjectAccessRole): NextoreProjectPermissionRights {
+  return { ...ROLE_RIGHTS[role] };
+}
+
+/**
+ * Which role an existing grant corresponds to, or `custom` when it does not
+ * match any of the three. A custom grant must never be silently rewritten to
+ * Reader just because the page cannot name it.
+ */
+export function roleForRights(
+  rights: NextoreProjectPermissionRights,
+): ProjectAccessRole | 'custom' {
+  const resolved = applyPermissionDependencies(rights);
+  for (const role of PROJECT_ACCESS_ROLES) {
+    const candidate = ROLE_RIGHTS[role];
+    if (RIGHT_KEYS.every((key) => Boolean(candidate[key]) === Boolean(resolved[key]))) {
+      return role;
+    }
+  }
+  return 'custom';
+}
+
+/**
  * The native permission page's dependency rules, kept as one pure function so
  * the React matrix and its tests cannot drift:
  * - Manage implies every right.
