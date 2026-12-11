@@ -169,6 +169,43 @@ describe('FileViewer manual edit regressions', () => {
     expect(cancelManualEditPendingStyleSnapshot(otherTargetPending, 'cta', ['fontSize'])).toBe(otherTargetPending);
   });
 
+  it('bases the edit srcdoc on the preview scope for non-team workspaces', async () => {
+    // Personal / Nextore workspaces used to skip the scoped base and fall back
+    // to `/api/projects/:id/raw/`. The sandboxed iframe has an opaque origin, so
+    // those raw subresources answer ERR_BLOCKED_BY_ORB and the page loses every
+    // stylesheet and script the moment Edit forces the srcDoc transport.
+    const source = '<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head>'
+      + '<body><main data-od-id="hero">Hero</main></body></html>';
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.startsWith('/api/projects/project-1/preview-url')) {
+        return new Response(JSON.stringify({
+          url: '/api/projects/project-1/preview/scope-0001/preview.html',
+          file: 'preview.html',
+          csp: '',
+          iframeSandbox: 'allow-scripts allow-forms',
+          opaqueOrigin: true,
+          expiresAt: Date.now() + 60 * 60 * 1000,
+          baseHref: '/api/projects/project-1/preview/scope-0001/',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(source, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }));
+
+    render(
+      <FileViewer projectId="project-1" projectKind="prototype" file={htmlPreviewFile()} />,
+    );
+
+    await enterManualEditMode();
+    await waitFor(() => {
+      const frame = screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement;
+      const srcDoc = frame.getAttribute('srcDoc') ?? '';
+      expect(srcDoc).toMatch(
+        /<base href="http:\/\/localhost:3000\/api\/projects\/project-1\/preview\/scope-0001\/"/,
+      );
+    });
+  });
+
   it('opens edit mode with a clean canvas and no docked panel', async () => {
     const source = '<!doctype html><html><body><main data-od-id="hero">Hero</main></body></html>';
     vi.stubGlobal('fetch', vi.fn(async () =>

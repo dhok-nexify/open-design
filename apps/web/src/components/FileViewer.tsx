@@ -10958,9 +10958,13 @@ function HtmlViewer({
   const activePreviewPlan =
     previewPlan && previewPlan.file === file.name ? previewPlan : null;
   useEffect(() => {
+    // Every workspace needs the scoped base, not only team projects. The
+    // preview sandbox is an opaque origin, so its subresource requests carry
+    // no session cookie: `/raw/*` answers them with ERR_BLOCKED_BY_ORB while
+    // the preview scope authorizes them by URL. Personal / Nextore
+    // workspaces hit this the moment Edit forces the srcDoc transport.
     if (
-      workspaceContext?.workspaceType !== 'team'
-      || useUrlLoadPreview
+      useUrlLoadPreview
       || authoredSrcDocBase !== false
       || effectiveScopedSrcDocPreviewBase
       || !workspaceActive
@@ -11517,6 +11521,9 @@ function HtmlViewer({
   ]);
 
   const srcDocBaseSeedHref = effectiveScopedSrcDocPreviewBase?.href
+    // Start from the plan's scope directory when it is already available so
+    // entering Edit does not first build a raw-based srcDoc and then rebuild.
+    ?? (activePreviewPlan?.baseHref ? previewRuntimeUrl(activePreviewPlan.baseHref) : null)
     ?? previewRuntimeUrl(projectRawUrl(projectId, baseDirFor(file.name), workspaceContext));
   const srcDocBaseSelectionIdentity = [
     srcDocPreviewBaseIdentity,
