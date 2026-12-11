@@ -158,6 +158,9 @@ type View =
 
 type TrailEntry = { id: number; name: string; items: NextorePublicShareItem[] };
 
+/** One page the viewer can show, from a folder, a single file, or a ZIP. */
+type ViewerPage = { name: string; src: string; downloadUrl: string; downloadName: string };
+
 function readKey(): string {
   if (typeof window === 'undefined') return '';
   return new URLSearchParams(window.location.search).get('key') ?? '';
@@ -556,6 +559,9 @@ export function PublicSharePage() {
   // Which page a member switched to inside a project share. Empty means "the
   // entry page", so a fresh link always opens where the project says it should.
   const [activePageName, setActivePageName] = useState<string | null>(null);
+  // Release ZIPs list their files separately; a ZIP with a root entry page
+  // feeds the same viewer as a live project.
+  const [archivePages, setArchivePages] = useState<ViewerPage[] | null>(null);
 
   const withToken = useCallback((url: unknown): string | null => {
     if (typeof url !== 'string') return null;
@@ -651,19 +657,69 @@ export function PublicSharePage() {
   // entries the cards fall back to type + name only.
   const showThumbs = currentItems.length <= 8 && currentItems.some((item) => item.kind === 'file');
 
-  // A project share whose root holds HTML is a page viewer: one page fills the
-  // screen and every sibling page lives in the top bar. A share with no HTML
-  // keeps the page cards, so a deck of PDFs is still browsable.
+  const archiveUrlForViewer = view.status === 'ready'
+    && view.data.kind === 'file'
+    && shareFileKind(view.data.fileName) === 'archive'
+    ? view.data.archiveUrl
+    : null;
+  const sharedContentUrl = view.status === 'ready' ? view.data.contentUrl : null;
+  const sharedFileName = view.status === 'ready' ? view.data.fileName : null;
+
+  useEffect(() => {
+    if (!archiveUrlForViewer) {
+      setArchivePages(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(archiveUrlForViewer, { headers: { accept: 'application/json' } });
+        const payload = await response.json().catch(() => null) as NextorePublicArchiveDescriptor | null;
+        if (cancelled) return;
+        if (!response.ok || !payload || !Array.isArray(payload.entries)) {
+          setArchivePages([]);
+          return;
+        }
+        const rootHtml = payload.entries
+          .filter(isArchiveEntry)
+          .filter((entry) => !entry.path.includes('/') && /\.html?$/iu.test(entry.path));
+        const ordered = [...rootHtml].sort((a, b) => {
+          const rank = (path: string) => /^index\.html?$/iu.test(path) ? 0 : 1;
+          return rank(a.path) - rank(b.path) || a.path.localeCompare(b.path);
+        });
+        setArchivePages(ordered.map((entry) => ({
+          name: entry.name,
+          src: entry.url,
+          downloadUrl: sharedContentUrl ?? entry.url,
+          // Downloading a ZIP share gives back the ZIP, not one page in it.
+          downloadName: sharedFileName ?? entry.name,
+        })));
+      } catch {
+        if (!cancelled) setArchivePages([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [archiveUrlForViewer, sharedFileName, sharedContentUrl]);
+
+  // A share that can be read as a page — a project folder with HTML, a single
+  // HTML file, or a Release ZIP with a root entry page — gets the same viewer:
+  // one page fills the screen and any siblings move into the top bar.
   const projectPages = view.status === 'ready' && view.data.kind === 'folder'
     ? view.data.items.filter(isHtmlPage)
     : [];
   const entryPage = resolveEntryPage(projectPages);
-  const activePage = (activePageName
-    ? projectPages.find((page) => page.name === activePageName)
-    : undefined) ?? entryPage;
-  // A single shared HTML file is the same experience as a project page: the
-  // document owns the screen and the bar carries only name and download.
-  const singleHtmlPage = view.status === 'ready'
+  const folderViewerPages: ViewerPage[] = projectPages
+    .map((page) => ({
+      name: page.name,
+      src: withSharePath(page.contentUrl, page.name) ?? page.contentUrl ?? '',
+      downloadUrl: page.contentUrl ?? '',
+      downloadName: page.name,
+    }))
+    .sort((a, b) => (a.name === entryPage?.name ? -1 : b.name === entryPage?.name ? 1 : 0));
+
+  const singleHtmlPage: ViewerPage | null = view.status === 'ready'
     && view.data.kind === 'file'
     && shareFileKind(view.data.fileName) === 'html'
     && view.data.contentUrl
@@ -671,15 +727,20 @@ export function PublicSharePage() {
       name: view.data.fileName ?? copy.brand,
       src: withSharePath(view.data.contentUrl, view.data.fileName) ?? view.data.contentUrl,
       downloadUrl: view.data.contentUrl,
+      downloadName: view.data.fileName ?? copy.brand,
     }
     : null;
-  const viewerPage = activePage && activePage.contentUrl
-    ? {
-      name: activePage.name,
-      src: withSharePath(activePage.contentUrl, activePage.name) ?? activePage.contentUrl,
-      downloadUrl: activePage.contentUrl,
-    }
-    : singleHtmlPage;
+
+  const viewerPages: ViewerPage[] = folderViewerPages.length > 0
+    ? folderViewerPages
+    : archivePages && archivePages.length > 0
+      ? archivePages
+      : singleHtmlPage
+        ? [singleHtmlPage]
+        : [];
+  const viewerPage = (activePageName
+    ? viewerPages.find((page) => page.name === activePageName)
+    : undefined) ?? viewerPages[0] ?? null;
   const pageViewer = viewerPage !== null;
 
   const openFolder = useCallback(async (item: NextorePublicShareItem) => {
@@ -767,16 +828,16 @@ export function PublicSharePage() {
               {view.data.fileName ?? copy.brand}
             </span>
             <div className={styles.pageTools}>
-              {projectPages.length > 1 && activePage ? (
+              {viewerPages.length > 1 ? (
                 <label className={styles.pagePicker}>
                   <span className={styles.visuallyHidden}>{copy.pageSwitcher}</span>
                   <select
                     className={styles.pageSelect}
-                    value={activePage.name}
+                    value={viewerPage.name}
                     onChange={(event) => setActivePageName(event.currentTarget.value)}
                   >
-                    {projectPages.map((page) => (
-                      <option key={page.id} value={page.name}>{titleOf(page.name)}</option>
+                    {viewerPages.map((page) => (
+                      <option key={page.name} value={page.name}>{titleOf(page.name)}</option>
                     ))}
                   </select>
                 </label>
@@ -785,7 +846,7 @@ export function PublicSharePage() {
                 <a
                   className={styles.downloadAction}
                   href={withDownloadFlag(viewerPage.downloadUrl) ?? undefined}
-                  download={viewerPage.name}
+                  download={viewerPage.downloadName}
                 >
                   {copy.downloadShort}
                 </a>
@@ -957,7 +1018,7 @@ export function PublicSharePage() {
           </div>
         ) : null}
 
-        {view.status === 'ready' && isFolder && !activePage ? (
+        {view.status === 'ready' && isFolder && !pageViewer ? (
           <div className={styles.index}>
             <div className={styles.crumbs}>
               <button

@@ -106,6 +106,9 @@
 }
 
 .mainBare {
+  /* Must stay a flex box: the stage and its frame size themselves from this
+     parent, and without it the frame collapsed to its intrinsic height. */
+  display: flex;
   flex: 1 1 auto;
   min-block-size: 0;
   padding: 0;

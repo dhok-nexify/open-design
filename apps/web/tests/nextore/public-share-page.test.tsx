@@ -68,7 +68,8 @@ describe('PublicSharePage project viewer', () => {
 
     const switcher = screen.getByLabelText('Switch page') as HTMLSelectElement;
     expect(switcher.value).toBe('index.html');
-    expect(Array.from(switcher.options).map((option) => option.value)).toEqual(['about.html', 'index.html']);
+    // The entry page leads the switcher, then the folder's own order.
+    expect(Array.from(switcher.options).map((option) => option.value)).toEqual(['index.html', 'about.html']);
 
     // The cards are the fallback for a folder with no pages, not a second view
     // beside the page viewer.
@@ -117,6 +118,40 @@ describe('PublicSharePage project viewer', () => {
     expect(screen.getByRole('link', { name: 'Download' })).toBeTruthy();
     // The brand header belongs to the old sheet; the page viewer replaces it.
     expect(screen.queryByText('Made by Nexify')).toBeNull();
+  });
+
+  it('opens a Release ZIP on its entry page', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/archive')) {
+        return jsonResponse({
+          entries: [
+            { path: 'assets/style.css', name: 'style.css', size: 10, mimeType: 'text/css', url: '/api/public-share/key-1/archive/entry/assets/style.css' },
+            { path: 'about.html', name: 'about.html', size: 20, mimeType: 'text/html', url: '/api/public-share/key-1/archive/entry/about.html' },
+            { path: 'index.html', name: 'index.html', size: 30, mimeType: 'text/html', url: '/api/public-share/key-1/archive/entry/index.html' },
+          ],
+          entryUrl: '/api/public-share/key-1/archive/entry/index.html',
+          truncated: false,
+        });
+      }
+      return jsonResponse(descriptor({
+        kind: 'file',
+        fileName: 'release-v2.zip',
+        contentUrl: '/api/public-share/key-1/file',
+        archiveUrl: '/api/public-share/key-1/archive',
+        items: [],
+      }));
+    }));
+
+    renderShare();
+
+    const frames = await screen.findAllByTitle('index.html');
+    const frame = frames.find((element) => element.tagName === 'IFRAME') as HTMLIFrameElement;
+    expect(frame.getAttribute('src')).toBe('/api/public-share/key-1/archive/entry/index.html');
+
+    const switcher = screen.getByLabelText('Switch page') as HTMLSelectElement;
+    expect(Array.from(switcher.options).map((option) => option.value)).toEqual(['index.html', 'about.html']);
+    expect(screen.getByRole('link', { name: 'Download' }).getAttribute('download')).toBe('release-v2.zip');
   });
 
   it('falls back to the page cards when the project holds no HTML page', async () => {
