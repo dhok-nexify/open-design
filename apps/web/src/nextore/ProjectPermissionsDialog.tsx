@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
 } from 'react';
@@ -59,24 +60,6 @@ function initialsOf(name: string): string {
   if (parts.length === 0) return '?';
   if (parts.length === 1) return (parts[0] ?? '').slice(0, 1).toUpperCase();
   return ((parts[0] ?? '').slice(0, 1) + (parts[parts.length - 1] ?? '').slice(0, 1)).toUpperCase();
-}
-
-/**
- * Marks the part of a name or address the current search matched, so a result
- * that only matched inside an email does not look like a wrong answer.
- */
-function Highlight({ text, query }: { text: string; query: string }) {
-  const needle = query.trim();
-  if (!needle) return <>{text}</>;
-  const index = text.toLowerCase().indexOf(needle.toLowerCase());
-  if (index < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark className={styles.mark}>{text.slice(index, index + needle.length)}</mark>
-      {text.slice(index + needle.length)}
-    </>
-  );
 }
 
 /**
@@ -292,7 +275,7 @@ function GroupTreeNode({
             onChange={() => onToggle(node)}
           />
           <span className={styles.treeText}>
-            <Highlight text={node.name || t('nextorePermissions.group')} query={query} />
+            {node.name || t('nextorePermissions.group')}
             {alreadyAdded ? (
               <small className={styles.alreadyTag}>
                 {'· ' + t('nextorePermissions.alreadyAdded')}
@@ -344,6 +327,10 @@ function AddPeopleRow({
   ) => void;
 }) {
   const [query, setQuery] = useState('');
+  // Open on focus, not only after typing: someone who does not know the
+  // group names needs to be able to browse the list.
+  const [open, setOpen] = useState(false);
+  const blockRef = useRef<HTMLDivElement | null>(null);
   const [groups, setGroups] = useState<NextorePermissionGroup[]>([]);
   const [members, setMembers] = useState<NextorePermissionMember[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
@@ -355,7 +342,17 @@ function AddPeopleRow({
   const [failed, setFailed] = useState(false);
 
   const hasQuery = query.trim().length > 0;
-  const panelOpen = hasQuery && !disabled;
+  const panelOpen = open && !disabled;
+
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!blockRef.current || blockRef.current.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [panelOpen]);
 
   useEffect(() => {
     if (!panelOpen) {
@@ -452,6 +449,7 @@ function AddPeopleRow({
     setSelectedMembers(new Map());
     setQuery('');
     setRole('reader');
+    setOpen(false);
   }
 
   const newMembers = members.filter((member) => !existingIds.has('member:' + member.id));
@@ -460,7 +458,7 @@ function AddPeopleRow({
   const memberCapHit = members.length >= MEMBER_RESULT_CAP;
 
   return (
-    <div className={styles.addBlock}>
+    <div className={styles.addBlock} ref={blockRef}>
       <div className={styles.addRow}>
         <span className={styles.addSearch}>
           <Input
@@ -471,13 +469,18 @@ function AddPeopleRow({
             aria-label={t('nextorePermissions.addPlaceholder')}
             aria-expanded={panelOpen}
             aria-controls={panelOpen ? 'nextore-permission-results' : undefined}
-            onChange={(event) => setQuery(event.currentTarget.value)}
+            onFocus={() => setOpen(true)}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value);
+              setOpen(true);
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Escape' && panelOpen) {
                 // Escape closes the results first; the dialog stays open.
                 event.preventDefault();
                 event.stopPropagation();
                 setQuery('');
+                setOpen(false);
                 return;
               }
               if (event.key === 'Enter') {
@@ -555,7 +558,9 @@ function AddPeopleRow({
             {membersLoading ? <p className={styles.hint}>{t('common.loading')}</p> : null}
             {!membersLoading && newMembers.length === 0 ? (
               <p className={styles.empty}>
-                {t('nextorePermissions.noMatchQuery', { query: query.trim() })}
+                {hasQuery
+                  ? t('nextorePermissions.noMemberMatch', { query: query.trim() })
+                  : t('nextorePermissions.noMembers')}
               </p>
             ) : null}
             {memberCapHit ? (
@@ -578,11 +583,9 @@ function AddPeopleRow({
                         />
                         <span className={styles.memberAvatar} aria-hidden>{initialsOf(label)}</span>
                         <span className={styles.memberText}>
-                          <span><Highlight text={label} query={query} /></span>
+                          <span>{label}</span>
                           <small>
-                            {member.email
-                              ? <Highlight text={member.email} query={query} />
-                              : t('nextorePermissions.noEmail')}
+                            {member.email || t('nextorePermissions.noEmail')}
                           </small>
                         </span>
                       </label>
@@ -599,6 +602,9 @@ function AddPeopleRow({
             </h4>
             {/* NexTore treats a child group's members as members of its parent,
                 so one tick on a group already covers the groups nested in it. */}
+            {!hasQuery ? (
+              <p className={styles.resultNote}>{t('nextorePermissions.browseHint')}</p>
+            ) : null}
             <p className={styles.resultNote}>{t('nextorePermissions.groupIncludesChildren')}</p>
             {groupsTruncated ? (
               <p className={styles.resultNote}>

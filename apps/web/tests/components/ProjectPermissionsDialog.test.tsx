@@ -237,6 +237,28 @@ describe('ProjectPermissionsDialog', () => {
     ]));
   });
 
+  it('lets someone browse groups without typing anything', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/permission-groups')) {
+        return jsonResponse({ groups: [{ id: 7, name: 'Design', parentId: 0 }] });
+      }
+      if (url.includes('/permission-members')) return jsonResponse({ members: [] });
+      return jsonResponse(cleanSnapshot);
+    }));
+
+    renderDialog();
+    await screen.findByText('Project permissions');
+
+    // Focus alone opens the panel: nobody should have to guess a group name.
+    fireEvent.focus(screen.getByLabelText('Add people or groups by name or email'));
+    await screen.findByLabelText('Design');
+
+    expect(screen.getByText(/Browse the groups below/)).toBeTruthy();
+    expect(screen.getByText('Type a name or email to search members.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+  });
+
   it('says that a group grant covers its sub-groups', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

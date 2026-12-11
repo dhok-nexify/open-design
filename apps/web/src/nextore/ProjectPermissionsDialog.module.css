@@ -232,13 +232,6 @@
   line-height: 1.45;
 }
 
-/* A soft marker, not a boxed token: a two-letter query must not make
-   "Advanced" look like three broken pieces. */
-.mark {
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-  color: inherit;
-}
 
 /* ---- Group tree ------------------------------------------------------- */
 .tree,
