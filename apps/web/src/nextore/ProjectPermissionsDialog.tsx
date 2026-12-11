@@ -63,6 +63,25 @@ function initialsOf(name: string): string {
 }
 
 /**
+ * Marks the first place a query matched, so a row that matched inside an
+ * email is explainable. The marker is a background only: padding or a border
+ * would turn part of a word into a separate box.
+ */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const needle = query.trim();
+  if (!needle) return <>{text}</>;
+  const index = text.toLowerCase().indexOf(needle.toLowerCase());
+  if (index < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, index)}
+      <mark className={styles.mark}>{text.slice(index, index + needle.length)}</mark>
+      {text.slice(index + needle.length)}
+    </>
+  );
+}
+
+/**
  * One row per person or group and exactly one role each.
  *
  * The drawer no longer exposes the eight native rights as checkboxes: the role
@@ -275,7 +294,7 @@ function GroupTreeNode({
             onChange={() => onToggle(node)}
           />
           <span className={styles.treeText}>
-            {node.name || t('nextorePermissions.group')}
+            <Highlight text={node.name || t('nextorePermissions.group')} query={query} />
             {alreadyAdded ? (
               <small className={styles.alreadyTag}>
                 {'· ' + t('nextorePermissions.alreadyAdded')}
@@ -583,9 +602,11 @@ function AddPeopleRow({
                         />
                         <span className={styles.memberAvatar} aria-hidden>{initialsOf(label)}</span>
                         <span className={styles.memberText}>
-                          <span>{label}</span>
+                          <span><Highlight text={label} query={query} /></span>
                           <small>
-                            {member.email || t('nextorePermissions.noEmail')}
+                            {member.email
+                              ? <Highlight text={member.email} query={query} />
+                              : t('nextorePermissions.noEmail')}
                           </small>
                         </span>
                       </label>
@@ -602,9 +623,6 @@ function AddPeopleRow({
             </h4>
             {/* NexTore treats a child group's members as members of its parent,
                 so one tick on a group already covers the groups nested in it. */}
-            {!hasQuery ? (
-              <p className={styles.resultNote}>{t('nextorePermissions.browseHint')}</p>
-            ) : null}
             <p className={styles.resultNote}>{t('nextorePermissions.groupIncludesChildren')}</p>
             {groupsTruncated ? (
               <p className={styles.resultNote}>

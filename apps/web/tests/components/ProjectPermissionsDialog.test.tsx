@@ -254,8 +254,8 @@ describe('ProjectPermissionsDialog', () => {
     fireEvent.focus(screen.getByLabelText('Add people or groups by name or email'));
     await screen.findByLabelText('Design');
 
-    expect(screen.getByText(/Browse the groups below/)).toBeTruthy();
     expect(screen.getByText('Type a name or email to search members.')).toBeTruthy();
+    expect(screen.getByRole('tree')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
   });
 

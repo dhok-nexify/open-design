@@ -212,6 +212,14 @@
   text-transform: uppercase;
 }
 
+/* Background-only match marker: no padding or border, so the highlighted
+   letters stay part of the word instead of becoming a separate box. */
+.mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  color: inherit;
+}
+
 .resultCount {
   padding: 0 6px;
   border-radius: var(--radius-pill);
@@ -226,10 +234,10 @@
    platform, not an error, so it reads as body copy. */
 .resultNote {
   max-inline-size: 62ch;
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   color: var(--text);
   font-size: 11.5px;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 
@@ -241,14 +249,16 @@
   list-style: none;
 }
 
-.treeChildren { margin-left: 24px; }
+/* 18px per level keeps the hierarchy readable without pushing names far
+   right on a 500-row list. */
+.treeChildren { margin-left: 18px; }
 
 .treeRow {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-block-size: 40px;
-  padding: 2px 4px;
+  min-block-size: 32px;
+  padding: 0 4px;
   border-radius: var(--radius);
 }
 .treeRow:hover { background: var(--bg-subtle); }
@@ -277,8 +287,13 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-block-size: 32px;
+  min-block-size: 28px;
   cursor: pointer;
+}
+
+.treeLabel input[type='checkbox'] {
+  inline-size: 16px;
+  block-size: 16px;
 }
 .treeLabel[data-disabled='true'] { cursor: default; }
 
@@ -289,7 +304,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 13px;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
