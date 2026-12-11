@@ -19,7 +19,7 @@ describe('TierToggle', () => {
     render(<Harness />);
     expect(screen.getByRole('radio', { name: 'Fast' })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Expert' })).toBeChecked();
-    expect(screen.getByRole('group', { name: 'Tier' })).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Response tier' })).toBeTruthy();
   });
 
   it('switches the selection on click', () => {

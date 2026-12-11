@@ -34,6 +34,7 @@ export function TierToggle({ value, onChange, disabled = false }: TierToggleProp
           className={styles.option}
           data-active={tier === value ? 'true' : undefined}
           data-disabled={disabled ? 'true' : undefined}
+          data-testid={'nextore-tier-' + tier}
         >
           <input
             className={styles.input}
@@ -44,7 +45,9 @@ export function TierToggle({ value, onChange, disabled = false }: TierToggleProp
             disabled={disabled}
             onChange={() => onChange(tier)}
           />
-          <span aria-hidden="true">{tier === 'fast' ? t('nextore.tier.fast') : t('nextore.tier.expert')}</span>
+          {/* Not aria-hidden: this text is the radio's accessible name, and
+              hiding it left both options as unlabeled radios. */}
+          <span>{tier === 'fast' ? t('nextore.tier.fast') : t('nextore.tier.expert')}</span>
         </label>
       ))}
     </div>
