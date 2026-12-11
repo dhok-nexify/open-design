@@ -55,6 +55,8 @@ type Copy = {
   passwordWrong: string;
   files: string;
   archiveTruncated: string;
+  pageSwitcher: string;
+  downloadShort: string;
 };
 
 const ZH: Copy = {
@@ -99,6 +101,8 @@ const ZH: Copy = {
   passwordWrong: '密碼不正確，請再試一次。',
   files: '個檔案',
   archiveTruncated: '僅顯示前 500 個檔案。',
+  pageSwitcher: '切換頁面',
+  downloadShort: '下載',
 };
 
 const EN: Copy = {
@@ -143,6 +147,8 @@ const EN: Copy = {
   passwordWrong: 'That password did not match. Try again.',
   files: 'files',
   archiveTruncated: 'Showing the first 500 files only.',
+  pageSwitcher: 'Switch page',
+  downloadShort: 'Download',
 };
 
 type View =
@@ -197,6 +203,25 @@ export function shareFileKind(fileName: string | null): 'pdf' | 'html' | 'image'
       .includes(extension)
   ) return 'text';
   return 'other';
+}
+
+function isHtmlPage(item: NextorePublicShareItem): boolean {
+  return item.kind === 'file' && shareFileKind(item.name) === 'html';
+}
+
+/**
+ * The page a project share opens on.
+ *
+ * A generated project always writes `index.html`, so that wins; otherwise the
+ * first `.html` in the share's own directory order is the entry, which keeps
+ * the choice deterministic without storing a per-share setting. Everything
+ * else in the folder is an asset, not a page to offer.
+ */
+export function resolveEntryPage(
+  pages: NextorePublicShareItem[],
+): NextorePublicShareItem | null {
+  const byName = (name: string) => pages.find((page) => page.name.toLowerCase() === name);
+  return byName('index.html') ?? byName('index.htm') ?? pages[0] ?? null;
 }
 
 function withSharePath(contentUrl: string | null, path: string | null): string | null {
@@ -524,6 +549,9 @@ export function PublicSharePage() {
   const [password, setPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState(false);
+  // Which page a member switched to inside a project share. Empty means "the
+  // entry page", so a fresh link always opens where the project says it should.
+  const [activePageName, setActivePageName] = useState<string | null>(null);
 
   const withToken = useCallback((url: unknown): string | null => {
     if (typeof url !== 'string') return null;
@@ -619,6 +647,18 @@ export function PublicSharePage() {
   // entries the cards fall back to type + name only.
   const showThumbs = currentItems.length <= 8 && currentItems.some((item) => item.kind === 'file');
 
+  // A project share whose root holds HTML is a page viewer: one page fills the
+  // screen and every sibling page lives in the top bar. A share with no HTML
+  // keeps the page cards, so a deck of PDFs is still browsable.
+  const projectPages = view.status === 'ready' && view.data.kind === 'folder'
+    ? view.data.items.filter(isHtmlPage)
+    : [];
+  const entryPage = resolveEntryPage(projectPages);
+  const activePage = (activePageName
+    ? projectPages.find((page) => page.name === activePageName)
+    : undefined) ?? entryPage;
+  const pageViewer = activePage !== null;
+
   const openFolder = useCallback(async (item: NextorePublicShareItem) => {
     if (!item.childrenUrl) return;
     setFolderError(null);
@@ -698,6 +738,39 @@ export function PublicSharePage() {
       <a className={styles.skip} href="#share-document">{copy.brand}</a>
 
       <header className={styles.header}>
+        {view.status === 'ready' && activePage ? (
+          <div className={styles.pageBar}>
+            <span className={styles.pageTitle} title={view.data.fileName ?? undefined}>
+              {view.data.fileName ?? copy.brand}
+            </span>
+            <div className={styles.pageTools}>
+              {projectPages.length > 1 ? (
+                <label className={styles.pagePicker}>
+                  <span className={styles.visuallyHidden}>{copy.pageSwitcher}</span>
+                  <select
+                    className={styles.pageSelect}
+                    value={activePage.name}
+                    onChange={(event) => setActivePageName(event.currentTarget.value)}
+                  >
+                    {projectPages.map((page) => (
+                      <option key={page.id} value={page.name}>{titleOf(page.name)}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              {!view.data.previewOnly && activePage.contentUrl ? (
+                <a
+                  className={styles.downloadAction}
+                  href={withDownloadFlag(activePage.contentUrl) ?? undefined}
+                  download={activePage.name}
+                >
+                  {copy.downloadShort}
+                </a>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <>
         <div className={styles.brand}>
           <span className={styles.mark} aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -744,9 +817,11 @@ export function PublicSharePage() {
             ) : null}
           </div>
         ) : null}
+          </>
+        )}
       </header>
 
-      <main className={styles.main} id="share-document">
+      <main className={pageViewer ? styles.mainBare : styles.main} id="share-document">
         {view.status === 'loading' ? (
           <div className={styles.sheet}>
             <div className={styles.state} role="status" aria-live="polite">
@@ -846,7 +921,20 @@ export function PublicSharePage() {
           </div>
         ) : null}
 
-        {view.status === 'ready' && isFolder ? (
+        {view.status === 'ready' && activePage ? (
+          <div className={styles.pageStage}>
+            <iframe
+              key={activePage.name}
+              className={styles.pageFrame}
+              src={(withSharePath(activePage.contentUrl, activePage.name) ?? activePage.contentUrl) ?? undefined}
+              title={activePage.name}
+              {...frameProps(activePage.name)}
+              referrerPolicy="no-referrer"
+            />
+          </div>
+        ) : null}
+
+        {view.status === 'ready' && isFolder && !activePage ? (
           <div className={styles.index}>
             <div className={styles.crumbs}>
               <button
