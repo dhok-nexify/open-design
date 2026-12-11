@@ -94,6 +94,21 @@ export interface NextoreDict {
   'nextorePermissions.selectedCount': string;
   'nextorePermissions.addCount': string;
   'nextorePermissions.noneSelected': string;
+  'nextorePermissions.generalAccess': string;
+  'nextorePermissions.addPlaceholder': string;
+  'nextorePermissions.addAs': string;
+  'nextorePermissions.addAction': string;
+  'nextorePermissions.alreadyAdded': string;
+  'nextorePermissions.noMatchQuery': string;
+  'nextorePermissions.noEmail': string;
+  'nextorePermissions.newTag': string;
+  'nextorePermissions.changedTag': string;
+  'nextorePermissions.removedNotice': string;
+  'nextorePermissions.undo': string;
+  'nextorePermissions.ownerLockHint': string;
+  'nextorePermissions.noChanges': string;
+  'nextorePermissions.unsavedChanges': string;
+  'nextorePermissions.discardConfirm': string;
   
   'signedOut.title': string;
   

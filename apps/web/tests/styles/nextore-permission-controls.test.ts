@@ -25,14 +25,13 @@ function declarations(selector: string): string {
 }
 
 const ROW_SELECTORS = [
-  ':global(.modal) label.inlineCheck',
+  ':global(.modal) label.accessLabel',
   ':global(.modal) label.treeLabel',
   ':global(.modal) label.memberRow',
 ];
 
 const CHECKBOX_SELECTORS = [
   ".dialog input[type='checkbox']",
-  ".pickerDialog input[type='checkbox']",
 ];
 
 describe('NexTore permission drawer controls', () => {
@@ -52,7 +51,9 @@ describe('NexTore permission drawer controls', () => {
       expect(block, selector).toMatch(/padding:\s*0/);
       expect(block, selector).toMatch(/border:\s*0/);
       expect(block, selector).toMatch(/background:\s*transparent/);
-      expect(block, selector).toMatch(/accent-color:\s*var\(--nexTore-brand-primary, #4f46e5\)/);
+      // One accent for the whole sheet: the same near-black as Save, not a
+      // second brand colour beside it.
+      expect(block, selector).toMatch(/accent-color:\s*var\(--text-strong\)/);
     }
   });
 });

@@ -1,15 +1,9 @@
+/* Project permissions sheet.
+   One column: general access first, then who can open the project, then the
+   list itself. Only the body scrolls so the Save bar never moves. */
 .dialog {
-  /* Three columns, not eleven: the drawer no longer needs matrix width, and a
-     narrower sheet keeps the role row on one line at arm's length. */
-  width: min(720px, calc(100vw - 32px));
-  max-height: min(860px, calc(100vh - 40px));
-}
-
-/* One column now: the old 900px sheet split a search into two half-empty
-   panes, and the member pane sat blank until someone guessed to type in it. */
-.pickerDialog {
-  width: min(620px, calc(100vw - 32px));
-  max-height: min(760px, calc(100vh - 40px));
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(720px, 92vh);
 }
 
 .header {
@@ -28,9 +22,10 @@
 }
 
 .description {
+  max-inline-size: 62ch;
   margin: 4px 0 0;
-  color: var(--text-soft);
-  font-size: 12px;
+  color: var(--text);
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -75,7 +70,255 @@
   font-weight: 600;
 }
 
-/* Role rows: identity, role, remove — in that reading order. */
+/* ---- General access --------------------------------------------------- */
+.generalAccess {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.accessRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.accessLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.helper {
+  max-inline-size: 62ch;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---- Add people ------------------------------------------------------- */
+.addBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.addRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.addSearch { display: flex; min-inline-size: 0; }
+.addSearch input { inline-size: 100%; }
+
+.addRole {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.addRoleLabel {
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.addRole .roleSelect { inline-size: 132px; }
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 240px;
+  min-block-size: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--text-faint); }
+.chip:focus-visible {
+  outline: 2px solid var(--selected);
+  outline-offset: 1px;
+}
+
+.chipLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Inline results panel: same effect as a dropdown, without an overlay that a
+   scrolling modal would clip. */
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-block-size: 320px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.resultHeading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.resultCount {
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  box-shadow: 0 0 0 1px var(--border);
+  color: inherit;
+}
+
+/* ---- Group tree ------------------------------------------------------- */
+.tree,
+.treeChildren {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.treeChildren { margin-left: 24px; }
+
+.treeRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 40px;
+  padding: 2px 4px;
+  border-radius: var(--radius);
+}
+.treeRow:hover { background: var(--bg-subtle); }
+
+.disclosure {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.disclosure:hover { background: var(--bg-panel); }
+
+.disclosureSpacer {
+  width: 20px;
+  flex: 0 0 auto;
+}
+
+.treeLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-block-size: 32px;
+  cursor: pointer;
+}
+.treeLabel[data-disabled='true'] { cursor: default; }
+
+.treeText {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alreadyTag {
+  color: var(--text);
+  font-size: 11px;
+}
+
+/* ---- Member results --------------------------------------------------- */
+.memberList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memberRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 48px;
+  padding: 4px 6px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.memberRow:hover { background: var(--bg-subtle); }
+.memberRow[data-selected='true'] { background: var(--bg-subtle); }
+
+.memberText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+/* The email is often the only thing telling two people apart (review A4), so it
+   reads at body contrast rather than the near-invisible secondary grey. */
+.memberText small {
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* ---- Access list ------------------------------------------------------ */
 .roleList {
   display: flex;
   flex-direction: column;
@@ -89,14 +332,94 @@
 
 .roleRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 168px 28px;
+  grid-template-columns: minmax(0, 1fr) 176px 32px;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
+  min-block-size: 56px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
 .roleRow:last-child { border-bottom: 0; }
 .roleRow:focus-within { background: var(--bg-subtle); }
+
+.record {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.groupAvatar,
+.memberAvatar {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.memberAvatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.groupAvatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-soft);
+}
+
+.recordText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.recordLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.recordName {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recordMeta {
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.badge,
+.statusTag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.statusTag {
+  border-color: var(--text-faint);
+  color: var(--text);
+}
 
 .roleField {
   display: flex;
@@ -116,54 +439,27 @@
 }
 
 .roleValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--text);
   font-size: 12px;
   line-height: 1.5;
 }
 
+/* The capability line explains the role only while it is being chosen; a copy
+   under every row made the list 40% taller for repeated text. */
 .roleHint {
-  /* Explains what the role grants, so it reads at the same weight as the
-     dialog's description rather than the near-invisible --text-faint. */
-  color: var(--text-soft);
+  display: none;
+  color: var(--text);
   font-size: 12px;
   line-height: 1.45;
 }
+.roleRow:focus-within .roleHint { display: block; }
 
-.roleAction { display: grid; place-items: center; }
-
-.record {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.recordIcon {
-  display: inline-grid;
+.roleAction {
+  display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  border-radius: var(--radius-pill);
-  background: var(--bg-subtle);
-  color: var(--text-soft);
-}
-
-.recordName {
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.badge {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  color: var(--text-faint);
-  font-size: 10px;
-  font-weight: 500;
 }
 
 .remove {
@@ -179,11 +475,32 @@
 }
 .remove:hover { background: var(--bg-subtle); color: var(--danger-text, #b42318); }
 
+.removedNotice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.undo {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .empty,
 .hint {
   margin: 0;
-  color: var(--text-faint);
+  color: var(--text);
   font-size: 12px;
+  line-height: 1.5;
 }
 
 .error {
@@ -221,9 +538,8 @@
    fight these rows: `.modal label` (mention-home.css) forces every label into a
    column, and `input` (primitives.css) stretches every checkbox to 100% with
    text-field padding and border. Both are global, so these resets out-specify
-   them rather than guessing which one wins.
-   The modal label rule also owns `font-size`/`color`, hence the repetition. */
-:global(.modal) label.inlineCheck,
+   them rather than guessing which one wins. */
+:global(.modal) label.accessLabel,
 :global(.modal) label.treeLabel,
 :global(.modal) label.memberRow {
   display: flex;
@@ -231,215 +547,6 @@
   gap: 8px;
   color: var(--text);
   font-size: 13px;
-}
-
-.inlineCheck {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-/* The add action belongs to the list above it, so it sits at the list's start
-   rather than floating on the far edge of the sheet. */
-.sectionActions {
-  display: flex;
-  justify-content: flex-start;
-}
-
-.inheritBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-
-.helper {
-  max-inline-size: 62ch;
-  margin: 0;
-  color: var(--text-soft);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.pickerBody {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.label {
-  color: var(--text-soft);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-/* Picked names stay above the list, so the result below can keep changing
-   with the query without losing what has already been chosen. */
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-inline-size: 240px;
-  min-block-size: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--bg-subtle);
-  color: var(--text);
-  font-size: 12px;
-  cursor: pointer;
-}
-.chip:hover { border-color: var(--text-faint); }
-.chip:focus-visible {
-  outline: 2px solid var(--selected);
-  outline-offset: 1px;
-}
-
-.chipLabel {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.results {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 0;
-  padding: 8px 10px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.resultHeading {
-  margin: 0 0 6px;
-  color: var(--text-soft);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.tree,
-.treeChildren {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.treeChildren { margin-left: 18px; }
-
-.treeRow {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 2px;
-  border-radius: var(--radius);
-}
-.treeRow:hover { background: var(--bg-subtle); }
-
-.disclosure {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text-soft);
-  cursor: pointer;
-}
-.disclosure:hover { background: var(--bg-panel); }
-
-.disclosureSpacer {
-  width: 20px;
-  flex: 0 0 auto;
-}
-
-.treeLabel {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  cursor: pointer;
-}
-.treeLabel span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.memberList {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.memberRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 6px;
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.memberRow:hover { background: var(--bg-subtle); }
-.memberRow input[type='checkbox'] { margin-top: 3px; }
-
-/* Checkboxes only: a checkbox is not a text field, and the shared input rule
-   would otherwise give it full width, 8px padding and a panel background. */
-.dialog input[type='checkbox'],
-.pickerDialog input[type='checkbox'] {
-  width: auto;
-  height: auto;
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  accent-color: var(--nexTore-brand-primary, #4f46e5);
-  cursor: pointer;
-}
-
-.memberText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  color: var(--text);
-  font-size: 13px;
-}
-.memberText small {
-  color: var(--text-faint);
-  font-size: 11px;
 }
 
 .footer {
@@ -452,7 +559,7 @@
 
 .count {
   margin-right: auto;
-  color: var(--text-soft);
+  color: var(--text);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -469,20 +576,40 @@
   border: 0;
 }
 
+/* Checkboxes only: a checkbox is not a text field, and the shared input rule
+   would otherwise give it full width, 8px padding and a panel background. */
+.dialog input[type='checkbox'] {
+  width: auto;
+  height: auto;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  accent-color: var(--text-strong);
+  cursor: pointer;
+}
+.dialog input[type='checkbox']:disabled { cursor: default; }
+
 @media (max-width: 760px) {
-  .dialog,
-  .pickerDialog {
+  .dialog {
     width: calc(100vw - 16px);
     max-height: calc(100vh - 16px);
   }
-  .results { max-block-size: 260px; }
+  .addRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+  .addRole { grid-column: 1 / -1; }
+  .results { max-block-size: 240px; }
 }
 
-/* Below the role row's comfortable width the select drops under the name, so
-   a long member name never squeezes the role into a sliver. */
+/* Below the row's comfortable width the select drops under the name, so a long
+   member name never squeezes the role into a sliver. */
 @media (max-width: 640px) {
   .roleRow {
-    grid-template-columns: minmax(0, 1fr) 28px;
+    grid-template-columns: minmax(0, 1fr) 32px;
     row-gap: 8px;
   }
   .roleField {

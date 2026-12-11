@@ -28,6 +28,12 @@ const snapshot = {
   ],
 };
 
+/** A clean snapshot: no legacy grant, so Save state can be observed on its own. */
+const cleanSnapshot = {
+  ...snapshot,
+  customized: snapshot.customized.filter((row) => row.name !== 'Legacy Reader'),
+};
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -43,6 +49,12 @@ function renderDialog() {
   );
 }
 
+function postBody(fetchMock: ReturnType<typeof vi.fn>) {
+  const call = fetchMock.mock.calls.find(([url, init]) =>
+    String(url) === '/api/projects/project-1/permissions' && init?.method === 'POST');
+  return JSON.parse(String(call?.[1]?.body));
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -56,45 +68,46 @@ describe('ProjectPermissionsDialog', () => {
     renderDialog();
     await screen.findByText('Project permissions');
 
-    // One list, no second "inherited" table and no rights matrix.
     expect(screen.queryByText('Inherited from workspace')).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Manage' })).toBeNull();
+    expect(screen.getByText('General access')).toBeTruthy();
+    expect(screen.getByText('People and groups')).toBeTruthy();
     // The same owner arrived twice from the platform and is shown once.
     expect(screen.getAllByText('AdminUser')).toHaveLength(1);
 
     const ownerRow = screen.getByText('AdminUser').closest('li') as HTMLElement;
     expect(ownerRow.querySelector('select')).toBeNull();
     expect(within(ownerRow).getByText('Manager')).toBeTruthy();
+    expect(within(ownerRow).getByTitle('Owner always has Manager access')).toBeTruthy();
 
     const workspaceRow = screen.getByText('Workspace Editors').closest('li') as HTMLElement;
     expect(workspaceRow.querySelector('select')).toBeNull();
     expect(within(workspaceRow).getByText('Editor')).toBeTruthy();
     expect(within(workspaceRow).getByText('From workspace')).toBeTruthy();
 
-    const groupRole = screen.getByLabelText('Role for Design Team') as HTMLSelectElement;
-    expect(groupRole.value).toBe('reader');
-
     const custom = screen.getByLabelText('Role for Legacy Reader') as HTMLSelectElement;
     expect(custom.value).toBe('custom');
     expect(screen.getByText('Choose a role for the custom rows before saving.')).toBeTruthy();
+
+    // Nothing has been edited yet, so there is nothing to write.
+    expect(screen.getByText('No changes')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('drops the bulk child-write switch and explains what inheritance does', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(snapshot)));
+  it('puts general access on top and explains both states', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(cleanSnapshot)));
 
     renderDialog();
     await screen.findByText('Project permissions');
 
-    expect(screen.queryByText('Apply to all children')).toBeNull();
-
-    const inherit = screen.getByRole('checkbox', { name: 'Also use workspace permissions' }) as HTMLInputElement;
+    const inherit = screen.getByRole('switch', { name: 'Workspace members' }) as HTMLInputElement;
     expect(inherit.checked).toBe(true);
-    expect(screen.getByText(/Everyone who can open this workspace/)).toBeTruthy();
+    expect(screen.getByText('Everyone who can open this workspace can open this project.')).toBeTruthy();
 
-    // Turning inheritance off removes the workspace rows and says what is left.
     fireEvent.click(inherit);
     expect(screen.queryByText('Workspace Editors')).toBeNull();
-    expect(screen.getByText('Only the people and groups listed above can open this project.')).toBeTruthy();
+    expect(screen.getByText('Only the people and groups listed below can open this project.')).toBeTruthy();
+    expect(screen.getByText('Unsaved changes: 1')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows the role word instead of an id when the platform sends no name', async () => {
@@ -112,7 +125,86 @@ describe('ProjectPermissionsDialog', () => {
     expect(within(row).getByText('Manager')).toBeTruthy();
   });
 
-  it('blocks saving while a legacy grant stays custom, then saves the picked role', async () => {
+  it('adds people from the same sheet with the role chosen before they join', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/permission-groups')) {
+        return jsonResponse({ groups: [{ id: 7, name: 'Content Group', parentId: 0 }] });
+      }
+      if (url.includes('/permission-members')) {
+        return jsonResponse({ members: [] });
+      }
+      if (url.endsWith('/permissions') && init?.method === 'POST') {
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse(cleanSnapshot);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderDialog();
+    await screen.findByText('Project permissions');
+
+    // No second dialog: the search sits in the permissions sheet itself.
+    fireEvent.change(screen.getByLabelText('Add people or groups by name or email'), {
+      target: { value: 'Content' },
+    });
+    await screen.findByLabelText('Content Group');
+    fireEvent.click(screen.getByLabelText('Content Group'));
+
+    // Choose the role first, then add: one decision instead of a follow-up edit.
+    fireEvent.change(screen.getByLabelText('as'), { target: { value: 'manager' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(screen.getByText('Content Group')).toBeTruthy());
+    expect((screen.getByLabelText('Role for Content Group') as HTMLSelectElement).value).toBe('manager');
+    expect(screen.getByText('New')).toBeTruthy();
+    expect(screen.getByText('Unsaved changes: 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/projects/project-1/permissions',
+      expect.objectContaining({ method: 'POST' }),
+    ));
+    const body = postBody(fetchMock);
+    expect(body.applyToAllChildren).toBe(false);
+    expect(body.items).toEqual(expect.arrayContaining([
+      { recordType: 'group', recordId: 7, rights: ALL },
+    ]));
+  });
+
+  it('marks people who already have access instead of offering them again', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/permission-groups')) {
+        return jsonResponse({
+          groups: [
+            { id: 42, name: 'Design Team', parentId: 0 },
+            { id: 8, name: 'Other Group', parentId: 0 },
+          ],
+        });
+      }
+      if (url.includes('/permission-members')) return jsonResponse({ members: [] });
+      return jsonResponse(cleanSnapshot);
+    }));
+
+    renderDialog();
+    await screen.findByText('Project permissions');
+
+    fireEvent.change(screen.getByLabelText('Add people or groups by name or email'), {
+      target: { value: 'Group' },
+    });
+    await screen.findByLabelText('Other Group');
+
+    const tree = screen.getByRole('tree');
+    const added = within(tree).getByLabelText(/Design Team/) as HTMLInputElement;
+    expect(added.disabled).toBe(true);
+    expect(screen.getByText('· already added')).toBeTruthy();
+
+    const other = within(tree).getByLabelText(/Other Group/) as HTMLInputElement;
+    expect(other.disabled).toBe(false);
+  });
+
+  it('unblocks saving once a legacy grant is given a role', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/permissions') && init?.method === 'POST') {
@@ -131,65 +223,32 @@ describe('ProjectPermissionsDialog', () => {
     fireEvent.change(screen.getByLabelText('Role for Legacy Reader'), { target: { value: 'editor' } });
     expect(screen.queryByText('Choose a role for the custom rows before saving.')).toBeNull();
     expect(save.disabled).toBe(false);
+    expect(screen.getByText('Changed')).toBeTruthy();
 
     fireEvent.click(save);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/projects/project-1/permissions',
       expect.objectContaining({ method: 'POST' }),
     ));
-    const postCall = fetchMock.mock.calls.find(([url, init]) =>
-      String(url) === '/api/projects/project-1/permissions' && init?.method === 'POST');
-    const body = JSON.parse(String(postCall?.[1]?.body));
+    const body = postBody(fetchMock);
     expect(body.applyToAllChildren).toBe(false);
     expect(body.items).toEqual(expect.arrayContaining([
       { recordType: 'member', recordId: 77, rights: EDITOR },
     ]));
   });
 
-  it('adds a group as Reader and posts the role rights', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes('/permission-groups')) {
-        return jsonResponse({ groups: [{ id: 7, name: 'Content Group', parentId: 0 }] });
-      }
-      if (url.includes('/permission-members')) {
-        return jsonResponse({ members: [] });
-      }
-      if (url.endsWith('/permissions') && init?.method === 'POST') {
-        return jsonResponse({ ok: true });
-      }
-      return jsonResponse({ ...snapshot, customized: snapshot.customized.filter((row) => row.name !== 'Legacy Reader') });
-    });
-    vi.stubGlobal('fetch', fetchMock);
+  it('lets a removal be undone before saving', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(cleanSnapshot)));
 
     renderDialog();
     await screen.findByText('Project permissions');
 
-    fireEvent.click(screen.getByRole('button', { name: /Add people or groups/ }));
-    await screen.findByRole('heading', { name: 'Add people or groups' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Design Team' }));
+    expect(screen.queryByText('Design Team')).toBeNull();
+    expect(screen.getByText('Removed Design Team')).toBeTruthy();
 
-    // One search drives both lists: typing a name is the only thing the page asks.
-    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'Content' } });
-    await screen.findByText('Content Group');
-    fireEvent.click(screen.getByLabelText('Content Group'));
-
-    await screen.findByRole('button', { name: 'Add 1' });
-    expect(screen.getByText('1 selected')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Add 1' }));
-
-    await waitFor(() => expect(screen.getByText('Content Group')).toBeTruthy());
-    expect((screen.getByLabelText('Role for Content Group') as HTMLSelectElement).value).toBe('reader');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-      '/api/projects/project-1/permissions',
-      expect.objectContaining({ method: 'POST' }),
-    ));
-    const postCall = fetchMock.mock.calls.find(([url, init]) =>
-      String(url) === '/api/projects/project-1/permissions' && init?.method === 'POST');
-    const body = JSON.parse(String(postCall?.[1]?.body));
-    expect(body.items).toEqual(expect.arrayContaining([
-      { recordType: 'group', recordId: 7, rights: READER },
-    ]));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('Design Team')).toBeTruthy();
+    expect(screen.getByText('No changes')).toBeTruthy();
   });
 });
