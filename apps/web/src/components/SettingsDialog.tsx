@@ -1659,7 +1659,14 @@ export function SettingsDialog({
     () => resolveSettingsSection(initialSection),
   );
   // Resolve synchronously so headings, content and analytics never see an empty Labs page.
-  const activeSection = requestedSection === 'labs' && !hasLabsExperiments ? 'general' : requestedSection;
+  // This edition has no Models & providers page, so a caller that still asks
+  // for it (a stale deep link, a remembered pane) lands on the first section
+  // instead of an empty one.
+  const activeSection = requestedSection === 'labs' && !hasLabsExperiments
+    ? 'general'
+    : requestedSection === 'execution' && NEXTORE_WEB_EDITION === 'nextore'
+      ? 'general'
+      : requestedSection;
   // Workspace region gating (E-frontend, D4.3). One shared read of the workspace
   // context; the Workspace section only renders for a team workspace whose
   // viewer may see workspace settings. Gate on the folded permission bits,
