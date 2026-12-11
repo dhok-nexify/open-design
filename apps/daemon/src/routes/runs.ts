@@ -1132,7 +1132,13 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
     if (!config) return null;
     const session = (res.locals as { nextoreSession?: NextoreSession }).nextoreSession ?? null;
     const broker = await nextoreAgentBroker(session?.accessToken, agentId);
-    const requestedSource = source === 'external' ? 'external' : 'platform';
+    // The edition exposes two tiers and one source. A cached page, an older
+    // client, or `od` may still send a model or a source; none of it is trusted
+    // here, so a run can never be routed to a provider the product no longer
+    // offers. `source` and `modelKey` are accepted for compatibility only.
+    void source;
+    void modelKey;
+    const requestedSource = 'platform' as const;
     if (broker && !broker.sources.has(requestedSource)) {
       return {
         ok: false,
@@ -1147,13 +1153,12 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
       session,
       agentId,
       protocol: broker?.protocol ?? null,
-      source: source as 'platform' | 'external' | null | undefined,
+      source: requestedSource,
       tier,
       agentEnv: nextoreExternalAgentEnv(
         agentId,
         agentCliEnvForAgent(appConfig.agentCliEnv, agentId),
       ),
-      ...(typeof modelKey === 'string' ? { modelKey } : {}),
     });
   };
   const {
