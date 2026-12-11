@@ -144,6 +144,8 @@ export const zhCNOverlay: LocaleOverlay = {
   "nextorePermissions.customRoleBlocked": "请先为“自定义”的行选择角色后再保存。",
   "nextorePermissions.inheritOnHint": "能打开这个工作区的人，都能打开这个项目。",
   "nextorePermissions.inheritOffHint": "只有下面列出的成员和组可以打开这个项目。",
+  "nextorePermissions.truncatedHint": "只显示前 {count} 笔结果，请输入更多字缩小范围。",
+  "nextorePermissions.groupIncludesChildren": "添加组时，其下所有子组的成员也会一并取得权限。",
   "nextorePermissions.discardConfirm": "要放弃尚未保存的变更吗？",
   "nextorePermissions.unsavedChanges": "未保存的变更：{count} 项",
   "nextorePermissions.noChanges": "没有变更",

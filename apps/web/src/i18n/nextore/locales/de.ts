@@ -103,6 +103,8 @@ export const deOverlay: LocaleOverlay = {
   "nextorePermissions.customRoleBlocked": "Choose a role for the custom rows before saving.",
   "nextorePermissions.inheritOnHint": "Everyone who can open this workspace can open this project.",
   "nextorePermissions.inheritOffHint": "Only the people and groups listed below can open this project.",
+  "nextorePermissions.truncatedHint": "Only the first {count} matches are shown. Type more to narrow the list.",
+  "nextorePermissions.groupIncludesChildren": "Adding a group also gives the members of its sub-groups access.",
   "nextorePermissions.discardConfirm": "Discard your unsaved changes?",
   "nextorePermissions.unsavedChanges": "{count} unsaved changes",
   "nextorePermissions.noChanges": "No changes",

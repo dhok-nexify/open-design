@@ -237,6 +237,60 @@ describe('ProjectPermissionsDialog', () => {
     ]));
   });
 
+  it('says that a group grant covers its sub-groups', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/permission-groups')) {
+        return jsonResponse({ groups: [{ id: 7, name: 'Design', parentId: 0 }] });
+      }
+      if (url.includes('/permission-members')) return jsonResponse({ members: [] });
+      return jsonResponse(cleanSnapshot);
+    }));
+
+    renderDialog();
+    await screen.findByText('Project permissions');
+    fireEvent.change(screen.getByLabelText('Add people or groups by name or email'), {
+      target: { value: 'Design' },
+    });
+    await screen.findByLabelText('Design');
+
+    expect(screen.getByText('Adding a group also gives the members of every group nested inside it access.')).toBeTruthy();
+  });
+
+  it('says so when the directory only returned part of the matches', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/permission-groups')) {
+        return jsonResponse({
+          groups: [{ id: 7, name: 'Design', parentId: 0 }],
+          truncated: true,
+        });
+      }
+      if (url.includes('/permission-members')) {
+        // The member endpoint stops at 50 without a flag, so a full page is the signal.
+        return jsonResponse({
+          members: Array.from({ length: 50 }, (_, index) => ({
+            id: 100 + index,
+            login: 'user' + index,
+            fullName: 'User ' + index,
+            email: 'user' + index + '@example.test',
+          })),
+        });
+      }
+      return jsonResponse(cleanSnapshot);
+    }));
+
+    renderDialog();
+    await screen.findByText('Project permissions');
+    fireEvent.change(screen.getByLabelText('Add people or groups by name or email'), {
+      target: { value: 'Design' },
+    });
+    await screen.findByLabelText('Design');
+
+    expect(screen.getByText('Only the first 500 matches are shown. Type more to narrow the list.')).toBeTruthy();
+    expect(screen.getByText('Only the first 50 matches are shown. Type more to narrow the list.')).toBeTruthy();
+  });
+
   it('lets a removal be undone before saving', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(cleanSnapshot)));
 

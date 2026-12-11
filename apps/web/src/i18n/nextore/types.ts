@@ -88,6 +88,8 @@ export interface NextoreDict {
   'nextorePermissions.customRoleBlocked': string;
   'nextorePermissions.inheritOnHint': string;
   'nextorePermissions.inheritOffHint': string;
+  'nextorePermissions.groupIncludesChildren': string;
+  'nextorePermissions.truncatedHint': string;
   'nextorePermissions.searchLabel': string;
   'nextorePermissions.searchPlaceholder': string;
   'nextorePermissions.noResults': string;

@@ -144,6 +144,8 @@ export const zhTWOverlay: LocaleOverlay = {
   "nextorePermissions.customRoleBlocked": "請先為「自訂」的列選擇角色，才能儲存。",
   "nextorePermissions.inheritOnHint": "能開啟這個工作區的人，都能開啟此專案。",
   "nextorePermissions.inheritOffHint": "只有下方列出的成員與群組可以開啟此專案。",
+  "nextorePermissions.truncatedHint": "只顯示前 {count} 筆結果，請輸入更多字縮小範圍。",
+  "nextorePermissions.groupIncludesChildren": "加入群組時，其下所有子群組的成員也會一併取得權限。",
   "nextorePermissions.discardConfirm": "要放棄尚未儲存的變更嗎？",
   "nextorePermissions.unsavedChanges": "未儲存的變更：{count} 項",
   "nextorePermissions.noChanges": "沒有變更",

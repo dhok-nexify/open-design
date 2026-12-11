@@ -50,6 +50,10 @@ const ROLE_CHOICES = Object.keys(ROLE_LABELS) as ProjectAccessRole[];
 
 const rowKey = (row: { recordType: string; recordId: number }) => row.recordType + ':' + row.recordId;
 
+/** Mirrors DesignerDirectoryService: 500 groups carry a flag, 50 members do not. */
+const GROUP_RESULT_CAP = 500;
+const MEMBER_RESULT_CAP = 50;
+
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -343,6 +347,7 @@ function AddPeopleRow({
   const [groups, setGroups] = useState<NextorePermissionGroup[]>([]);
   const [members, setMembers] = useState<NextorePermissionMember[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
+  const [groupsTruncated, setGroupsTruncated] = useState(false);
   const [membersLoading, setMembersLoading] = useState(false);
   const [selectedGroups, setSelectedGroups] = useState<Map<number, NextorePermissionGroup>>(new Map());
   const [selectedMembers, setSelectedMembers] = useState<Map<number, NextorePermissionMember>>(new Map());
@@ -367,7 +372,9 @@ function AddPeopleRow({
       setFailed(false);
       void fetchPermissionGroups(projectId, query)
         .then((result) => {
-          if (!cancelled) setGroups(result.groups);
+          if (cancelled) return;
+          setGroups(result.groups);
+          setGroupsTruncated(result.truncated);
         })
         .catch(() => {
           if (!cancelled) setFailed(true);
@@ -448,6 +455,9 @@ function AddPeopleRow({
   }
 
   const newMembers = members.filter((member) => !existingIds.has('member:' + member.id));
+  // The member endpoint stops at 50 without saying so, so a full page is the
+  // only honest signal that the list was cut.
+  const memberCapHit = members.length >= MEMBER_RESULT_CAP;
 
   return (
     <div className={styles.addBlock}>
@@ -531,6 +541,14 @@ function AddPeopleRow({
               {t('nextorePermissions.group')}
               {!groupsLoading ? <span className={styles.resultCount}>{groups.length}</span> : null}
             </h4>
+            {/* NexTore treats a child group's members as members of its parent,
+                so one tick on a group already covers the groups nested in it. */}
+            <p className={styles.resultNote}>{t('nextorePermissions.groupIncludesChildren')}</p>
+            {groupsTruncated ? (
+              <p className={styles.resultNote}>
+                {t('nextorePermissions.truncatedHint', { count: GROUP_RESULT_CAP })}
+              </p>
+            ) : null}
             {groupsLoading ? <p className={styles.hint}>{t('common.loading')}</p> : null}
             {!groupsLoading && tree.length === 0 ? (
               <p className={styles.empty}>{t('nextorePermissions.noGroups')}</p>
@@ -568,6 +586,11 @@ function AddPeopleRow({
             {!membersLoading && newMembers.length === 0 ? (
               <p className={styles.empty}>
                 {t('nextorePermissions.noMatchQuery', { query: query.trim() })}
+              </p>
+            ) : null}
+            {memberCapHit ? (
+              <p className={styles.resultNote}>
+                {t('nextorePermissions.truncatedHint', { count: MEMBER_RESULT_CAP })}
               </p>
             ) : null}
             {newMembers.length > 0 ? (
