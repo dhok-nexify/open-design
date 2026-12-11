@@ -61,7 +61,7 @@ describe('ArtifactShareDialog', () => {
 
   it('tells the user pinned links are unavailable', () => {
     renderDialog();
-    expect(screen.getByText(/Pinned links are not supported yet/)).toBeTruthy();
+    expect(screen.getByText(/Pinned single-file links are not supported yet/)).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: /pin/i })).toBeNull();
   });
 

@@ -235,7 +235,7 @@ export const zhCNOverlay: LocaleOverlay = {
   "nextore.artifact.share.copyFailed": "复制失败，请选中链接后手动复制。",
   "nextore.artifact.share.revoke": "撤销",
   "nextore.artifact.share.failed": "无法创建分享链接。",
-  "nextore.artifact.share.pinUnavailable": "暂不支持固定版本的单文件链接：链接始终跟随最新已发布版本。如需固定版本，请使用「分享整个项目」生成 vN ZIP。",
+  "nextore.artifact.share.pinUnavailable": "暂不支持固定版本的单文件链接：链接始终跟随最新已发布版本。",
   "nextore.artifact.dialog.title": "产出",
   "nextore.artifact.download": "下载",
   "nextore.artifact.downloadUnavailable": "尚未有内容发布到 NexTore。",

@@ -235,7 +235,7 @@ export const enOverlay: LocaleOverlay = {
   "nextore.artifact.share.copyFailed": "Copy failed. Select the link and copy it manually.",
   "nextore.artifact.share.revoke": "Revoke",
   "nextore.artifact.share.failed": "Could not create the share link.",
-  "nextore.artifact.share.pinUnavailable": "Pinned single-file links are not supported yet: the link always follows the latest published version; use “Share whole project” for a fixed vN ZIP.",
+  "nextore.artifact.share.pinUnavailable": "Pinned single-file links are not supported yet: the link always follows the latest published version.",
   "nextore.artifact.dialog.title": "Artifact",
   "nextore.artifact.download": "Download",
   "nextore.artifact.downloadUnavailable": "Nothing is published to NexTore yet.",

@@ -87,38 +87,22 @@ describe('ProjectShareForm', () => {
     expect((input as HTMLInputElement).value).toBe(expectedUrl);
   });
 
-  it('freezes a stable version before opening its share form', async () => {
-    // The project link points at a folder whose contents move on republish. The
-    // stable-version action must freeze and publish a ZIP first, then hand the
-    // ordinary share form that artifact so expiry and password stay one flow.
+  it('shares the live project without asking for a packed release', async () => {
+    // A project link opens the live pages. Offering a "freeze a ZIP first" step
+    // made the action look broken on any project that never published a
+    // release, so the form must reach the folder share directly.
     const calls: string[] = [];
-    const release = {
-      releaseId: 'r1',
-      version: 3,
-      status: 'ready',
-      files: [{ relativePath: 'index.html', artifactId: 'a1', mimeType: 'text/html', contentHash: 'h1' }],
-      createdAt: 1,
-    };
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       calls.push((init?.method ?? 'GET') + ' ' + url);
       if (url.endsWith('/share')) return jsonResponse({ shared: false, url: null });
-      if (url.endsWith('/releases')) return jsonResponse({ releases: [] });
-      if (url.endsWith('/releases/current') && init?.method === 'POST') return jsonResponse(release);
-      if (url.endsWith('/releases/r1/prepare-share')) {
-        return jsonResponse({ artifactId: 'release:r1', representation: 'source' });
-      }
       return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
     }));
 
     renderForm();
-    const version = await screen.findByTestId('nextore-project-version');
-    fireEvent.click(within(version).getByRole('button', { name: 'Share whole project' }));
 
-    await waitFor(() => {
-      expect(calls).toContain('POST /api/nextore/projects/p1/releases/current');
-    });
-    await waitFor(() => {
-      expect(calls).toContain('POST /api/nextore/projects/p1/releases/r1/prepare-share');
-    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Create project link' }));
+    await waitFor(() => expect(calls).toContain('POST /api/nextore/projects/p1/share'));
+    expect(calls.some((call) => call.includes('/releases'))).toBe(false);
+    expect(screen.queryByText(/packed release/i)).toBeNull();
   });
 });
