@@ -469,8 +469,17 @@ function AddPeopleRow({
             disabled={disabled}
             placeholder={t('nextorePermissions.addPlaceholder')}
             aria-label={t('nextorePermissions.addPlaceholder')}
+            aria-expanded={panelOpen}
+            aria-controls={panelOpen ? 'nextore-permission-results' : undefined}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
+              if (event.key === 'Escape' && panelOpen) {
+                // Escape closes the results first; the dialog stays open.
+                event.preventDefault();
+                event.stopPropagation();
+                setQuery('');
+                return;
+              }
               if (event.key === 'Enter') {
                 event.preventDefault();
                 commit();
@@ -536,47 +545,8 @@ function AddPeopleRow({
 
       {panelOpen ? (
         <div className={styles.results} id="nextore-permission-results">
-          <section aria-labelledby="nextore-permission-groups">
-            <h4 id="nextore-permission-groups" className={styles.resultHeading}>
-              {t('nextorePermissions.group')}
-              {!groupsLoading ? <span className={styles.resultCount}>{groups.length}</span> : null}
-            </h4>
-            {/* NexTore treats a child group's members as members of its parent,
-                so one tick on a group already covers the groups nested in it. */}
-            <p className={styles.resultNote}>{t('nextorePermissions.groupIncludesChildren')}</p>
-            {groupsTruncated ? (
-              <p className={styles.resultNote}>
-                {t('nextorePermissions.truncatedHint', { count: GROUP_RESULT_CAP })}
-              </p>
-            ) : null}
-            {groupsLoading ? <p className={styles.hint}>{t('common.loading')}</p> : null}
-            {!groupsLoading && tree.length === 0 ? (
-              <p className={styles.empty}>{t('nextorePermissions.noGroups')}</p>
-            ) : null}
-            {tree.length > 0 ? (
-              <ul
-                className={styles.tree}
-                role="tree"
-                aria-label={t('nextorePermissions.group')}
-                aria-multiselectable="true"
-                onKeyDown={onTreeKeyDown}
-              >
-                {tree.map((node) => (
-                  <GroupTreeNode
-                    key={node.id}
-                    node={node}
-                    level={0}
-                    selected={selectedGroupIds}
-                    disabledIds={addedGroupIds}
-                    query={query}
-                    onToggle={toggleGroup}
-                    t={t}
-                  />
-                ))}
-              </ul>
-            ) : null}
-          </section>
-
+          {/* People first: a typed name usually means a person, and the
+              group list can be hundreds of rows long. */}
           <section aria-labelledby="nextore-permission-members">
             <h4 id="nextore-permission-members" className={styles.resultHeading}>
               {t('nextorePermissions.member')}
@@ -622,7 +592,46 @@ function AddPeopleRow({
               </ul>
             ) : null}
           </section>
-
+          <section aria-labelledby="nextore-permission-groups">
+            <h4 id="nextore-permission-groups" className={styles.resultHeading}>
+              {t('nextorePermissions.group')}
+              {!groupsLoading ? <span className={styles.resultCount}>{groups.length}</span> : null}
+            </h4>
+            {/* NexTore treats a child group's members as members of its parent,
+                so one tick on a group already covers the groups nested in it. */}
+            <p className={styles.resultNote}>{t('nextorePermissions.groupIncludesChildren')}</p>
+            {groupsTruncated ? (
+              <p className={styles.resultNote}>
+                {t('nextorePermissions.truncatedHint', { count: GROUP_RESULT_CAP })}
+              </p>
+            ) : null}
+            {groupsLoading ? <p className={styles.hint}>{t('common.loading')}</p> : null}
+            {!groupsLoading && tree.length === 0 ? (
+              <p className={styles.empty}>{t('nextorePermissions.noGroups')}</p>
+            ) : null}
+            {tree.length > 0 ? (
+              <ul
+                className={styles.tree}
+                role="tree"
+                aria-label={t('nextorePermissions.group')}
+                aria-multiselectable="true"
+                onKeyDown={onTreeKeyDown}
+              >
+                {tree.map((node) => (
+                  <GroupTreeNode
+                    key={node.id}
+                    node={node}
+                    level={0}
+                    selected={selectedGroupIds}
+                    disabledIds={addedGroupIds}
+                    query={query}
+                    onToggle={toggleGroup}
+                    t={t}
+                  />
+                ))}
+              </ul>
+            ) : null}
+          </section>
           {failed ? <p className={styles.error} role="alert">{t('nextorePermissions.loadFailed')}</p> : null}
         </div>
       ) : null}
@@ -861,6 +870,21 @@ export function ProjectPermissionsDialog({
         </button>
       </div>
 
+      {/* The add control sits outside the scrolling body: with a long access
+          list the administrator can always add someone without scrolling back
+          up, and its result panel never fights a second scrollbar. */}
+      {snapshot && canEdit ? (
+        <div className={styles.toolbar}>
+          <AddPeopleRow
+            projectId={projectId}
+            existingIds={existingIds}
+            disabled={saving}
+            t={t}
+            onAdd={addPeople}
+          />
+        </div>
+      ) : null}
+
       {loading ? (
         <p className={styles.hint}>{t('common.loading')}</p>
       ) : error && !snapshot ? (
@@ -900,15 +924,6 @@ export function ProjectPermissionsDialog({
 
           <section className={styles.section}>
             <h3 className={styles.sectionTitle}>{t('nextorePermissions.projectAccess')}</h3>
-            {canEdit ? (
-              <AddPeopleRow
-                projectId={projectId}
-                existingIds={existingIds}
-                disabled={saving}
-                t={t}
-                onAdd={addPeople}
-              />
-            ) : null}
             <PermissionRoleList
               rows={visibleRows}
               readOnly={!canEdit}

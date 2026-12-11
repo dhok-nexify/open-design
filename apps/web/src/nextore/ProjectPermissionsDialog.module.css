@@ -171,18 +171,33 @@
   white-space: nowrap;
 }
 
-/* Inline results panel: same effect as a dropdown, without an overlay that a
-   scrolling modal would clip. */
+/* The add bar sits outside the scrolling body (see .toolbar), so the results
+   can be a real dropdown: one scroll region for the list, no second scrollbar
+   next to the dialog one, and the bar stays reachable however long the access
+   list below grows. */
+.toolbar {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+  padding-block: 2px 10px;
+}
+
 .results {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(100% - 2px);
+  z-index: 12;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-block-size: 320px;
-  padding: 8px 10px;
+  max-block-size: min(360px, 52vh);
+  padding: 10px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
 }
 
 .resultHeading {
@@ -217,11 +232,11 @@
   line-height: 1.45;
 }
 
+/* A soft marker, not a boxed token: a two-letter query must not make
+   "Advanced" look like three broken pieces. */
 .mark {
-  padding: 0 1px;
-  border-radius: 3px;
-  background: var(--bg-subtle);
-  box-shadow: 0 0 0 1px var(--border);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
   color: inherit;
 }
 
@@ -550,6 +565,7 @@
    text-field padding and border. Both are global, so these resets out-specify
    them rather than guessing which one wins. */
 :global(.modal) label.accessLabel,
+:global(.modal) label.addRole,
 :global(.modal) label.treeLabel,
 :global(.modal) label.memberRow {
   display: flex;
