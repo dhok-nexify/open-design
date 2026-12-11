@@ -240,9 +240,26 @@
   cursor: pointer;
 }
 
+/* The add action belongs to the list above it, so it sits at the list's start
+   rather than floating on the far edge of the sheet. */
 .sectionActions {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
+}
+
+.inheritBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.helper {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .pickerGrid {

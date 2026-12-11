@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { NextoreProjectPermissionRights } from '@open-design/contracts';
+import type { NextoreProjectPermissionItem, NextoreProjectPermissionRights } from '@open-design/contracts';
 import {
   applyPermissionDependencies,
   emptyPermissionRights,
+  mergePermissionRows,
   fetchProjectPermissions,
   normalizePermissionGroups,
   normalizePermissionMembers,
@@ -87,6 +88,35 @@ describe('project access roles', () => {
     expect(roleForRights(rights({ read: true }))).toBe('custom');
     expect(roleForRights(rights({ delete: true, read: true }))).toBe('custom');
     expect(roleForRights(emptyPermissionRights())).toBe('custom');
+  });
+});
+
+describe('merged permission rows', () => {
+  const row = (recordId: number, recordType: NextoreProjectPermissionItem['recordType'], inherited: boolean) => ({
+    recordId,
+    recordType,
+    name: 'row ' + recordId,
+    inherited,
+    rights: rights({ read: true, download: true }),
+  });
+
+  it('keeps the direct grant when the platform reports the same record twice', () => {
+    const direct = row(1, 'owner', false);
+    const inherited = row(1, 'owner', true);
+    const merged = mergePermissionRows([direct], [inherited]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toBe(direct);
+  });
+
+  it('adds workspace rows the project list does not already carry', () => {
+    const merged = mergePermissionRows(
+      [row(1, 'owner', false)],
+      [row(1, 'owner', true), row(9, 'group', true)],
+    );
+
+    expect(merged.map((entry) => entry.recordId)).toEqual([1, 9]);
+    expect(merged[1]?.inherited).toBe(true);
   });
 });
 

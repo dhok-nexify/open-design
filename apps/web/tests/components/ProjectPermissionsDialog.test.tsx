@@ -21,6 +21,9 @@ const snapshot = {
     { recordId: 77, recordType: 'member', name: 'Legacy Reader', inherited: false, rights: CUSTOM },
   ],
   inherited: [
+    // The platform reports the workspace owner and the project owner separately,
+    // which is the duplicate this page has to collapse.
+    { recordId: 1, recordType: 'owner', name: 'AdminUser', inherited: true, rights: ALL },
     { recordId: 9, recordType: 'group', name: 'Workspace Editors', inherited: true, rights: EDITOR },
   ],
 };
@@ -47,35 +50,66 @@ afterEach(() => {
 });
 
 describe('ProjectPermissionsDialog', () => {
-  it('shows one role per member or group and names legacy grants Custom', async () => {
+  it('lists each person once with a role, and names a legacy grant Custom', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(snapshot)));
 
     renderDialog();
     await screen.findByText('Project permissions');
 
-    // The eight-rights matrix is gone: no rights are offered as columns.
+    // One list, no second "inherited" table and no rights matrix.
+    expect(screen.queryByText('Inherited from workspace')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Manage' })).toBeNull();
-    expect(screen.queryByLabelText('Edit — Design Team')).toBeNull();
+    // The same owner arrived twice from the platform and is shown once.
+    expect(screen.getAllByText('AdminUser')).toHaveLength(1);
 
-    expect(screen.getByText('AdminUser')).toBeTruthy();
-
-    // An owner row is fixed: it renders its role as text, not a control.
     const ownerRow = screen.getByText('AdminUser').closest('li') as HTMLElement;
     expect(ownerRow.querySelector('select')).toBeNull();
     expect(within(ownerRow).getByText('Manager')).toBeTruthy();
 
-    const inheritedRow = screen.getByText('Workspace Editors').closest('li') as HTMLElement;
-    expect(inheritedRow.querySelector('select')).toBeNull();
-    expect(within(inheritedRow).getByText('Editor')).toBeTruthy();
+    const workspaceRow = screen.getByText('Workspace Editors').closest('li') as HTMLElement;
+    expect(workspaceRow.querySelector('select')).toBeNull();
+    expect(within(workspaceRow).getByText('Editor')).toBeTruthy();
+    expect(within(workspaceRow).getByText('From workspace')).toBeTruthy();
 
     const groupRole = screen.getByLabelText('Role for Design Team') as HTMLSelectElement;
     expect(groupRole.value).toBe('reader');
-    expect(groupRole.disabled).toBe(false);
 
     const custom = screen.getByLabelText('Role for Legacy Reader') as HTMLSelectElement;
     expect(custom.value).toBe('custom');
-    expect(screen.getByText('This grant matches no role. Choose one to keep its access.')).toBeTruthy();
     expect(screen.getByText('Choose a role for the custom rows before saving.')).toBeTruthy();
+  });
+
+  it('drops the bulk child-write switch and explains what inheritance does', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(snapshot)));
+
+    renderDialog();
+    await screen.findByText('Project permissions');
+
+    expect(screen.queryByText('Apply to all children')).toBeNull();
+
+    const inherit = screen.getByRole('checkbox', { name: 'Also use workspace permissions' }) as HTMLInputElement;
+    expect(inherit.checked).toBe(true);
+    expect(screen.getByText(/Everyone who can open this workspace/)).toBeTruthy();
+
+    // Turning inheritance off removes the workspace rows and says what is left.
+    fireEvent.click(inherit);
+    expect(screen.queryByText('Workspace Editors')).toBeNull();
+    expect(screen.getByText('Only the people and groups listed above can open this project.')).toBeTruthy();
+  });
+
+  it('shows the role word instead of an id when the platform sends no name', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      ...snapshot,
+      customized: [{ recordId: 2209, recordType: 'owner', name: '', inherited: false, rights: ALL }],
+      inherited: [],
+    })));
+
+    renderDialog();
+    await screen.findByText('Project permissions');
+
+    expect(screen.queryByText('#2209')).toBeNull();
+    const row = screen.getByText('Owner').closest('li') as HTMLElement;
+    expect(within(row).getByText('Manager')).toBeTruthy();
   });
 
   it('blocks saving while a legacy grant stays custom, then saves the picked role', async () => {
@@ -106,6 +140,7 @@ describe('ProjectPermissionsDialog', () => {
     const postCall = fetchMock.mock.calls.find(([url, init]) =>
       String(url) === '/api/projects/project-1/permissions' && init?.method === 'POST');
     const body = JSON.parse(String(postCall?.[1]?.body));
+    expect(body.applyToAllChildren).toBe(false);
     expect(body.items).toEqual(expect.arrayContaining([
       { recordType: 'member', recordId: 77, rights: EDITOR },
     ]));
@@ -130,13 +165,11 @@ describe('ProjectPermissionsDialog', () => {
     renderDialog();
     await screen.findByText('Project permissions');
 
-    fireEvent.click(screen.getByRole('button', { name: /Group \/ Member/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Add people or groups/ }));
     await screen.findByText('Add group or member');
     await screen.findByText('Content Group');
-    const groupCheckbox = screen.getByLabelText('Content Group') as HTMLInputElement;
-    fireEvent.click(groupCheckbox);
-    const addButton = screen.getByRole('button', { name: 'Add selected' }) as HTMLButtonElement;
-    fireEvent.click(addButton);
+    fireEvent.click(screen.getByLabelText('Content Group'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add selected' }));
 
     await waitFor(() => expect(screen.getByText('Content Group')).toBeTruthy());
     expect((screen.getByLabelText('Role for Content Group') as HTMLSelectElement).value).toBe('reader');

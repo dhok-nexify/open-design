@@ -24,6 +24,7 @@ import {
   fetchPermissionGroups,
   fetchPermissionMembers,
   fetchProjectPermissions,
+  mergePermissionRows,
   rightsForRole,
   roleForRights,
   saveProjectPermissions,
@@ -82,7 +83,15 @@ function PermissionRoleList({
     <ul className={styles.roleList} aria-label={caption}>
       {rows.map((row, index) => {
         const rowReadOnly = readOnly || row.inherited || row.recordType === 'owner';
-        const name = row.name || '#' + row.recordId;
+        // An unnamed owner row is the platform's own id-only record; users get
+        // the role word instead of a number they cannot interpret.
+        const name = row.name.trim()
+          || t(row.recordType === 'group'
+            ? 'nextorePermissions.group'
+            : row.recordType === 'owner'
+              ? 'nextorePermissions.owner'
+              : 'nextorePermissions.member');
+        const named = row.name.trim().length > 0;
         const role = roleForRights(row.rights);
         const roleName = role === 'custom'
           ? t('nextorePermissions.roleCustom')
@@ -97,7 +106,7 @@ function PermissionRoleList({
                 <Icon name={row.recordType === 'group' ? 'users' : 'user'} size={13} />
               </span>
               <span className={styles.recordName}>{name}</span>
-              {row.recordType === 'owner' ? (
+              {row.recordType === 'owner' && named ? (
                 <span className={styles.badge}>{t('nextorePermissions.owner')}</span>
               ) : null}
               {row.inherited ? (
@@ -473,7 +482,7 @@ export function ProjectPermissionsDialog({
   const [customRows, setCustomRows] = useState<NextoreProjectPermissionItem[]>([]);
   const [inheritedRows, setInheritedRows] = useState<NextoreProjectPermissionItem[]>([]);
   const [isInherit, setIsInherit] = useState(true);
-  const [applyToChildren, setApplyToChildren] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -499,7 +508,6 @@ export function ProjectPermissionsDialog({
     if (!open) return;
     setSaved(false);
     setPickerOpen(false);
-    setApplyToChildren(false);
     void load();
   }, [open, load]);
 
@@ -552,7 +560,11 @@ export function ProjectPermissionsDialog({
     setPickerOpen(false);
   }
 
-  const hasManager = customRows.some((row) => row.rights.manage);
+  // What the list shows: direct grants, plus the workspace's rows while this
+  // project still follows them. The platform can name the same record twice, so
+  // one merged list is what a person expects to read.
+  const visibleRows = mergePermissionRows(customRows, isInherit ? inheritedRows : []);
+  const hasManager = visibleRows.some((row) => row.rights.manage);
   // A legacy grant that matches no role must be re-stated explicitly, so the
   // save stays blocked until every row names one of the three roles.
   const hasCustomRole = customRows.some((row) => roleForRights(row.rights) === 'custom');
@@ -565,7 +577,10 @@ export function ProjectPermissionsDialog({
     setSaved(false);
     const body: SaveNextoreProjectPermissionsRequest = {
       isInherit,
-      applyToAllChildren: applyToChildren,
+      // The page no longer asks: writing the same ACL onto every generated file
+      // was a bulk write nobody could predict. Projects grant at the folder, and
+      // NexTore resolves a child through its parent.
+      applyToAllChildren: false,
       items: customRows.map((row) => ({
         recordType: row.recordType,
         recordId: row.recordId,
@@ -625,36 +640,11 @@ export function ProjectPermissionsDialog({
         ) : snapshot ? (
           <div className={styles.body}>
             {!canEdit ? <p className={styles.warning}>{t('nextorePermissions.readOnly')}</p> : null}
-            <label className={styles.inlineCheck}>
-              <input
-                type="checkbox"
-                checked={isInherit}
-                disabled={!canEdit}
-                onChange={(event) => {
-                  setIsInherit(event.currentTarget.checked);
-                  setSaved(false);
-                }}
-              />
-              <span>{t('nextorePermissions.inherit')}</span>
-            </label>
-
-            {isInherit ? (
-              <section className={styles.section}>
-                <h3 className={styles.sectionTitle}>{t('nextorePermissions.inheritedFrom')}</h3>
-                <PermissionRoleList
-                  rows={inheritedRows}
-                  readOnly
-                  emptyLabel={t('nextorePermissions.noInherited')}
-                  caption={t('nextorePermissions.inheritedFrom')}
-                  t={t}
-                />
-              </section>
-            ) : null}
 
             <section className={styles.section}>
               <h3 className={styles.sectionTitle}>{t('nextorePermissions.projectAccess')}</h3>
               <PermissionRoleList
-                rows={customRows}
+                rows={visibleRows}
                 readOnly={!canEdit}
                 emptyLabel={t('nextorePermissions.noCustom')}
                 caption={t('nextorePermissions.projectAccess')}
@@ -671,18 +661,28 @@ export function ProjectPermissionsDialog({
                 <p className={styles.warning}>{t('nextorePermissions.customRoleBlocked')}</p>
               ) : null}
               {!hasManager ? <p className={styles.warning}>{t('nextorePermissions.managerRequired')}</p> : null}
+            </section>
+
+            {/* The workspace rule used to sit above the list as a bare checkbox,
+                where nobody could tell what turning it off would do. It now
+                closes the page with the consequence spelled out. */}
+            <section className={styles.inheritBlock}>
               <label className={styles.inlineCheck}>
                 <input
                   type="checkbox"
-                  checked={applyToChildren}
+                  checked={isInherit}
                   disabled={!canEdit}
+                  aria-describedby={isInherit ? 'nextore-permissions-inherit-hint' : undefined}
                   onChange={(event) => {
-                    setApplyToChildren(event.currentTarget.checked);
+                    setIsInherit(event.currentTarget.checked);
                     setSaved(false);
                   }}
                 />
-                <span>{t('nextorePermissions.applyToChildren')}</span>
+                <span>{t('nextorePermissions.inherit')}</span>
               </label>
+              <p className={styles.helper} id="nextore-permissions-inherit-hint">
+                {isInherit ? t('nextorePermissions.inheritOnHint') : t('nextorePermissions.inheritOffHint')}
+              </p>
             </section>
 
             {error ? <p className={styles.error} role="alert">{error}</p> : null}

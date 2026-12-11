@@ -133,6 +133,29 @@ export function permissionCellDisabled(
   return false;
 }
 
+/**
+ * One row per person or group.
+ *
+ * The platform can report the same record twice — a workspace owner arrives as
+ * an inherited row while the same member is the project owner — so this keeps
+ * the direct grant and drops the duplicate. Direct rows win because they are
+ * the only ones this page can change.
+ */
+export function mergePermissionRows(
+  customized: NextoreProjectPermissionItem[],
+  inherited: NextoreProjectPermissionItem[],
+): NextoreProjectPermissionItem[] {
+  const seen = new Set(customized.map((row) => row.recordType + ':' + row.recordId));
+  const merged = [...customized];
+  for (const row of inherited) {
+    const key = row.recordType + ':' + row.recordId;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(row);
+  }
+  return merged;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
