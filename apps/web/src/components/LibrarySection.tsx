@@ -135,11 +135,40 @@ function MediaThumb({ asset }: { asset: LibraryAsset }) {
   const rawUrl = libraryAssetRawUrl(asset.id);
   const title = assetTitle(asset);
   const imgRef = useRef<HTMLImageElement>(null);
+  const [htmlSource, setHtmlSource] = useState<string | null>(null);
+  const [htmlFailed, setHtmlFailed] = useState(false);
 
   useEffect(() => {
     const img = imgRef.current;
     if (img && img.complete && img.naturalWidth > 0) setLoaded(true);
   }, []);
+
+  useEffect(() => {
+    if (asset.kind !== 'html' && asset.kind !== 'design-system') return undefined;
+    let cancelled = false;
+    setHtmlSource(null);
+    setHtmlFailed(false);
+    // Sandboxed iframes are opaque origins: navigating one straight at /raw is
+    // a cross-site request without the session cookie, which authenticated
+    // deployments answer with 401/ERR_BLOCKED_BY_ORB. Pull the bytes in the
+    // parent document and render them as srcdoc instead.
+    fetch(rawUrl, { cache: 'no-store' })
+      .then((response) => (
+        response.ok ? response.text() : Promise.reject(new Error(String(response.status)))
+      ))
+      .then((text) => {
+        if (!cancelled) setHtmlSource(text);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHtmlFailed(true);
+          setLoaded(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [asset.kind, rawUrl]);
 
   const flag = loaded ? 'true' : 'false';
   let media: React.ReactNode;
@@ -166,10 +195,14 @@ function MediaThumb({ asset }: { asset: LibraryAsset }) {
   } else if (asset.kind === 'html' || asset.kind === 'design-system') {
     // Static (no scripts) sandboxed render — a faithful, lightweight preview
     // of the captured page. The modal re-renders it with scripts for motion.
-    media = (
+    media = htmlFailed ? (
+      <div className={styles.thumbGlyph} aria-hidden>
+        <KindIcon kind={badgeKind(asset)} size={34} />
+      </div>
+    ) : htmlSource === null ? null : (
       <iframe
         className={styles.thumbFrame}
-        src={rawUrl}
+        srcDoc={htmlSource}
         sandbox=""
         scrolling="no"
         loading="lazy"

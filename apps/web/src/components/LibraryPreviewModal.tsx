@@ -148,6 +148,43 @@ function UrlStage({ asset, rawUrl }: { asset: LibraryAsset; rawUrl: string }) {
   );
 }
 
+// Library captures are self-contained HTML. Render them through srcdoc after
+// fetching the bytes in the parent document: a sandboxed iframe is an opaque
+// origin, so navigating it straight at /raw is a cross-site request without
+// the session cookie and authenticated deployments answer 401/ORB.
+function HtmlStage({ rawUrl, title }: { rawUrl: string; title: string }) {
+  const [html, setHtml] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setHtml(null);
+    setFailed(false);
+    fetch(rawUrl, { cache: 'no-store' })
+      .then((response) => (
+        response.ok ? response.text() : Promise.reject(new Error(String(response.status)))
+      ))
+      .then((text) => {
+        if (!cancelled) setHtml(text);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawUrl]);
+  if (failed) return <div className={styles.stageNote}>Could not load preview.</div>;
+  if (html === null) return <div className={styles.stageNote}>Loading…</div>;
+  return (
+    <iframe
+      className={styles.stageFrame}
+      srcDoc={html}
+      sandbox="allow-scripts"
+      title={title}
+    />
+  );
+}
+
 function Stage({ asset }: { asset: LibraryAsset }) {
   const rawUrl = libraryAssetRawUrl(asset.id);
   const title = assetTitle(asset);
@@ -158,8 +195,7 @@ function Stage({ asset }: { asset: LibraryAsset }) {
       return <video className={styles.stageVideo} src={rawUrl} controls autoPlay loop playsInline />;
     case 'design-system':
     case 'html':
-      // Opaque-origin sandbox: scripts/animations run, daemon stays unreachable.
-      return <iframe className={styles.stageFrame} src={rawUrl} sandbox="allow-scripts" title={title} />;
+      return <HtmlStage rawUrl={rawUrl} title={title} />;
     case 'font':
       return <FontSpecimen asset={asset} rawUrl={rawUrl} />;
     case 'color':

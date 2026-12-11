@@ -168,6 +168,7 @@ describe('LibrarySection lazy-mount contract', () => {
   });
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   it('renders placeholder cards (no img/iframe) that keep box-select targets while off-screen', async () => {
@@ -194,14 +195,24 @@ describe('LibrarySection lazy-mount contract', () => {
     });
   });
 
-  it('mounts html and design-system iframe thumbnails once cards are in view', async () => {
+  it('mounts html and design-system srcdoc thumbnails once cards are in view', async () => {
     lazyInView = true;
+    // Sandboxed frames cannot carry the session to /raw; the thumbnail fetches
+    // in the parent document and renders srcdoc instead of navigating at raw.
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => (
+      new Response(`<html><body>${String(input)}</body></html>`, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })
+    )));
     render(<LibrarySection active onOpenProject={() => {}} />);
     await screen.findByText('A design system');
     await waitFor(() => {
-      const srcs = [...document.querySelectorAll('iframe')].map((frame) => frame.getAttribute('src'));
-      expect(srcs).toContain('/raw/html-1');
-      expect(srcs).toContain('/raw/ds-1');
+      const frames = [...document.querySelectorAll('iframe')];
+      const docs = frames.map((frame) => frame.getAttribute('srcdoc') ?? '');
+      expect(docs.some((doc) => doc.includes('/raw/html-1'))).toBe(true);
+      expect(docs.some((doc) => doc.includes('/raw/ds-1'))).toBe(true);
+      expect(frames.every((frame) => frame.getAttribute('src') === null)).toBe(true);
     });
   });
 
