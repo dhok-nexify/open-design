@@ -80,6 +80,12 @@ export interface NextoreDict {
   'nextorePermissions.retry': string;
   'nextorePermissions.saving': string;
   'nextorePermissions.readOnly': string;
+  'nextorePermissions.roleCustom': string;
+  'nextorePermissions.roleManagerHint': string;
+  'nextorePermissions.roleEditorHint': string;
+  'nextorePermissions.roleReaderHint': string;
+  'nextorePermissions.roleCustomHint': string;
+  'nextorePermissions.customRoleBlocked': string;
   
   'signedOut.title': string;
   

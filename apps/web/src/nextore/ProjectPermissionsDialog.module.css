@@ -1,5 +1,7 @@
 .dialog {
-  width: min(1120px, calc(100vw - 32px));
+  /* Three columns, not eleven: the drawer no longer needs matrix width, and a
+     narrower sheet keeps the role row on one line at arm's length. */
+  width: min(720px, calc(100vw - 32px));
   max-height: min(860px, calc(100vh - 40px));
 }
 
@@ -71,46 +73,59 @@
   font-weight: 600;
 }
 
-.matrixWrap {
-  overflow-x: auto;
+/* Role rows: identity, role, remove — in that reading order. */
+.roleList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  list-style: none;
 }
 
-.matrix {
-  width: 100%;
-  border-collapse: collapse;
-  color: var(--text);
+.roleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px 28px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.roleRow:last-child { border-bottom: 0; }
+.roleRow:focus-within { background: var(--bg-subtle); }
+
+.roleField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.roleSelect {
+  min-height: 32px;
+  padding-block: 5px;
   font-size: 12px;
 }
-
-.matrix th,
-.matrix td {
-  padding: 7px 8px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  vertical-align: middle;
+.roleSelect:focus-visible {
+  outline: 2px solid var(--selected);
+  outline-offset: 1px;
 }
 
-.matrix thead th {
-  background: var(--bg-subtle);
-  color: var(--text-soft);
-  font-weight: 600;
-  white-space: nowrap;
+.roleValue {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.matrix tbody tr:last-child td,
-.matrix tbody tr:last-child th {
-  border-bottom: 0;
+.roleHint {
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
-.checkCell {
-  width: 52px;
-  text-align: center;
-}
-.checkCell input[type='checkbox'] {
-  margin: 0;
-}
+.roleAction { display: grid; place-items: center; }
 
 .record {
   display: inline-flex;
@@ -397,4 +412,21 @@
   .pickerGrid { grid-template-columns: minmax(0, 1fr); }
   .treeBox,
   .memberBox { height: 240px; }
+}
+
+/* Below the role row's comfortable width the select drops under the name, so
+   a long member name never squeezes the role into a sliver. */
+@media (max-width: 640px) {
+  .roleRow {
+    grid-template-columns: minmax(0, 1fr) 28px;
+    row-gap: 8px;
+  }
+  .roleField {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .roleAction {
+    grid-column: 2;
+    grid-row: 1;
+  }
 }

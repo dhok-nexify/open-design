@@ -9,6 +9,9 @@ import {
   normalizePermissionMembers,
   normalizeProjectPermissions,
   permissionCellDisabled,
+  PROJECT_ACCESS_ROLES,
+  rightsForRole,
+  roleForRights,
 } from '../src/nextore/project-permissions';
 
 function rights(overrides: Partial<NextoreProjectPermissionRights>): NextoreProjectPermissionRights {
@@ -47,6 +50,43 @@ describe('project permission dependencies', () => {
     expect(permissionCellDisabled(rights({ edit: true }), 'download')).toBe(true);
     expect(permissionCellDisabled(rights({ checkOut: true }), 'edit')).toBe(true);
     expect(permissionCellDisabled(rights({ read: true }), 'edit')).toBe(false);
+  });
+});
+
+describe('project access roles', () => {
+  it('turns each role into the rights set it names', () => {
+    expect(rightsForRole('reader')).toEqual(rights({ read: true, download: true }));
+    expect(rightsForRole('editor')).toEqual(rights({
+      read: true,
+      edit: true,
+      download: true,
+      checkOut: true,
+      createFile: true,
+      createFolder: true,
+    }));
+    expect(rightsForRole('manager')).toEqual(rights({
+      manage: true,
+      read: true,
+      edit: true,
+      delete: true,
+      download: true,
+      checkOut: true,
+      createFile: true,
+      createFolder: true,
+    }));
+  });
+
+  it('recognizes every role from its own rights set', () => {
+    for (const role of PROJECT_ACCESS_ROLES) {
+      expect(roleForRights(rightsForRole(role))).toBe(role);
+    }
+  });
+
+  it('calls a grant that matches no role custom instead of downgrading it', () => {
+    // Read without Download is a real NexTore grant that Reader does not name.
+    expect(roleForRights(rights({ read: true }))).toBe('custom');
+    expect(roleForRights(rights({ delete: true, read: true }))).toBe('custom');
+    expect(roleForRights(emptyPermissionRights())).toBe('custom');
   });
 });
 

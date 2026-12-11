@@ -21,37 +21,47 @@ import type {
 import { Icon } from '../components/Icon';
 import { useT } from '../i18n';
 import {
-  applyPermissionDependencies,
-  emptyPermissionRights,
   fetchPermissionGroups,
   fetchPermissionMembers,
   fetchProjectPermissions,
-  permissionCellDisabled,
+  rightsForRole,
+  roleForRights,
   saveProjectPermissions,
-  type PermissionRightKey,
+  type ProjectAccessRole,
 } from './project-permissions';
 import styles from './ProjectPermissionsDialog.module.css';
 
 type Translate = ReturnType<typeof useT>;
 
-const COLUMNS: Array<{ key: PermissionRightKey; labelKey: Parameters<Translate>[0] }> = [
-  { key: 'manage', labelKey: 'nextorePermissions.manage' },
-  { key: 'read', labelKey: 'nextorePermissions.read' },
-  { key: 'edit', labelKey: 'nextorePermissions.edit' },
-  { key: 'delete', labelKey: 'nextorePermissions.delete' },
-  { key: 'download', labelKey: 'nextorePermissions.download' },
-  { key: 'checkOut', labelKey: 'nextorePermissions.lock' },
-  { key: 'createFile', labelKey: 'nextorePermissions.createFile' },
-  { key: 'createFolder', labelKey: 'nextorePermissions.createFolder' },
-];
+const ROLE_LABELS: Record<ProjectAccessRole, Parameters<Translate>[0]> = {
+  manager: 'nextoreTeam.roleManager',
+  editor: 'nextoreTeam.roleEditor',
+  reader: 'nextoreTeam.roleReader',
+};
 
-function PermissionTable({
+const ROLE_HINTS: Record<ProjectAccessRole, Parameters<Translate>[0]> = {
+  manager: 'nextorePermissions.roleManagerHint',
+  editor: 'nextorePermissions.roleEditorHint',
+  reader: 'nextorePermissions.roleReaderHint',
+};
+
+const ROLE_CHOICES = Object.keys(ROLE_LABELS) as ProjectAccessRole[];
+
+/**
+ * One row per member or group and exactly one role each.
+ *
+ * The drawer no longer exposes the eight native rights as checkboxes: the role
+ * is the only thing an administrator picks, and the rights set behind it is
+ * written on save. Legacy grants that match no role read as "Custom" and keep
+ * their rights untouched until someone chooses a role for them.
+ */
+function PermissionRoleList({
   rows,
   readOnly,
   emptyLabel,
   caption,
   t,
-  onToggle,
+  onRoleChange,
   onRemove,
 }: {
   rows: NextoreProjectPermissionItem[];
@@ -59,76 +69,78 @@ function PermissionTable({
   emptyLabel: string;
   caption: string;
   t: Translate;
-  onToggle?: (index: number, key: PermissionRightKey, checked: boolean) => void;
+  onRoleChange?: (index: number, role: ProjectAccessRole) => void;
   onRemove?: (index: number) => void;
 }) {
   if (rows.length === 0) {
     return <p className={styles.empty}>{emptyLabel}</p>;
   }
   return (
-    <div className={styles.matrixWrap}>
-      <table className={styles.matrix}>
-        <caption className={styles.visuallyHidden}>{caption}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t('nextorePermissions.groupMember')}</th>
-            {COLUMNS.map((column) => (
-              <th key={column.key} scope="col">{t(column.labelKey)}</th>
-            ))}
-            <th scope="col"><span className={styles.visuallyHidden}>{t('nextorePermissions.remove')}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => {
-            const rowReadOnly = readOnly || row.inherited || row.recordType === 'owner';
-            return (
-              <tr key={row.recordType + ':' + row.recordId}>
-                <th scope="row">
-                  <span className={styles.record}>
-                    <span className={styles.recordIcon} aria-hidden>
-                      <Icon name={row.recordType === 'group' ? 'users' : 'user'} size={13} />
-                    </span>
-                    <span className={styles.recordName}>{row.name || '#' + row.recordId}</span>
-                    {row.recordType === 'owner' ? (
-                      <span className={styles.badge}>{t('nextorePermissions.owner')}</span>
-                    ) : null}
-                    {row.inherited ? (
-                      <span className={styles.badge}>{t('nextorePermissions.inherited')}</span>
-                    ) : null}
-                  </span>
-                </th>
-                {COLUMNS.map((column) => (
-                  <td key={column.key} className={styles.checkCell}>
-                    <input
-                      type="checkbox"
-                      checked={row.rights[column.key]}
-                      disabled={rowReadOnly || permissionCellDisabled(row.rights, column.key)}
-                      aria-label={t(column.labelKey) + ' — ' + (row.name || '#' + row.recordId)}
-                      onChange={(event) => {
-                        if (!onToggle || rowReadOnly) return;
-                        onToggle(index, column.key, event.currentTarget.checked);
-                      }}
-                    />
-                  </td>
-                ))}
-                <td className={styles.checkCell}>
-                  {rowReadOnly || !onRemove ? null : (
-                    <button
-                      type="button"
-                      className={styles.remove}
-                      aria-label={t('nextorePermissions.remove') + ' ' + (row.name || '#' + row.recordId)}
-                      onClick={() => onRemove(index)}
-                    >
-                      <Icon name="close" size={13} />
-                    </button>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ul className={styles.roleList} aria-label={caption}>
+      {rows.map((row, index) => {
+        const rowReadOnly = readOnly || row.inherited || row.recordType === 'owner';
+        const name = row.name || '#' + row.recordId;
+        const role = roleForRights(row.rights);
+        const roleName = role === 'custom'
+          ? t('nextorePermissions.roleCustom')
+          : t(ROLE_LABELS[role]);
+        const hint = role === 'custom'
+          ? t('nextorePermissions.roleCustomHint')
+          : t(ROLE_HINTS[role]);
+        return (
+          <li key={row.recordType + ':' + row.recordId} className={styles.roleRow}>
+            <span className={styles.record}>
+              <span className={styles.recordIcon} aria-hidden>
+                <Icon name={row.recordType === 'group' ? 'users' : 'user'} size={13} />
+              </span>
+              <span className={styles.recordName}>{name}</span>
+              {row.recordType === 'owner' ? (
+                <span className={styles.badge}>{t('nextorePermissions.owner')}</span>
+              ) : null}
+              {row.inherited ? (
+                <span className={styles.badge}>{t('nextorePermissions.inherited')}</span>
+              ) : null}
+            </span>
+            <span className={styles.roleField}>
+              {rowReadOnly ? (
+                <span className={styles.roleValue}>{roleName}</span>
+              ) : (
+                <select
+                  className={styles.roleSelect}
+                  value={role}
+                  aria-label={t('nextoreTeam.roleForGroup', { group: name })}
+                  onChange={(event) => {
+                    const next = event.currentTarget.value as ProjectAccessRole | 'custom';
+                    if (!onRoleChange || next === 'custom') return;
+                    onRoleChange(index, next);
+                  }}
+                >
+                  {role === 'custom' ? (
+                    <option value="custom" disabled>{t('nextorePermissions.roleCustom')}</option>
+                  ) : null}
+                  {ROLE_CHOICES.map((choice) => (
+                    <option key={choice} value={choice}>{t(ROLE_LABELS[choice])}</option>
+                  ))}
+                </select>
+              )}
+              {rowReadOnly ? null : <span className={styles.roleHint}>{hint}</span>}
+            </span>
+            <span className={styles.roleAction}>
+              {rowReadOnly || !onRemove ? null : (
+                <button
+                  type="button"
+                  className={styles.remove}
+                  aria-label={t('nextorePermissions.remove') + ' ' + name}
+                  onClick={() => onRemove(index)}
+                >
+                  <Icon name="close" size={13} />
+                </button>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -485,13 +497,11 @@ export function ProjectPermissionsDialog({
     void load();
   }, [open, load]);
 
-  function toggleRow(index: number, key: PermissionRightKey, checked: boolean): void {
+  function changeRole(index: number, role: ProjectAccessRole): void {
     setSaved(false);
-    setCustomRows((current) => current.map((row, rowIndex) => {
-      if (rowIndex !== index) return row;
-      const rights = applyPermissionDependencies({ ...row.rights, [key]: checked });
-      return { ...row, rights };
-    }));
+    setCustomRows((current) => current.map((row, rowIndex) => (
+      rowIndex === index ? { ...row, rights: rightsForRole(role) } : row
+    )));
   }
 
   function removeRow(index: number): void {
@@ -504,10 +514,9 @@ export function ProjectPermissionsDialog({
     setCustomRows((current) => {
       const seen = new Set(current.map((row) => row.recordType + ':' + row.recordId));
       const next = [...current];
-      const baseRights = (): NextoreProjectPermissionRights => applyPermissionDependencies({
-        ...emptyPermissionRights(),
-        read: true,
-      });
+      // New grants start as Reader; raising one is a single pick in the role
+      // column, not a second trip through the rights matrix.
+      const baseRights = (): NextoreProjectPermissionRights => rightsForRole('reader');
       for (const group of groups) {
         const key = 'group:' + group.id;
         if (seen.has(key)) continue;
@@ -538,10 +547,13 @@ export function ProjectPermissionsDialog({
   }
 
   const hasManager = customRows.some((row) => row.rights.manage);
+  // A legacy grant that matches no role must be re-stated explicitly, so the
+  // save stays blocked until every row names one of the three roles.
+  const hasCustomRole = customRows.some((row) => roleForRights(row.rights) === 'custom');
   const canEdit = snapshot?.canManage === true;
 
   async function save(): Promise<void> {
-    if (!canEdit || !hasManager || saving) return;
+    if (!canEdit || !hasManager || hasCustomRole || saving) return;
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -623,7 +635,7 @@ export function ProjectPermissionsDialog({
             {isInherit ? (
               <section className={styles.section}>
                 <h3 className={styles.sectionTitle}>{t('nextorePermissions.inheritedFrom')}</h3>
-                <PermissionTable
+                <PermissionRoleList
                   rows={inheritedRows}
                   readOnly
                   emptyLabel={t('nextorePermissions.noInherited')}
@@ -635,13 +647,13 @@ export function ProjectPermissionsDialog({
 
             <section className={styles.section}>
               <h3 className={styles.sectionTitle}>{t('nextorePermissions.projectAccess')}</h3>
-              <PermissionTable
+              <PermissionRoleList
                 rows={customRows}
                 readOnly={!canEdit}
                 emptyLabel={t('nextorePermissions.noCustom')}
                 caption={t('nextorePermissions.projectAccess')}
                 t={t}
-                onToggle={toggleRow}
+                onRoleChange={changeRole}
                 onRemove={removeRow}
               />
               <div className={styles.sectionActions}>
@@ -649,6 +661,9 @@ export function ProjectPermissionsDialog({
                   <Icon name="plus" size={14} /> {t('nextorePermissions.add')}
                 </Button>
               </div>
+              {hasCustomRole ? (
+                <p className={styles.warning}>{t('nextorePermissions.customRoleBlocked')}</p>
+              ) : null}
               {!hasManager ? <p className={styles.warning}>{t('nextorePermissions.managerRequired')}</p> : null}
               <label className={styles.inlineCheck}>
                 <input
@@ -674,7 +689,7 @@ export function ProjectPermissionsDialog({
           <Button
             type="button"
             variant="primary"
-            disabled={!canEdit || !hasManager || saving || loading}
+            disabled={!canEdit || !hasManager || hasCustomRole || saving || loading}
             onClick={() => { void save(); }}
           >
             {saving ? t('nextorePermissions.saving') : t('common.save')}
