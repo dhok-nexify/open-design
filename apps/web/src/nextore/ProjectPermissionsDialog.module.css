@@ -120,8 +120,10 @@
 }
 
 .roleHint {
-  color: var(--text-faint);
-  font-size: 11px;
+  /* Explains what the role grants, so it reads at the same weight as the
+     dialog's description rather than the near-invisible --text-faint. */
+  color: var(--text-soft);
+  font-size: 12px;
   line-height: 1.45;
 }
 

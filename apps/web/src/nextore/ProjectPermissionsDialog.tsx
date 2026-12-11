@@ -72,6 +72,9 @@ function PermissionRoleList({
   onRoleChange?: (index: number, role: ProjectAccessRole) => void;
   onRemove?: (index: number) => void;
 }) {
+  // Each row's capability line is the select's description, so the two need a
+  // stable pair of ids. The hook stays above the empty return to keep order.
+  const hintBase = useId();
   if (rows.length === 0) {
     return <p className={styles.empty}>{emptyLabel}</p>;
   }
@@ -109,6 +112,7 @@ function PermissionRoleList({
                   className={styles.roleSelect}
                   value={role}
                   aria-label={t('nextoreTeam.roleForGroup', { group: name })}
+                  aria-describedby={hintBase + '-hint-' + index}
                   onChange={(event) => {
                     const next = event.currentTarget.value as ProjectAccessRole | 'custom';
                     if (!onRoleChange || next === 'custom') return;
@@ -123,7 +127,9 @@ function PermissionRoleList({
                   ))}
                 </select>
               )}
-              {rowReadOnly ? null : <span className={styles.roleHint}>{hint}</span>}
+              {rowReadOnly ? null : (
+                <span className={styles.roleHint} id={hintBase + '-hint-' + index}>{hint}</span>
+              )}
             </span>
             <span className={styles.roleAction}>
               {rowReadOnly || !onRemove ? null : (
