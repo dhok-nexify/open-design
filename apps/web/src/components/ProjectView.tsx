@@ -27,7 +27,7 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { createHtmlArtifactManifest, inferLegacyManifest } from '../artifacts/manifest';
 import { NEXTORE_WEB_EDITION, isFeatureEnabled } from '../nextore/features';
-import { ModelSelect } from '../nextore/ModelSelect';
+import { TierToggle } from '../nextore/TierToggle';
 import {
   readStoredNextoreModelKeyForProject,
   subscribeNextoreModelKey,
@@ -14907,12 +14907,9 @@ export function ProjectView({
   }), [project.id]);
 
   const executionControls = NEXTORE_WEB_EDITION === 'nextore' ? (
-    <ModelSelect
-      value={nextoreModelKey}
-      agentId={config.agentId}
-      agentName={agents.find((agent) => agent.id === config.agentId)?.name ?? null}
-      onChange={chooseNextoreModel}
-      onOpenSettings={() => onOpenSettings('execution')}
+    <TierToggle
+      value={(nextoreModelKey === 'platform:fast' ? 'fast' : 'expert') as NextoreTier}
+      onChange={(tier) => chooseNextoreModel('platform:' + tier)}
     />
   ) : (
     <>

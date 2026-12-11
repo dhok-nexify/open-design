@@ -101,7 +101,8 @@ import { DesignSystemsTab } from './DesignSystemsTab';
 import { BrandsTab } from './BrandsTab';
 import { EntryNavRail, type EntryView as EntryViewKind } from './EntryNavRail';
 import { NEXTORE_WEB_EDITION, isFeatureEnabled } from '../nextore/features';
-import { ModelSelect } from '../nextore/ModelSelect';
+import { TierToggle } from '../nextore/TierToggle';
+import type { NextoreTier } from '@open-design/contracts';
 import {
   readStoredNextoreModelKey,
   subscribeNextoreModelKey,
@@ -2336,12 +2337,9 @@ export function EntryShell({
   }
 
   const homeExecutionSwitcher = NEXTORE_WEB_EDITION === 'nextore' ? (
-    <ModelSelect
-      value={entryNextoreModelKey}
-      agentId={config.agentId}
-      agentName={agents.find((agent) => agent.id === config.agentId)?.name ?? null}
-      onChange={chooseEntryNextoreModel}
-      onOpenSettings={() => onOpenSettings('execution')}
+    <TierToggle
+      value={(entryNextoreModelKey === 'platform:fast' ? 'fast' : 'expert') as NextoreTier}
+      onChange={(tier) => chooseEntryNextoreModel('platform:' + tier)}
     />
   ) : (
     <InlineModelSwitcher

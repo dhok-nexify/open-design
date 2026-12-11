@@ -236,6 +236,11 @@ export interface NextoreDict {
   'nextore.artifact.share.rerendering'?: string;
   'nextore.artifact.share.rerendered'?: string;
   'nextore.artifact.share.revoke': string;
+  /** NexTore edition: the only model control a member sees. */
+  'nextore.tier.label'?: string;
+  'nextore.tier.fast'?: string;
+  'nextore.tier.expert'?: string;
+  'nextore.tier.hint'?: string;
   'nextore.artifact.share.failed': string;
   'nextore.artifact.share.pinUnavailable': string;
   'nextore.artifact.dialog.title': string;

@@ -4445,6 +4445,7 @@ export function SettingsDialog({
             ) : null}
             <button
               type="button"
+              hidden={NEXTORE_WEB_EDITION === 'nextore'}
               className={`settings-nav-item${activeSection === 'execution' ? ' active' : ''}`}
               onClick={() => setActiveSection('execution')}
               data-testid="settings-nav-execution"
@@ -4557,26 +4558,6 @@ export function SettingsDialog({
             </button>
           </aside>
           <div className="settings-content" ref={settingsContentRef}>
-          {activeSection === 'execution' && NEXTORE_WEB_EDITION === 'nextore' ? (
-            <NextoreExecutionSettings
-              agents={agents}
-              agentsLoading={agentsLoading}
-              agentsRefreshing={agentRescanRunning}
-              daemonLive={daemonLive}
-              projectId={nextoreProjectId}
-              activeAgentId={typeof cfg.agentId === 'string' ? cfg.agentId : null}
-              workspaceId={nextoreWorkspace?.workspaceId ?? null}
-              workspaceName={nextoreWorkspace?.name ?? null}
-              onAgentChange={(agentId) => {
-                setCfg((current) => current.agentId === agentId
-                  ? current
-                  : { ...current, agentId, mode: 'daemon' });
-              }}
-              onRefreshAgents={() => {
-                void handleRefreshAgents();
-              }}
-            />
-          ) : null}
           {activeSection === 'execution' && NEXTORE_WEB_EDITION !== 'nextore' ? (
             <>
               {/* Sticky shell: the 本机 CLI / API 提供商 switch stays pinned
