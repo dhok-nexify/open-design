@@ -206,7 +206,11 @@ export function shareFileKind(fileName: string | null): 'pdf' | 'html' | 'image'
 }
 
 function isHtmlPage(item: NextorePublicShareItem): boolean {
-  return item.kind === 'file' && shareFileKind(item.name) === 'html';
+  // A page with no URL cannot be framed; leaving it out keeps the entry rule
+  // from picking a page that would render blank.
+  return item.kind === 'file'
+    && shareFileKind(item.name) === 'html'
+    && typeof item.contentUrl === 'string';
 }
 
 /**
