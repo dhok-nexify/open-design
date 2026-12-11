@@ -42,6 +42,7 @@ import {
   fetchProjectFolders,
   fetchPluginExampleHtml,
   fetchPluginPreviewHtml,
+  fetchProjectPreviewPlan,
   projectFileUrl,
   projectRawUrl,
   applyLibraryAsset,
@@ -7768,6 +7769,40 @@ function designSystemSectionChangedAfterReview(
   });
 }
 
+// Design-system section previews run in an opaque-origin sandbox. On an
+// authenticated deployment `/raw/*` answers them with 401/ORB, so both the
+// injected <base> and every rewritten asset must use the project preview
+// scope, exactly like the main preview and the design-files thumbnails.
+const designSystemPreviewScopeRoots = new Map<string, { href: string; expiresAt: number }>();
+
+async function loadDesignSystemPreviewScopeRoot(
+  projectId: string,
+  fileName: string,
+  workspaceContext: WorkspaceCollabContext | null,
+): Promise<string | null> {
+  const key = projectId + '\u0000' + (workspaceContext ? workspaceIdentityCacheKey(workspaceContext) : 'local');
+  const cached = designSystemPreviewScopeRoots.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.href;
+  const plan = await fetchProjectPreviewPlan(projectId, fileName, workspaceContext).catch(() => null);
+  const root = plan?.baseHref ? (DESIGN_SYSTEM_PREVIEW_SCOPE_PREFIX_RE.exec(plan.baseHref)?.[1] ?? null) : null;
+  if (root) designSystemPreviewScopeRoots.set(key, { href: root, expiresAt: Date.now() + 5 * 60_000 });
+  return root;
+}
+
+function designSystemPreviewScopeBase(scopeRoot: string | null, fileName: string): string {
+  if (!scopeRoot) return '';
+  const directory = baseDirForDesignSystemPreviewFile(fileName);
+  const encoded = directory.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  return scopeRoot + (encoded ? `${encoded}/` : '');
+}
+
+function designSystemPreviewRuntimeUrl(href: string): string {
+  const runtimeHref = typeof globalThis.location?.href === 'string'
+    ? globalThis.location.href
+    : 'http://open-design.local/';
+  return new URL(href, runtimeHref).href;
+}
+
 function DesignSystemInlinePreview({
   projectId,
   file,
@@ -7777,50 +7812,65 @@ function DesignSystemInlinePreview({
 }) {
   const { workspaceContext } = useProjectCollabContext();
   const url = projectFileUrl(projectId, file.name, workspaceContext);
+  const [scope, setScope] = useState<{ root: string | null; settled: boolean }>({
+    root: null,
+    settled: false,
+  });
   const [srcDoc, setSrcDoc] = useState<string | null>(null);
-  const [srcDocReady, setSrcDocReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setScope({ root: null, settled: false });
+    void loadDesignSystemPreviewScopeRoot(projectId, file.name, workspaceContext).then((root) => {
+      if (!cancelled) setScope({ root, settled: true });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [file.name, projectId, workspaceContext]);
 
   useEffect(() => {
     setSrcDoc(null);
-    setSrcDocReady(false);
     if (file.kind !== 'html') return undefined;
+    // Build only after the scope probe settles. A raw-based document paints
+    // unstyled and then re-parses when the capability lands.
+    if (!scope.settled) return undefined;
     let cancelled = false;
     void fetchProjectFileText(projectId, file.name, {
       cache: 'no-store',
       cacheBustKey: Math.round(file.mtime),
       workspaceContext,
     }).then(async (html) => {
-      if (cancelled) return;
-      if (!html) {
-        setSrcDocReady(true);
-        return;
-      }
+      if (cancelled || !html) return;
       const inlinedHtml = await inlineDesignSystemPreviewRelativeAssets(
         html,
         projectId,
         file.name,
         workspaceContext,
+        scope.root,
       );
       if (cancelled) return;
       setSrcDoc(buildSrcdoc(inlinedHtml, {
-        baseHref: projectRawUrl(
-          projectId,
-          baseDirForDesignSystemPreviewFile(file.name),
-          workspaceContext,
+        baseHref: designSystemPreviewRuntimeUrl(
+          scope.root
+            ? designSystemPreviewScopeBase(scope.root, file.name)
+            : projectRawUrl(projectId, baseDirForDesignSystemPreviewFile(file.name), workspaceContext),
         ),
       }));
-      setSrcDocReady(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [file.kind, file.mtime, file.name, projectId, workspaceContext]);
+  }, [file.kind, file.mtime, file.name, projectId, scope.root, scope.settled, workspaceContext]);
 
   if (file.kind === 'html') {
+    const scopeDocumentUrl = scope.root
+      ? scope.root + file.name.split('/').map(encodeURIComponent).join('/')
+      : url;
     return (
       <iframe
         title={file.name}
-        src={srcDocReady && srcDoc ? undefined : url}
+        src={srcDoc ? undefined : scopeDocumentUrl}
         srcDoc={srcDoc ?? undefined}
         sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"
       />
@@ -7828,12 +7878,12 @@ function DesignSystemInlinePreview({
   }
   return <img src={appendResourceQuery(url, `v=${Math.round(file.mtime)}`)} alt={file.name} />;
 }
-
 async function inlineDesignSystemPreviewRelativeAssets(
   html: string,
   projectId: string,
   ownerFileName: string,
   workspaceContext?: WorkspaceCollabContext | null,
+  scopeRoot?: string | null,
 ): Promise<string> {
   const replacements: Array<Promise<{ from: string; to: string } | null>> = [];
   const links = html.match(/<link\b[^>]*>/gi) ?? [];
@@ -7853,6 +7903,7 @@ async function inlineDesignSystemPreviewRelativeAssets(
         projectId,
         stylesheetPath,
         workspaceContext,
+        scopeRoot,
       )
         .replace(/<\/style/gi, '<\\/style');
       return {
@@ -7905,12 +7956,14 @@ async function inlineDesignSystemPreviewRelativeAssets(
     projectId,
     ownerFileName,
     workspaceContext,
+    scopeRoot,
   );
   return rewriteDesignSystemPreviewHtmlAssetUrls(
     withInlineCssAssets,
     projectId,
     ownerFileName,
     workspaceContext,
+    scopeRoot,
   );
 }
 
@@ -7961,12 +8014,17 @@ function isDesignSystemPreviewAppRootRef(ref: string): boolean {
     || pathOnly.startsWith('/frames/');
 }
 
+const DESIGN_SYSTEM_PREVIEW_SCOPE_PREFIX_RE = /^(\/api\/projects\/[^/]+\/preview\/[^/]+\/)/u;
+
 function designSystemPreviewAssetUrl(
   projectId: string,
   assetPath: DesignSystemPreviewAssetPath,
   workspaceContext?: WorkspaceCollabContext | null,
+  scopeRoot?: string | null,
 ): string {
-  const baseUrl = projectRawUrl(projectId, assetPath.filePath, workspaceContext);
+  const baseUrl = scopeRoot
+    ? scopeRoot + assetPath.filePath.split('/').map(encodeURIComponent).join('/')
+    : projectRawUrl(projectId, assetPath.filePath, workspaceContext);
   const hashIndex = assetPath.suffix.indexOf('#');
   const query = (hashIndex >= 0 ? assetPath.suffix.slice(0, hashIndex) : assetPath.suffix)
     .replace(/^\?/, '');
@@ -7979,13 +8037,14 @@ function rewriteDesignSystemPreviewCssUrls(
   projectId: string,
   stylesheetFileName: string,
   workspaceContext?: WorkspaceCollabContext | null,
+  scopeRoot?: string | null,
 ): string {
   return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (match, _quote: string, rawRef: string) => {
     const ref = rawRef.trim();
     const assetPath = resolveDesignSystemPreviewAssetPath(stylesheetFileName, ref);
     if (!assetPath) return match;
     return `url("${escapeDesignSystemPreviewCssUrl(
-      designSystemPreviewAssetUrl(projectId, assetPath, workspaceContext),
+      designSystemPreviewAssetUrl(projectId, assetPath, workspaceContext, scopeRoot),
     )}")`;
   });
 }
@@ -7995,6 +8054,7 @@ function rewriteDesignSystemPreviewHtmlAssetUrls(
   projectId: string,
   ownerFileName: string,
   workspaceContext?: WorkspaceCollabContext | null,
+  scopeRoot?: string | null,
 ): string {
   const directAssetTags = new RegExp(
     '(<(?:img|source|video|audio|track|embed|object|image|use)\\b[^>]*?\\s' +
@@ -8007,6 +8067,7 @@ function rewriteDesignSystemPreviewHtmlAssetUrls(
       projectId,
       ownerFileName,
       workspaceContext,
+      scopeRoot,
     );
     if (rewritten === rawRef) return match;
     return `${prefix}${quote}${escapeDesignSystemPreviewAttr(rewritten)}${quote}`;
@@ -8021,6 +8082,7 @@ function rewriteDesignSystemPreviewHtmlAssetUrls(
       projectId,
       ownerFileName,
       workspaceContext,
+      scopeRoot,
     );
     if (rewritten === rawSrcset) return match;
     return `${prefix}${quote}${escapeDesignSystemPreviewAttr(rewritten)}${quote}`;
@@ -8032,13 +8094,20 @@ function rewriteDesignSystemPreviewInlineCssAssetUrls(
   projectId: string,
   ownerFileName: string,
   workspaceContext?: WorkspaceCollabContext | null,
+  scopeRoot?: string | null,
 ): string {
   const withStyleBlocks = html.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (
     match,
     attrs: string,
     css: string,
   ) => {
-    const rewritten = rewriteDesignSystemPreviewCssUrls(css, projectId, ownerFileName, workspaceContext);
+    const rewritten = rewriteDesignSystemPreviewCssUrls(
+      css,
+      projectId,
+      ownerFileName,
+      workspaceContext,
+      scopeRoot,
+    );
     if (rewritten === css) return match;
     return `<style${attrs}>${rewritten}</style>`;
   });
@@ -8048,7 +8117,13 @@ function rewriteDesignSystemPreviewInlineCssAssetUrls(
     quote: string,
     css: string,
   ) => {
-    const rewritten = rewriteDesignSystemPreviewCssUrls(css, projectId, ownerFileName, workspaceContext);
+    const rewritten = rewriteDesignSystemPreviewCssUrls(
+      css,
+      projectId,
+      ownerFileName,
+      workspaceContext,
+      scopeRoot,
+    );
     if (rewritten === css) return match;
     return `${prefix}${quote}${escapeDesignSystemPreviewAttr(rewritten)}${quote}`;
   });
@@ -8059,9 +8134,12 @@ function rewriteDesignSystemPreviewHtmlAssetRef(
   projectId: string,
   ownerFileName: string,
   workspaceContext?: WorkspaceCollabContext | null,
+  scopeRoot?: string | null,
 ): string {
   const assetPath = resolveDesignSystemPreviewAssetPath(ownerFileName, ref.trim());
-  return assetPath ? designSystemPreviewAssetUrl(projectId, assetPath, workspaceContext) : ref;
+  return assetPath
+    ? designSystemPreviewAssetUrl(projectId, assetPath, workspaceContext, scopeRoot)
+    : ref;
 }
 
 function rewriteDesignSystemPreviewSrcset(
@@ -8069,6 +8147,7 @@ function rewriteDesignSystemPreviewSrcset(
   projectId: string,
   ownerFileName: string,
   workspaceContext?: WorkspaceCollabContext | null,
+  scopeRoot?: string | null,
 ): string {
   if (/\bdata:/i.test(srcset)) return srcset;
   return srcset
@@ -8081,12 +8160,12 @@ function rewriteDesignSystemPreviewSrcset(
         projectId,
         ownerFileName,
         workspaceContext,
+        scopeRoot,
       );
       return `${rewritten}${match[2] ?? ''}`;
     })
     .join(', ');
 }
-
 function baseDirForDesignSystemPreviewFile(name: string): string {
   const index = name.lastIndexOf('/');
   return index >= 0 ? name.slice(0, index + 1) : '';

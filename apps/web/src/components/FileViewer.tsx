@@ -3537,13 +3537,22 @@ function FileVersionManagerModal({
   const analytics = useAnalytics();
   const { workspaceContext } = useProjectCollabContext();
   const [previewBaseHref, setPreviewBaseHref] = useState<string | null>(null);
+  const [previewBaseSettled, setPreviewBaseSettled] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setPreviewBaseHref(null);
-    void fetchProjectPreviewPlan(projectId, file.name, workspaceContext).then((plan) => {
-      if (cancelled) return;
-      if (plan?.baseHref) setPreviewBaseHref(previewRuntimeUrl(plan.baseHref));
-    });
+    // Do not paint a raw-based version preview while the plan is in flight:
+    // its styles/scripts answer ERR_BLOCKED_BY_ORB in the sandbox and the
+    // iframe would flash unstyled before the scoped base re-parses it.
+    setPreviewBaseSettled(false);
+    void fetchProjectPreviewPlan(projectId, file.name, workspaceContext)
+      .then((plan) => {
+        if (cancelled) return;
+        if (plan?.baseHref) setPreviewBaseHref(previewRuntimeUrl(plan.baseHref));
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewBaseSettled(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -3679,7 +3688,7 @@ function FileVersionManagerModal({
   const restoreDisabled =
     viewerOnly || !selectedVersion || selectedVersion.current || restoring || loadingContent || !selectedContentMatchesVersion;
   const srcDoc = useMemo(() => {
-    if (!selectedContent) return '';
+    if (!selectedContent || !previewBaseSettled) return '';
     return fileVersionPreviewSrcDoc(
       projectId,
       file.name,
@@ -3687,7 +3696,7 @@ function FileVersionManagerModal({
       workspaceContext,
       previewBaseHref,
     );
-  }, [file.name, previewBaseHref, projectId, selectedContent, workspaceContext]);
+  }, [file.name, previewBaseHref, previewBaseSettled, projectId, selectedContent, workspaceContext]);
   const frameReady = loadedSrcDoc === srcDoc;
 
   useEffect(() => {
