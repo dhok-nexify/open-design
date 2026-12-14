@@ -445,15 +445,23 @@
   color: #6b7280;
 }
 
-/* One indicator, not two: the app-wide `input:focus` rule colours the border,
-   and an offset outline on top of that read as a double ring. The border stays
-   neutral and the outline sits on it (offset 0), which survives forced-colors
-   where a box-shadow halo would disappear. */
+/* One ring, one edge: the border turns accent and a 1px outline sits flush
+   against it (offset 0), so the two strokes read as a single 2px band. A
+   separated outline (offset > 0) plus an accent border is what appeared as a
+   ghost ring at fractional device pixel ratios. Keeping a real outline means
+   the indicator survives forced-colors, where a box-shadow halo disappears. */
 .passwordField input:focus,
 .passwordField input:focus-visible {
-  border-color: #d4d4d8;
-  outline: 2px solid var(--accent);
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
   outline-offset: 0;
+}
+
+@media (forced-colors: active) {
+  .passwordField input:focus,
+  .passwordField input:focus-visible {
+    outline-width: 2px;
+  }
 }
 
 .passwordError {
