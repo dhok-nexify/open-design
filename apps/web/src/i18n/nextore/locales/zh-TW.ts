@@ -149,6 +149,8 @@ export const zhTWOverlay: LocaleOverlay = {
   "nextorePermissions.truncatedHint": "只顯示前 {count} 筆結果，請輸入更多字縮小範圍。",
   "nextorePermissions.groupIncludesChildren": "加入群組時，其下所有子群組的成員也會一併取得權限。",
   "nextorePermissions.discardConfirm": "要放棄尚未儲存的變更嗎？",
+  "nextorePermissions.discardAction": "捨棄變更",
+  "nextorePermissions.keepEditing": "繼續編輯",
   "nextorePermissions.unsavedChanges": "未儲存的變更：{count} 項",
   "nextorePermissions.noChanges": "沒有變更",
   "nextorePermissions.ownerLockHint": "擁有者一律是管理者",

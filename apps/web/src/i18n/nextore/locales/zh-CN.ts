@@ -149,6 +149,8 @@ export const zhCNOverlay: LocaleOverlay = {
   "nextorePermissions.truncatedHint": "只显示前 {count} 笔结果，请输入更多字缩小范围。",
   "nextorePermissions.groupIncludesChildren": "添加组时，其下所有子组的成员也会一并取得权限。",
   "nextorePermissions.discardConfirm": "要放弃尚未保存的变更吗？",
+  "nextorePermissions.discardAction": "放弃更改",
+  "nextorePermissions.keepEditing": "继续编辑",
   "nextorePermissions.unsavedChanges": "未保存的变更：{count} 项",
   "nextorePermissions.noChanges": "没有变更",
   "nextorePermissions.ownerLockHint": "拥有者一律是管理者",

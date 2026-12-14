@@ -108,6 +108,8 @@ export const koOverlay: LocaleOverlay = {
   "nextorePermissions.truncatedHint": "Only the first {count} matches are shown. Type more to narrow the list.",
   "nextorePermissions.groupIncludesChildren": "Adding a group also gives the members of its sub-groups access.",
   "nextorePermissions.discardConfirm": "Discard your unsaved changes?",
+  "nextorePermissions.discardAction": "변경 사항 버리기",
+  "nextorePermissions.keepEditing": "계속 편집",
   "nextorePermissions.unsavedChanges": "{count} unsaved changes",
   "nextorePermissions.noChanges": "No changes",
   "nextorePermissions.ownerLockHint": "Owner always has Manager access",

@@ -35,6 +35,9 @@
   width: 28px;
   height: 28px;
   margin: -2px -4px 0 0;
+  /* The global button rule carries 16px inline padding; with a fixed width
+     the icon button grew to 32px and stopped lining up with the header. */
+  padding: 0;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -54,6 +57,15 @@
   padding: 0 22px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+/* While the browse panel is open it covers the list below, so the body does
+   not need to scroll: leaving it scrollable painted a second scrollbar right
+   next to the panel's own. The gutter stays reserved, so nothing shifts when
+   the panel closes. */
+.dialog:has(#nextore-permission-results) .body {
+  overflow-y: hidden;
   scrollbar-gutter: stable;
 }
 
@@ -272,6 +284,9 @@
   width: 20px;
   height: 20px;
   flex: 0 0 auto;
+  /* Without this the global 16px padding widened only the rows that can be
+     expanded, so leaf checkboxes sat 12px left of their siblings'. */
+  padding: 0;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -513,6 +528,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
+  padding: 0;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -609,6 +625,15 @@
   color: var(--text);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+}
+
+/* Destructive answer in the discard question: same shape as the other
+   secondary buttons, with the colour reserved for the irreversible choice. */
+.discard {
+  color: var(--danger-text, #b42318);
+}
+.discard:hover {
+  border-color: var(--danger-text, #b42318);
 }
 
 .visuallyHidden {

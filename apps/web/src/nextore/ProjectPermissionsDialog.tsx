@@ -154,7 +154,7 @@ function PermissionRoleList({
               >
                 {row.recordType === 'group'
                   ? <Icon name="users" size={15} />
-                  : initialsOf(name)}
+                  : named ? initialsOf(name) : <Icon name="user" size={15} />}
               </span>
               <span className={styles.recordText}>
                 <span className={styles.recordLine}>
@@ -167,13 +167,13 @@ function PermissionRoleList({
                   ) : null}
                   {status ? <span className={styles.statusTag}>{status}</span> : null}
                 </span>
-                {named ? (
+                {/* A named owner already carries the Owner badge, so repeating
+                    it as the row's meta line said the same word twice. */}
+                {named && row.recordType !== 'owner' ? (
                   <span className={styles.recordMeta}>
                     {row.recordType === 'group'
                       ? t('nextorePermissions.group')
-                      : row.recordType === 'owner'
-                        ? t('nextorePermissions.owner')
-                        : t('nextorePermissions.member')}
+                      : t('nextorePermissions.member')}
                   </span>
                 ) : null}
               </span>
@@ -699,6 +699,13 @@ export function ProjectPermissionsDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Closing with unsaved changes asks first. The question stays inside the
+  // sheet: a native confirm() would hand the browser a second, differently
+  // styled dialog on top of this one.
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const keepEditingRef = useRef<HTMLButtonElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusToCancel = useRef(false);
   const [lastRemoved, setLastRemoved] = useState<{
     row: NextoreProjectPermissionItem;
     index: number;
@@ -832,11 +839,35 @@ export function ProjectPermissionsDialog({
   const changeCount = rowChanges + (inheritChanged ? 1 : 0);
   const dirty = changeCount > 0;
 
+  // Editing again answers the question by itself: the strip goes away and the
+  // footer returns to its normal state.
+  useEffect(() => {
+    setConfirmDiscard(false);
+  }, [changeCount]);
+
+  // Focus lands on the safe answer, and the question is its description so a
+  // screen reader announces why the sheet did not close.
+  const discardHintId = useId();
+  useEffect(() => {
+    if (confirmDiscard) keepEditingRef.current?.focus();
+    else if (returnFocusToCancel.current) {
+      // The question replaced the Cancel button; without this the answer that
+      // dismisses it drops focus on the document and the next Tab starts over.
+      returnFocusToCancel.current = false;
+      cancelRef.current?.focus();
+    }
+  }, [confirmDiscard]);
+
   const requestClose = useCallback(() => {
     if (saving) return;
-    if (dirty && !window.confirm(t('nextorePermissions.discardConfirm'))) return;
+    if (dirty) {
+      // A second attempt backs out of the question instead of asking again.
+      if (confirmDiscard) returnFocusToCancel.current = true;
+      setConfirmDiscard(!confirmDiscard);
+      return;
+    }
     onClose();
-  }, [dirty, onClose, saving, t]);
+  }, [confirmDiscard, dirty, onClose, saving]);
 
   async function save(): Promise<void> {
     if (!canEdit || !hasManager || hasCustomRole || saving || !dirty) return;
@@ -993,12 +1024,40 @@ export function ProjectPermissionsDialog({
       ) : null}
 
       <div className={styles.footer}>
-        <span className={styles.count}>
-          {dirty
-            ? t('nextorePermissions.unsavedChanges', { count: changeCount })
-            : t('nextorePermissions.noChanges')}
-        </span>
-        <Button type="button" onClick={requestClose} disabled={saving}>{t('common.cancel')}</Button>
+        {confirmDiscard ? (
+          <>
+            {/* Same slot the change count occupies, so asking the question
+                does not move the buttons the pointer is resting on. */}
+            <span className={styles.count} id={discardHintId}>
+              {t('nextorePermissions.discardConfirm')}
+            </span>
+            <Button type="button" className={styles.discard} onClick={onClose}>
+              {t('nextorePermissions.discardAction')}
+            </Button>
+            <Button
+              ref={keepEditingRef}
+              type="button"
+              aria-describedby={discardHintId}
+              onClick={() => {
+                returnFocusToCancel.current = true;
+                setConfirmDiscard(false);
+              }}
+            >
+              {t('nextorePermissions.keepEditing')}
+            </Button>
+          </>
+        ) : (
+          <>
+            <span className={styles.count}>
+              {dirty
+                ? t('nextorePermissions.unsavedChanges', { count: changeCount })
+                : t('nextorePermissions.noChanges')}
+            </span>
+            <Button ref={cancelRef} type="button" onClick={requestClose} disabled={saving}>
+              {t('common.cancel')}
+            </Button>
+          </>
+        )}
         <Button
           type="button"
           variant="primary"

@@ -56,7 +56,7 @@ describe('project permission dependencies', () => {
 
 describe('project access roles', () => {
   it('turns each role into the rights set it names', () => {
-    expect(rightsForRole('reader')).toEqual(rights({ read: true, download: true }));
+    expect(rightsForRole('reader')).toEqual(rights({ read: true }));
     expect(rightsForRole('editor')).toEqual(rights({
       read: true,
       edit: true,
@@ -83,10 +83,16 @@ describe('project access roles', () => {
     }
   });
 
+  it('reads a read-only grant as Reader whether or not it carries Download', () => {
+    // The platform's own reader group grants Read alone; grants written before
+    // the role page existed also carried Download. Both are "reader" to a user.
+    expect(roleForRights(rights({ read: true }))).toBe('reader');
+    expect(roleForRights(rights({ read: true, download: true }))).toBe('reader');
+  });
+
   it('calls a grant that matches no role custom instead of downgrading it', () => {
-    // Read without Download is a real NexTore grant that Reader does not name.
-    expect(roleForRights(rights({ read: true }))).toBe('custom');
     expect(roleForRights(rights({ delete: true, read: true }))).toBe('custom');
+    expect(roleForRights(rights({ read: true, createFolder: true }))).toBe('custom');
     expect(roleForRights(emptyPermissionRights())).toBe('custom');
   });
 });
@@ -117,6 +123,23 @@ describe('merged permission rows', () => {
 
     expect(merged.map((entry) => entry.recordId)).toEqual([1, 9]);
     expect(merged[1]?.inherited).toBe(true);
+  });
+
+  it('shows one Owner line while the platform sends owner rows without names', () => {
+    const unnamed = (recordId: number, inherited: boolean) => ({
+      ...row(recordId, 'owner', inherited),
+      name: '',
+    });
+    const merged = mergePermissionRows([unnamed(2209, false)], [unnamed(1, true)]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.recordId).toBe(2209);
+  });
+
+  it('keeps named owners apart because they are different people', () => {
+    const merged = mergePermissionRows([row(1, 'owner', false)], [row(2, 'owner', true)]);
+
+    expect(merged.map((entry) => entry.name)).toEqual(['row 1', 'row 2']);
   });
 });
 

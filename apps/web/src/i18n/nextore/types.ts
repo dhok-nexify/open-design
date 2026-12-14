@@ -113,6 +113,8 @@ export interface NextoreDict {
   'nextorePermissions.noChanges': string;
   'nextorePermissions.unsavedChanges': string;
   'nextorePermissions.discardConfirm': string;
+  'nextorePermissions.discardAction': string;
+  'nextorePermissions.keepEditing': string;
   
   'signedOut.title': string;
   

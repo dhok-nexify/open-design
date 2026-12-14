@@ -56,7 +56,12 @@ const ROLE_RIGHTS: Record<ProjectAccessRole, NextoreProjectPermissionRights> = {
   },
   reader: {
     manage: false, read: true, edit: false, delete: false,
-    download: true, checkOut: false, createFile: false, createFolder: false,
+    // Read alone. NexTore keeps Download separate from Read, and the platform
+    // reader group the module provisions carries Read only; a viewer never
+    // reaches the artifact download this right would unlock, because that
+    // action is already hidden for read-only members. Downloads a recipient
+    // sees on a share page are governed by the share settings, not this ACL.
+    download: false, checkOut: false, createFile: false, createFolder: false,
   },
 };
 
@@ -78,6 +83,15 @@ export function roleForRights(
     if (RIGHT_KEYS.every((key) => Boolean(candidate[key]) === Boolean(resolved[key]))) {
       return role;
     }
+  }
+  // Reader is the one role whose Download flag may differ between writers of
+  // the same idea: the platform's own reader group grants Read alone, while
+  // grants created before this page existed also carried Download. Both are
+  // what a person means by "reader", so both read as Reader; the stored
+  // rights are never rewritten, only the word the row shows.
+  const asReader = { ...resolved, download: ROLE_RIGHTS.reader.download };
+  if (RIGHT_KEYS.every((key) => Boolean(ROLE_RIGHTS.reader[key]) === Boolean(asReader[key]))) {
+    return 'reader';
   }
   return 'custom';
 }
@@ -145,12 +159,21 @@ export function mergePermissionRows(
   customized: NextoreProjectPermissionItem[],
   inherited: NextoreProjectPermissionItem[],
 ): NextoreProjectPermissionItem[] {
-  const seen = new Set(customized.map((row) => row.recordType + ':' + row.recordId));
-  const merged = [...customized];
-  for (const row of inherited) {
+  const seen = new Set<string>();
+  const merged: NextoreProjectPermissionItem[] = [];
+  // Owner rows can arrive without a name while the module cannot resolve the
+  // id behind them. Two of those would render as two identical "Owner" lines,
+  // so only the first is shown; named owners stay apart because they are
+  // different people.
+  let unnamedOwnerShown = false;
+  for (const row of [...customized, ...inherited]) {
     const key = row.recordType + ':' + row.recordId;
     if (seen.has(key)) continue;
     seen.add(key);
+    if (row.recordType === 'owner' && row.name.trim() === '') {
+      if (unnamedOwnerShown) continue;
+      unnamedOwnerShown = true;
+    }
     merged.push(row);
   }
   return merged;

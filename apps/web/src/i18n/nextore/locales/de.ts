@@ -108,6 +108,8 @@ export const deOverlay: LocaleOverlay = {
   "nextorePermissions.truncatedHint": "Only the first {count} matches are shown. Type more to narrow the list.",
   "nextorePermissions.groupIncludesChildren": "Adding a group also gives the members of its sub-groups access.",
   "nextorePermissions.discardConfirm": "Discard your unsaved changes?",
+  "nextorePermissions.discardAction": "Änderungen verwerfen",
+  "nextorePermissions.keepEditing": "Weiter bearbeiten",
   "nextorePermissions.unsavedChanges": "{count} unsaved changes",
   "nextorePermissions.noChanges": "No changes",
   "nextorePermissions.ownerLockHint": "Owner always has Manager access",

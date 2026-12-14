@@ -7,9 +7,9 @@ import { ProjectPermissionsDialog } from '../../src/nextore/ProjectPermissionsDi
 
 const ALL = { manage: true, read: true, edit: true, delete: true, download: true, checkOut: true, createFile: true, createFolder: true };
 const EDITOR = { manage: false, read: true, edit: true, delete: false, download: true, checkOut: true, createFile: true, createFolder: true };
-const READER = { manage: false, read: true, edit: false, delete: false, download: true, checkOut: false, createFile: false, createFolder: false };
-// Read without download matches no role, so the drawer must not relabel it.
-const CUSTOM = { manage: false, read: true, edit: false, delete: false, download: false, checkOut: false, createFile: false, createFolder: false };
+const READER = { manage: false, read: true, edit: false, delete: false, download: false, checkOut: false, createFile: false, createFolder: false };
+// Delete without Edit matches no role, so the drawer must not relabel it.
+const CUSTOM = { manage: false, read: true, edit: false, delete: true, download: false, checkOut: false, createFile: false, createFolder: false };
 
 const snapshot = {
   exists: true,
@@ -332,5 +332,61 @@ describe('ProjectPermissionsDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByText('Design Team')).toBeTruthy();
     expect(screen.getByText('No changes')).toBeTruthy();
+  });
+
+  it('asks before throwing away unsaved changes, inside the sheet', async () => {
+    const onClose = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(cleanSnapshot)));
+    const confirmSpy = vi.spyOn(window, 'confirm');
+
+    render(
+      <I18nProvider initial="en">
+        <ProjectPermissionsDialog projectId="project-1" open onClose={onClose} />
+      </I18nProvider>,
+    );
+    await screen.findByText('Project permissions');
+
+    // A change is what makes closing worth a question.
+    fireEvent.click(screen.getByRole('switch', { name: 'Workspace members' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('Discard your unsaved changes?')).toBeTruthy();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    // Focus lands on the answer that keeps the edits.
+    const keep = screen.getByRole('button', { name: 'Keep editing' });
+    expect(document.activeElement).toBe(keep);
+
+    fireEvent.click(keep);
+    expect(screen.queryByText('Discard your unsaved changes?')).toBeNull();
+    expect(screen.getByText('Unsaved changes: 1')).toBeTruthy();
+    // The control the question replaced takes focus back.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the platform reader group as Reader and shows one unnamed owner', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      exists: true,
+      canManage: true,
+      isInherit: true,
+      customized: [{ recordId: 2209, recordType: 'owner', name: '', inherited: false, rights: ALL }],
+      inherited: [
+        { recordId: 1, recordType: 'owner', name: '', inherited: true, rights: ALL },
+        { recordId: 1198, recordType: 'group', name: 'NexTore Design Readers', inherited: true, rights: READER },
+      ],
+    })));
+
+    renderDialog();
+    await screen.findByText('Project permissions');
+
+    // Two id-only owner rows are one line to a reader of this list.
+    expect(screen.getAllByText('Owner')).toHaveLength(1);
+    const readers = screen.getByText('NexTore Design Readers').closest('li') as HTMLElement;
+    expect(within(readers).getByText('Reader')).toBeTruthy();
+    expect(within(readers).queryByText('Custom')).toBeNull();
   });
 });
