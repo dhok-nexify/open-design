@@ -139,7 +139,7 @@ export const zhTWOverlay: LocaleOverlay = {
   "nextorePermissions.roleCustom": "自訂",
   "nextorePermissions.roleManagerHint": "可編輯、分享與管理",
   "nextorePermissions.roleEditorHint": "可編輯內容、分享連結",
-  "nextorePermissions.roleReaderHint": "唯讀，可依設定下載",
+  "nextorePermissions.roleReaderHint": "僅可檢視；下載依分享設定",
   "nextorePermissions.roleCustomHint": "這組權限不在三種角色之內，請改選一個角色。",
   "nextorePermissions.customRoleBlocked": "請先為「自訂」的列選擇角色，才能儲存。",
   "nextorePermissions.inheritOnHint": "能開啟這個工作區的人，都能開啟此專案。",

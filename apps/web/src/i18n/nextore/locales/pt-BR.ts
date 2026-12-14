@@ -98,7 +98,7 @@ export const ptBROverlay: LocaleOverlay = {
   "nextorePermissions.roleCustom": "Custom",
   "nextorePermissions.roleManagerHint": "Can edit, share, and manage",
   "nextorePermissions.roleEditorHint": "Can edit and share links",
-  "nextorePermissions.roleReaderHint": "Read-only, may download",
+  "nextorePermissions.roleReaderHint": "Can view only",
   "nextorePermissions.roleCustomHint": "This grant matches no role. Choose one to keep its access.",
   "nextorePermissions.customRoleBlocked": "Choose a role for the custom rows before saving.",
   "nextorePermissions.inheritOnHint": "Everyone who can open this workspace can open this project.",

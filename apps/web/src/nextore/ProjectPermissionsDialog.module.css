@@ -64,7 +64,7 @@
    not need to scroll: leaving it scrollable painted a second scrollbar right
    next to the panel's own. The gutter stays reserved, so nothing shifts when
    the panel closes. */
-.dialog:has(#nextore-permission-results) .body {
+.dialog:has(:global(#nextore-permission-results)) .body {
   overflow-y: hidden;
   scrollbar-gutter: stable;
 }
