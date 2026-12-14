@@ -396,24 +396,26 @@
 }
 
 .passwordInputWrap input {
-  padding-inline-end: 68px;
+  padding-inline-end: 48px;
 }
 
 /* Show/hide keeps a mistyped password from becoming a retry loop; it reads as
    a quiet text action inside the field, not a second button. */
 .passwordToggle {
+  /* The standard password affordance: a quiet eye inside the field, 36px of
+     hit area, no text to translate. */
   position: absolute;
   inset-block-start: 50%;
-  inset-inline-end: 6px;
-  min-block-size: 32px;
-  padding: 0 8px;
+  inset-inline-end: 4px;
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
-  color: #4b5563;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  color: #6b7280;
   cursor: pointer;
   transform: translateY(-50%);
 }

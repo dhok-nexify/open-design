@@ -17,6 +17,7 @@ import type {
   NextorePublicShareItem,
 } from '@open-design/contracts';
 
+import { Icon } from '../components/Icon';
 import { ShareRichDocumentView } from './ShareRichDocumentView';
 import { ShareSheetView } from './ShareSheetView';
 import styles from './PublicSharePage.module.css';
@@ -109,8 +110,8 @@ const ZH: Copy = {
   passwordSubmit: '開啟分享',
   passwordBusy: '驗證中…',
   passwordWrong: '密碼不正確，請再試一次。',
-  passwordShow: '顯示',
-  passwordHide: '隱藏',
+  passwordShow: '顯示密碼',
+  passwordHide: '隱藏密碼',
   files: '個檔案',
   archiveTruncated: '僅顯示前 500 個檔案。',
   pageSwitcher: '切換頁面',
@@ -157,8 +158,8 @@ const EN: Copy = {
   passwordSubmit: 'Open share',
   passwordBusy: 'Checking…',
   passwordWrong: 'That password did not match. Try again.',
-  passwordShow: 'Show',
-  passwordHide: 'Hide',
+  passwordShow: 'Show password',
+  passwordHide: 'Hide password',
   files: 'files',
   archiveTruncated: 'Showing the first 500 files only.',
   pageSwitcher: 'Switch page',
@@ -1096,7 +1097,7 @@ export function PublicSharePage() {
                         aria-label={passwordVisible ? copy.passwordHide : copy.passwordShow}
                         onClick={() => setPasswordVisible((value) => !value)}
                       >
-                        {passwordVisible ? copy.passwordHide : copy.passwordShow}
+                        <Icon name={passwordVisible ? 'eye-off' : 'eye'} size={18} />
                       </button>
                     </span>
                   </label>

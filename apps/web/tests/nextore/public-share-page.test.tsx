@@ -139,9 +139,9 @@ describe('PublicSharePage project viewer', () => {
     fireEvent.change(field, { target: { value: '123' } });
     expect(submit.disabled).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
     expect((screen.getByLabelText('Password') as HTMLInputElement).type).toBe('text');
-    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
     expect((screen.getByLabelText('Password') as HTMLInputElement).type).toBe('password');
   });
 
