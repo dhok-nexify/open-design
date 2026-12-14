@@ -399,6 +399,14 @@
   padding-inline-end: 48px;
 }
 
+/* Edge paints its own reveal control on a focused password field. We ship an
+   explicit toggle on the same edge, so the native one sat underneath it and
+   read as a doubled eye. Only Edge understands these pseudo-elements. */
+.passwordField input::-ms-reveal,
+.passwordField input::-ms-clear {
+  display: none;
+}
+
 /* Show/hide keeps a mistyped password from becoming a retry loop; it reads as
    a quiet text action inside the field, not a second button. */
 .passwordToggle {
