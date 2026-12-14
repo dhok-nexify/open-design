@@ -143,27 +143,12 @@ describe('NextoreExecutionSettings', () => {
     expect(screen.queryByTestId('nextore-execution-model')).toBeNull();
   });
 
-  it('clears the stored model when the selected agent has no usable source', async () => {
+  it('keeps the tier and hides the dropdown when the platform offers no concrete model', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
         agentId: 'claude',
-        sources: [
-          { source: 'platform', available: false, reason: 'endpoint_not_configured', models: [] },
-          {
-            source: 'external',
-            available: false,
-            reason: 'external_provider_not_configured',
-            models: [{
-              modelKey: 'opus',
-              name: 'Opus',
-              source: 'external',
-              providerSource: 'external',
-              capabilities: [],
-              available: false,
-            }],
-          },
-        ],
+        sources: [{ source: 'platform', available: true, models: [] }],
         models: [],
       }),
     }));
@@ -178,10 +163,23 @@ describe('NextoreExecutionSettings', () => {
       />,
     );
 
-    await waitFor(() => expect(
-      (screen.getByTestId('nextore-execution-model') as HTMLSelectElement).value,
-    ).toBe(''));
-    expect(screen.getByRole('option', { name: 'Select a model' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('nextore-tier-fast')).toBeTruthy());
+    // Nothing to override with, so a model dropdown would be a dead control.
+    expect(screen.queryByTestId('nextore-execution-model')).toBeNull();
+    expect(window.localStorage.getItem(NEXTORE_MODEL_STORAGE_KEY)).toBe('platform:fast');
+  });
+
+  it('moves a preference saved against an external provider back to the tier', async () => {
+    window.localStorage.setItem(NEXTORE_MODEL_STORAGE_KEY, 'external:opus');
+
+    render(<NextoreExecutionSettings agents={AGENTS} daemonLive activeAgentId="byok-opencode" />);
+
+    // The stored key stops naming a provider that no longer exists; which tier
+    // it lands on comes from the member's own tier preference.
+    await waitFor(() => expect(window.localStorage.getItem(NEXTORE_MODEL_STORAGE_KEY))
+      .toMatch(/^platform:(fast|expert)$/u));
+    // The page has no source picker to strand a member on anymore.
+    expect(screen.queryByTestId('nextore-execution-source')).toBeNull();
   });
 
   it('writes the picked model to the Home-level preference', async () => {

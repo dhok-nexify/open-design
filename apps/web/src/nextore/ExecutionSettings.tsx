@@ -37,7 +37,6 @@ import {
   saveNextoreWorkspacePreference,
   type NextoreRunPreference,
 } from './preferences';
-import { nextoreSourceReasonText } from './source-reason';
 import styles from './ExecutionSettings.module.css';
 
 export interface NextoreExecutionSettingsProps {
@@ -83,7 +82,7 @@ export function NextoreExecutionSettings({
   workspaceName = null,
 }: NextoreExecutionSettingsProps) {
   const t = useT();
-  const { models, sources, status } = useNextoreModelCatalog(activeAgentId);
+  const { models, status } = useNextoreModelCatalog(activeAgentId);
   const modelHintId = useId();
   const modelErrorId = useId();
   const runtimeHintId = useId();
@@ -116,8 +115,28 @@ export function NextoreExecutionSettings({
   // route moves between Home and a project.
   useEffect(() => {
     const read = () => {
-      setModelKey(projectId ? readStoredNextoreModelKeyForProject(projectId) : readStoredNextoreModelKey());
-      setTier(projectId ? readStoredNextoreTierForProject(projectId) : readStoredNextoreTier());
+      const storedTier = projectId
+        ? readStoredNextoreTierForProject(projectId)
+        : readStoredNextoreTier();
+      const storedModel = projectId
+        ? readStoredNextoreModelKeyForProject(projectId)
+        : readStoredNextoreModelKey();
+      const parsed = parseNextoreModelSelection(storedModel);
+      // This page has no source choice any more. A preference saved while the
+      // edition still offered external providers falls back to the tier on the
+      // platform, so no run keeps pointing at a provider that no longer exists.
+      if (parsed?.source === 'platform') {
+        setModelKey(storedModel);
+        setTier(isNextoreTier(parsed.modelKey) ? parsed.modelKey : storedTier);
+        return;
+      }
+      const normalized = nextoreModelSelectionValue('platform', storedTier);
+      setModelKey(storedModel ? normalized : '');
+      setTier(storedTier);
+      if (storedModel) {
+        if (projectId) writeStoredNextoreModelKeyForProject(projectId, normalized);
+        else writeStoredNextoreModelKey(normalized);
+      }
     };
     read();
     return subscribeNextoreModelKey(read);
@@ -172,34 +191,19 @@ export function NextoreExecutionSettings({
     modelKey,
     t('nextoreExecution.unavailable'),
   );
-  const selected = parseNextoreModelSelection(modelKey);
-  const selectedSource = selected?.source ?? 'platform';
-  const sourceOption = sources.find((source) => source.source === selectedSource);
-  const sourceModels = visibleModels.filter(
-    (model) => (model.providerSource ?? 'platform') === selectedSource,
+  const catalog = visibleModels.filter(
+    (model) => model.source !== 'preset'
+      && (model.providerSource ?? 'platform') === 'platform',
   );
-  const catalog = sourceModels.filter((model) => model.source !== 'preset');
-  // A source the member can actually run with. The filter only appears when it
-  // adds a decision: two usable sources, or the stored source is dead and
-  // another one exists.
-  const usableSources = sources.filter(
-    (source) => source.available && source.models.length > 0,
+  const platformModels = models.filter(
+    (model) => model.source !== 'preset'
+      && (model.providerSource ?? 'platform') === 'platform',
   );
-  const showSourceFilter = usableSources.length > 1
-    || (usableSources.length > 0
-      && !usableSources.some((source) => source.source === selectedSource));
-  const sourceChoices = usableSources.length === 0
-    ? sources
-    : usableSources.some((source) => source.source === selectedSource)
-      ? usableSources
-      : [...usableSources, ...(sourceOption ? [sourceOption] : [])];
-  const sourceReady = sourceOption?.available === true;
-  const showTierToggle = selectedSource === 'platform' && sourceReady;
-  // The dropdown earns its place only when there is something to override
-  // with, or when the current choice has to be shown as unusable.
-  const showModelSelect = catalog.length > 0
-    || selectedSource !== 'platform'
-    || !sourceReady;
+  // Every run here is platform-funded, so a source picker only restated the
+  // single option. The model dropdown earns its place only when the platform
+  // offers a concrete model beyond the two tiers, or when a stored choice has
+  // to be shown as no longer available.
+  const showModelSelect = platformModels.length > 0 || needsReselect;
   const runtimeLoading = agentsLoading || agentsRefreshing;
   // What the two presets actually run on this installation. The server resolves
   // a tier to its configured model, so the page can name it instead of leaving
@@ -216,36 +220,22 @@ export function NextoreExecutionSettings({
     return named.map(({ label }) => label).join('  ·  ');
   })();
 
-  // A source or agent change can make the stored model illegal. Clearing the
-  // value forces an explicit reselect instead of silently billing another model.
+  // A runtime change still decides which concrete models exist. A stored choice
+  // the platform no longer offers is cleared, so the member picks again instead
+  // of silently running something else.
   useEffect(() => {
     if (status !== 'ready' || !modelKey) return;
     const current = parseNextoreModelSelection(modelKey);
     if (!current) return;
-    const source = sources.find((entry) => entry.source === current.source);
-    const exists = source?.models.some(
+    if (current.source !== 'platform' || isNextoreTier(current.modelKey)) return;
+    const exists = models.some(
       (model) => model.modelKey === current.modelKey && model.available !== false,
     );
     if (!exists) {
       setModelKey('');
       setNeedsReselect(true);
     }
-  }, [status, sources, modelKey]);
-
-  const chooseSource = useCallback((next: string) => {
-    const source = sources.find((entry) => entry.source === next);
-    if (!source?.available) return;
-    const first = source.models.find((model) => model.available !== false);
-    if (!first) return;
-    memberTouched.current = true;
-    const value = nextoreModelSelectionValue(source.source, first.modelKey);
-    setModelKey(value);
-    persistModel(value);
-    setNeedsReselect(false);
-    if (source.source === 'platform' && isNextoreTier(first.modelKey)) {
-      setTier(first.modelKey);
-    }
-  }, [persistModel, sources]);
+  }, [status, models, modelKey]);
 
   const currentPreference = useCallback((): NextoreRunPreference | null => {
     const parsed = parseNextoreModelSelection(modelKey);
@@ -405,66 +395,20 @@ export function NextoreExecutionSettings({
                     </div>
                     {active ? (
                       <div className="agent-card-config">
-                        {showSourceFilter || showTierToggle ? (
-                          <div className={styles.configRow}>
-                            {showSourceFilter ? (
-                              <label className="field">
-                                <span className="field-label">{t('nextoreExecution.sourceTitle')}</span>
-                                <div className="agent-model-select-wrap">
-                                  <select
-                                    value={selectedSource}
-                                    onChange={(event) => chooseSource(event.target.value)}
-                                    data-testid="nextore-execution-source"
-                                  >
-                                    {sourceChoices.map((source) => (
-                                      <option
-                                        key={source.source}
-                                        value={source.source}
-                                        disabled={!source.available}
-                                      >
-                                        {source.source === 'platform'
-                                          ? t('nextoreExecution.modePlatform')
-                                          : t('nextoreExecution.externalProvider')}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <Icon name="chevron-down" size={12} className="agent-model-select-chevron" />
-                                </div>
-                              </label>
-                            ) : null}
-                            {showTierToggle ? (
-                              <div className="field">
-                                {/* The fieldset's legend already names this
-                                    group for assistive tech. */}
-                                <span className="field-label" aria-hidden="true">
-                                  {t('nextoreExecution.tierTitle')}
-                                </span>
-                                <TierToggle value={tier} onChange={chooseTier} />
-                              </div>
-                            ) : null}
+                        <div className={styles.configRow}>
+                          <div className="field">
+                            {/* The fieldset's legend already names this group
+                                for assistive tech. */}
+                            <span className="field-label" aria-hidden="true">
+                              {t('nextoreExecution.tierTitle')}
+                            </span>
+                            <TierToggle value={tier} onChange={chooseTier} />
                           </div>
-                        ) : null}
+                        </div>
                         {showModelSelect ? (
                           <label className="field">
                             <span className="field-label">
                               {t('nextoreExecution.modelTitle')}
-                              {/* The source is already a visible choice above the
-                                  model whenever both sources can run. Repeating it
-                                  as a badge there is noise; as a single-source
-                                  label it is the only place the source is named. */}
-                              {showSourceFilter ? null : (
-                                <span
-                                  className={
-                                    'agent-model-source-badge '
-                                    + (selectedSource === 'platform' ? 'live' : 'fallback')
-                                  }
-                                  aria-hidden="true"
-                                >
-                                  {selectedSource === 'platform'
-                                    ? t('nextoreExecution.modePlatform')
-                                    : t('nextoreExecution.externalProvider')}
-                                </span>
-                              )}
                             </span>
                             <div className="agent-model-select-wrap">
                               <select
@@ -474,24 +418,22 @@ export function NextoreExecutionSettings({
                                     ? modelHintId + ' ' + modelErrorId
                                     : modelHintId
                                 }
-                                disabled={!sourceReady || sourceModels.length === 0}
+                                disabled={visibleModels.length === 0}
                                 onChange={(event) => chooseModel(event.target.value)}
                                 data-testid="nextore-execution-model"
                               >
                                 <option value="" disabled>{t('nextoreExecution.selectModel')}</option>
-                                {selectedSource === 'platform' && sourceReady ? (
-                                  <option value={nextoreModelSelectionValue('platform', tier)}>
-                                    {t('nextoreExecution.followTier', {
-                                      tier: tier === 'fast' ? 'Fast' : 'Expert',
-                                    })}
-                                  </option>
-                                ) : null}
+                                <option value={nextoreModelSelectionValue('platform', tier)}>
+                                  {t('nextoreExecution.followTier', {
+                                    tier: tier === 'fast' ? 'Fast' : 'Expert',
+                                  })}
+                                </option>
                                 {catalog.length > 0 ? (
                                   <optgroup label={t('nextoreExecution.modelCatalog')}>
                                     {catalog.map((model) => (
                                       <option
                                         key={model.modelKey}
-                                        value={nextoreModelSelectionValue(selectedSource, model.modelKey)}
+                                        value={nextoreModelSelectionValue('platform', model.modelKey)}
                                       >
                                         {nextoreModelLabel(model)}
                                       </option>
@@ -509,12 +451,6 @@ export function NextoreExecutionSettings({
                           </p>
                         ) : null}
                         <p id={modelHintId} className={styles.hint}>{t('nextoreExecution.modelHint')}</p>
-                        {/* One reason line per condition, never a dead control with no exit. */}
-                        {sourceOption && !sourceOption.available && sourceOption.reason ? (
-                          <p className={styles.warning} role="status">
-                            {nextoreSourceReasonText(sourceOption.reason, t)}
-                          </p>
-                        ) : null}
                         {needsReselect ? (
                           <p className={styles.warning} role="status">
                             {t('nextoreExecution.reselect')}
