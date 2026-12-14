@@ -1308,6 +1308,19 @@
 @media (max-width: 640px) {
   .archiveCurrent { display: none; }
 }
+
+/* A finger needs a bigger target than a pointer does. The bar grows with the
+   controls so they keep the same breathing room instead of pushing the title. */
+@media (pointer: coarse) {
+  .header { min-block-size: 60px; }
+  .pageMenuTrigger,
+  .downloadAction {
+    min-block-size: 44px;
+    font-size: 13px;
+  }
+  .pageMenuItem { min-block-size: 44px; }
+}
+
 @media (max-width: 720px) {
   .archiveBody { flex-direction: column; }
   .archiveList {

@@ -111,6 +111,36 @@ describe('PublicSharePage project viewer', () => {
     expect(screen.queryByLabelText('Switch page')).toBeNull();
   });
 
+  it('opens the page switcher from the keyboard', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(descriptor())));
+
+    renderShare();
+
+    await screen.findByTitle('index.html');
+    const trigger = screen.getByLabelText('Switch page');
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    expect(screen.getByRole('listbox')).toBeTruthy();
+
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('names an unnamed single-file share plainly instead of echoing its file name', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(descriptor({
+      kind: 'file',
+      fileName: 'index.share.html',
+      contentUrl: '/api/public-share/key-1/file',
+      items: [],
+    }))));
+
+    renderShare();
+
+    await screen.findAllByTitle('index.share.html');
+    // One page: the bar says "Shared page" and never prints the entry name.
+    expect(screen.getByText('Shared page')).toBeTruthy();
+    expect(screen.queryByText('index.share')).toBeNull();
+  });
+
   it('shows no download action when the share is preview only', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(descriptor({ previewOnly: true }))));
 

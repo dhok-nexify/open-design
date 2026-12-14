@@ -68,6 +68,7 @@ type Copy = {
   archiveTruncated: string;
   pageSwitcher: string;
   downloadShort: string;
+  sharedPage: string;
   sharedPages: string;
 };
 
@@ -117,6 +118,7 @@ const ZH: Copy = {
   archiveTruncated: '僅顯示前 500 個檔案。',
   pageSwitcher: '切換頁面',
   downloadShort: '下載',
+  sharedPage: '共用頁面',
   sharedPages: '共用頁面',
 };
 
@@ -166,6 +168,7 @@ const EN: Copy = {
   archiveTruncated: 'Showing the first 500 files only.',
   pageSwitcher: 'Switch page',
   downloadShort: 'Download',
+  sharedPage: 'Shared page',
   sharedPages: 'Shared pages',
 };
 
@@ -605,8 +608,18 @@ function PageMenu({
       if (!rootRef.current || rootRef.current.contains(event.target as Node)) return;
       setOpen(false);
     };
+    // Tabbing past the last option leaves the popup behind; a menubutton closes
+    // when focus moves out of it.
+    const onFocusIn = (event: FocusEvent) => {
+      if (!rootRef.current || rootRef.current.contains(event.target as Node)) return;
+      setOpen(false);
+    };
     document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('focusin', onFocusIn);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -614,6 +627,13 @@ function PageMenu({
     const current = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     current?.focus();
   }, [open]);
+
+  function onTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>): void {
+    if (open) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    setOpen(true);
+  }
 
   function onMenuKeyDown(event: ReactKeyboardEvent<HTMLUListElement>): void {
     if (event.key === 'Escape') {
@@ -642,6 +662,7 @@ function PageMenu({
         aria-expanded={open}
         aria-label={label}
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={onTriggerKeyDown}
       >
         <span className={styles.pageMenuLabel}>{titleOf(activeName)}</span>
         <svg className={styles.pageMenuChevron} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
@@ -970,7 +991,8 @@ export function PublicSharePage() {
           <div className={styles.pageBar}>
             <span className={styles.pageTitle} title={view.data.fileName ?? undefined}>
               {view.data.fileName
-                ? shareDisplayName(view.data.fileName) ?? copy.sharedPages
+                ? shareDisplayName(view.data.fileName)
+                  ?? (viewerPages.length > 1 ? copy.sharedPages : copy.sharedPage)
                 : copy.brand}
             </span>
             <div className={styles.pageTools}>
