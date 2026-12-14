@@ -25,6 +25,16 @@ export function resolveStaticSpaFallbackPath(req: StaticSpaFallbackRequestLike, 
   return indexPath;
 }
 
+/**
+ * The share page ships its own shell so a recipient never sees the signed-in
+ * app chrome before the client router takes over. Returns null when the build
+ * predates that route, in which case the SPA fallback still serves index.html.
+ */
+export function resolveShareShellPath(staticDir: string): string | null {
+  const shell = path.join(staticDir, 'share', 'index.html');
+  return fs.existsSync(shell) ? shell : null;
+}
+
 export function registerStaticSpaFallback(app: Express, staticDir: string): void {
   app.get('/*splat', (req, res, next) => {
     const indexPath = resolveStaticSpaFallbackPath(req, staticDir);

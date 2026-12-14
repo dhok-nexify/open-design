@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PublicSharePage, resolveEntryPage } from '../../src/nextore/PublicSharePage';
@@ -66,10 +66,14 @@ describe('PublicSharePage project viewer', () => {
     expect(frame.getAttribute('src')).toContain('path=index.html');
     expect(frame.getAttribute('sandbox')).toContain('allow-scripts');
 
-    const switcher = screen.getByLabelText('Switch page') as HTMLSelectElement;
-    expect(switcher.value).toBe('index.html');
+    fireEvent.click(screen.getByLabelText('Switch page'));
+    const options = screen.getAllByRole('option');
     // The entry page leads the switcher, then the folder's own order.
-    expect(Array.from(switcher.options).map((option) => option.value)).toEqual(['index.html', 'about.html']);
+    expect(options).toHaveLength(2);
+    expect(options[0]?.getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.click(screen.getByRole('option', { name: 'about' }));
+    expect((screen.getByTitle('about.html') as HTMLIFrameElement).getAttribute('src')).toContain('path=about.html');
 
     // The cards are the fallback for a folder with no pages, not a second view
     // beside the page viewer.
@@ -149,8 +153,8 @@ describe('PublicSharePage project viewer', () => {
     const frame = frames.find((element) => element.tagName === 'IFRAME') as HTMLIFrameElement;
     expect(frame.getAttribute('src')).toBe('/api/public-share/key-1/archive/entry/index.html');
 
-    const switcher = screen.getByLabelText('Switch page') as HTMLSelectElement;
-    expect(Array.from(switcher.options).map((option) => option.value)).toEqual(['index.html', 'about.html']);
+    fireEvent.click(screen.getByLabelText('Switch page'));
+    expect(screen.getAllByRole('option')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Download' }).getAttribute('download')).toBe('release-v2.zip');
   });
 

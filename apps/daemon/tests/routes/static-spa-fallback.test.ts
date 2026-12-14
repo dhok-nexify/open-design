@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   registerStaticSpaFallback,
+  resolveShareShellPath,
   resolveStaticSpaFallbackPath,
 } from '../../src/static-spa.js';
 
@@ -55,6 +56,18 @@ describe('static SPA fallback', () => {
     } finally {
       rmSync(emptyDir, { force: true, recursive: true });
     }
+  });
+
+  it('prefers the share shell when the build emitted one', () => {
+    expect(resolveShareShellPath(tempDir)).toBeNull();
+
+    mkdirSync(path.join(tempDir, 'share'), { recursive: true });
+    writeFileSync(path.join(tempDir, 'share', 'index.html'), '<!doctype html><div id="share"></div>');
+
+    expect(resolveShareShellPath(tempDir)).toBe(path.join(tempDir, 'share', 'index.html'));
+    // Every other HTML route still gets the app shell.
+    expect(resolveStaticSpaFallbackPath(request('/automations'), tempDir))
+      .toBe(path.join(tempDir, 'index.html'));
   });
 
   it('serves the shell relative to a hidden static root', () => {

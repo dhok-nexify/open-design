@@ -105,6 +105,7 @@ export {
 import {
   isStaticSpaFallbackRequest,
   registerStaticSpaFallback,
+  resolveShareShellPath,
   resolveStaticSpaFallbackPath,
 } from './static-spa.js';
 export {
@@ -4294,6 +4295,17 @@ export async function startServer({
   await recoverStaleLiveArtifactRefreshes({ projectsRoot: PROJECTS_DIR }).catch((error) => {
     console.warn('[od] Failed to recover stale live artifact refreshes:', error);
   });
+
+  // `/share` has its own static shell (apps/web/app/share): serving it here,
+  // before the static middleware can redirect `/share` to `/share/`, keeps a
+  // recipient on the share page from the first paint instead of showing the
+  // signed-in app shell for a frame.
+  const shareShell = resolveShareShellPath(staticDir);
+  if (shareShell) {
+    app.get(['/share', '/share/'], (_req, res) => {
+      res.sendFile('share/index.html', { root: staticDir });
+    });
+  }
 
   if (fs.existsSync(staticDir)) {
     // NEXTORE: refuse to be framed; artifacts/frames stay embeddable for the

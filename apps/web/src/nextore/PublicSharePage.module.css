@@ -76,34 +76,105 @@
   gap: 8px;
 }
 
-.pagePicker {
+/* Page switcher. A native select could not show the current page or match the
+   bar, so this is a small listbox anchored to its trigger. */
+.pageMenu {
+  position: relative;
   display: flex;
   min-inline-size: 0;
 }
 
-/* The app's shared select tokens paint a light field; this bar is dark, so the
-   picker carries its own field and a light chevron to stay legible. */
-.pageSelect {
-  appearance: none;
-  min-block-size: 32px;
+.pageMenuTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   max-inline-size: 220px;
-  padding: 6px 30px 6px 10px;
+  min-block-size: 32px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.06);
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%239aa4b2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 5 6 8 9 5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 12px 12px;
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text);
   font-size: 12.5px;
   cursor: pointer;
 }
-.pageSelect option { background: #ffffff; color: #111418; }
-.pageSelect:focus-visible {
+.pageMenuTrigger:hover { background: rgba(255, 255, 255, 0.1); }
+.pageMenuTrigger:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+.pageMenuLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pageMenuChevron {
+  flex: 0 0 auto;
+  opacity: 0.7;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pageMenuTrigger[aria-expanded='true'] .pageMenuChevron { transform: rotate(180deg); }
+
+.pageMenuList {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 20;
+  min-inline-size: 180px;
+  max-inline-size: 280px;
+  max-block-size: min(280px, 50vh);
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #11151c;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  list-style: none;
+  transform-origin: top right;
+  animation: pageMenuIn 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes pageMenuIn {
+  from { opacity: 0; transform: scale(0.98) translateY(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pageMenuList { animation: none; }
+}
+
+.pageMenuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: start;
+  cursor: pointer;
+}
+.pageMenuItem:hover { background: rgba(255, 255, 255, 0.08); }
+.pageMenuItem:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.pageMenuItem[aria-selected='true'] { color: #ffffff; font-weight: 600; }
+
+.pageMenuItemLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pageMenuCheck { color: var(--accent); font-size: 12px; }
 
 .mainBare {
   /* Must stay a flex box: the stage and its frame size themselves from this
@@ -311,27 +382,37 @@
 .passwordField {
   display: grid;
   gap: 6px;
+  /* --text-strong is a light-theme token; on this dark shell it resolved to
+     dark ink on a dark card, which is why the label and field disappeared. */
+  color: var(--text);
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-strong);
 }
 
 .passwordField input {
   box-sizing: border-box;
   inline-size: 100%;
-  min-block-size: 40px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
+  min-block-size: 44px;
+  padding: 10px 12px;
+  /* A visible field, not a shape the same value as the card behind it. */
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
   color: var(--text);
+  caret-color: var(--accent);
   font: inherit;
   font-weight: 400;
 }
 
+.passwordField input::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+}
+
 .passwordField input:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(122, 162, 255, 0.28);
 }
 
 .passwordError {

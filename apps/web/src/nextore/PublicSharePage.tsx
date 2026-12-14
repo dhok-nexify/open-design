@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 
 import type {
   NextorePublicArchiveDescriptor,
@@ -540,6 +548,112 @@ function TextPane({ url, name, copy }: { url: string; name: string; copy: Copy }
   return <pre className={styles.textPane} aria-label={name}>{text}</pre>;
 }
 
+/**
+ * Page switcher for the share bar.
+ *
+ * A native select could not carry the product styling or show which page is
+ * current, so this is a small listbox: the trigger keeps the bar rhythm, the
+ * menu opens from its own corner, and arrows/Enter/Escape work as expected.
+ */
+function PageMenu({
+  pages,
+  activeName,
+  label,
+  onSelect,
+}: {
+  pages: ViewerPage[];
+  activeName: string;
+  label: string;
+  onSelect: (name: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current || rootRef.current.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const current = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    current?.focus();
+  }, [open]);
+
+  function onMenuKeyDown(event: ReactKeyboardEvent<HTMLUListElement>): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+      rootRef.current?.querySelector<HTMLElement>('button')?.focus();
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="option"]'));
+    if (items.length === 0) return;
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    const nextIndex = event.key === 'ArrowDown' ? index + 1 : index - 1;
+    const next = items[nextIndex];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  }
+
+  return (
+    <div className={styles.pageMenu} ref={rootRef}>
+      <button
+        type="button"
+        className={styles.pageMenuTrigger}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className={styles.pageMenuLabel}>{titleOf(activeName)}</span>
+        <svg className={styles.pageMenuChevron} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+          <path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open ? (
+        <ul
+          className={styles.pageMenuList}
+          role="listbox"
+          aria-label={label}
+          ref={listRef}
+          onKeyDown={onMenuKeyDown}
+        >
+          {pages.map((page) => {
+            const selected = page.name === activeName;
+            return (
+              <li key={page.name} role="none">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  className={styles.pageMenuItem}
+                  tabIndex={-1}
+                  onClick={() => {
+                    onSelect(page.name);
+                    setOpen(false);
+                  }}
+                >
+                  <span className={styles.pageMenuItemLabel}>{titleOf(page.name)}</span>
+                  {selected ? <span className={styles.pageMenuCheck} aria-hidden="true">✓</span> : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 export function PublicSharePage() {
   const copy = useMemo(pickCopy, []);
   const locale = typeof navigator === 'undefined' ? 'zh-Hant' : navigator.language;
@@ -829,18 +943,12 @@ export function PublicSharePage() {
             </span>
             <div className={styles.pageTools}>
               {viewerPages.length > 1 ? (
-                <label className={styles.pagePicker}>
-                  <span className={styles.visuallyHidden}>{copy.pageSwitcher}</span>
-                  <select
-                    className={styles.pageSelect}
-                    value={viewerPage.name}
-                    onChange={(event) => setActivePageName(event.currentTarget.value)}
-                  >
-                    {viewerPages.map((page) => (
-                      <option key={page.name} value={page.name}>{titleOf(page.name)}</option>
-                    ))}
-                  </select>
-                </label>
+                <PageMenu
+                  pages={viewerPages}
+                  activeName={viewerPage.name}
+                  label={copy.pageSwitcher}
+                  onSelect={setActivePageName}
+                />
               ) : null}
               {!view.data.previewOnly && viewerPage.downloadUrl ? (
                 <a
