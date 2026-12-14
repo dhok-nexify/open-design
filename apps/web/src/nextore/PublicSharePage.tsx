@@ -61,6 +61,8 @@ type Copy = {
   passwordSubmit: string;
   passwordBusy: string;
   passwordWrong: string;
+  passwordShow: string;
+  passwordHide: string;
   files: string;
   archiveTruncated: string;
   pageSwitcher: string;
@@ -107,6 +109,8 @@ const ZH: Copy = {
   passwordSubmit: '開啟分享',
   passwordBusy: '驗證中…',
   passwordWrong: '密碼不正確，請再試一次。',
+  passwordShow: '顯示',
+  passwordHide: '隱藏',
   files: '個檔案',
   archiveTruncated: '僅顯示前 500 個檔案。',
   pageSwitcher: '切換頁面',
@@ -153,6 +157,8 @@ const EN: Copy = {
   passwordSubmit: 'Open share',
   passwordBusy: 'Checking…',
   passwordWrong: 'That password did not match. Try again.',
+  passwordShow: 'Show',
+  passwordHide: 'Hide',
   files: 'files',
   archiveTruncated: 'Showing the first 500 files only.',
   pageSwitcher: 'Switch page',
@@ -670,6 +676,7 @@ export function PublicSharePage() {
   const [password, setPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   // Which page a member switched to inside a project share. Empty means "the
   // entry page", so a fresh link always opens where the project says it should.
   const [activePageName, setActivePageName] = useState<string | null>(null);
@@ -1070,17 +1077,28 @@ export function PublicSharePage() {
                 <form className={styles.passwordForm} onSubmit={unlock}>
                   <label className={styles.passwordField}>
                     <span>{copy.passwordLabel}</span>
-                    <input
-                      type="password"
-                      value={password}
-                      autoComplete="current-password"
-                      autoFocus
-                      disabled={passwordBusy}
-                      onChange={(event) => {
-                        setPassword(event.target.value);
-                        setPasswordError(false);
-                      }}
-                    />
+                    <span className={styles.passwordInputWrap}>
+                      <input
+                        type={passwordVisible ? 'text' : 'password'}
+                        value={password}
+                        autoComplete="current-password"
+                        autoFocus
+                        disabled={passwordBusy}
+                        onChange={(event) => {
+                          setPassword(event.target.value);
+                          setPasswordError(false);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={styles.passwordToggle}
+                        aria-pressed={passwordVisible}
+                        aria-label={passwordVisible ? copy.passwordHide : copy.passwordShow}
+                        onClick={() => setPasswordVisible((value) => !value)}
+                      >
+                        {passwordVisible ? copy.passwordHide : copy.passwordShow}
+                      </button>
+                    </span>
                   </label>
                   {passwordError ? (
                     <p className={styles.passwordError} role="alert">{copy.passwordWrong}</p>

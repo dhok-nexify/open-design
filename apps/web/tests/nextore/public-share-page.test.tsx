@@ -124,6 +124,27 @@ describe('PublicSharePage project viewer', () => {
     expect(screen.queryByText('Made by Nexify')).toBeNull();
   });
 
+  it('gates a password share with a readable field and a show toggle', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'share_needs_password' }, 401)));
+
+    renderShare();
+
+    await screen.findByText('This share is password protected');
+    const field = screen.getByLabelText('Password') as HTMLInputElement;
+    expect(field.type).toBe('password');
+
+    const submit = screen.getByRole('button', { name: 'Open share' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+
+    fireEvent.change(field, { target: { value: '123' } });
+    expect(submit.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect((screen.getByLabelText('Password') as HTMLInputElement).type).toBe('text');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    expect((screen.getByLabelText('Password') as HTMLInputElement).type).toBe('password');
+  });
+
   it('opens a Release ZIP on its entry page', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
