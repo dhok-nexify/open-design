@@ -2,7 +2,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PublicSharePage, resolveEntryPage } from '../../src/nextore/PublicSharePage';
+import {
+  PublicSharePage,
+  resolveEntryPage,
+  shareDisplayName,
+} from '../../src/nextore/PublicSharePage';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -34,6 +38,18 @@ function renderShare() {
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/share?key=key-1');
+});
+
+describe('shareDisplayName', () => {
+  it('keeps a file name a person wrote', () => {
+    expect(shareDisplayName('Campaign 2027.html')).toBe('Campaign 2027');
+    expect(shareDisplayName('Q3 review.pdf')).toBe('Q3 review');
+  });
+
+  it('refuses the ids and entry names a release archive carries', () => {
+    expect(shareDisplayName('e87a149a-f6c3-4502-8884-4e14465e4ff5-v1.zip')).toBeNull();
+    expect(shareDisplayName('index.share.html')).toBeNull();
+  });
 });
 
 afterEach(() => {

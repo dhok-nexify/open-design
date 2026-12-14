@@ -68,6 +68,7 @@ type Copy = {
   archiveTruncated: string;
   pageSwitcher: string;
   downloadShort: string;
+  sharedPages: string;
 };
 
 const ZH: Copy = {
@@ -116,6 +117,7 @@ const ZH: Copy = {
   archiveTruncated: '僅顯示前 500 個檔案。',
   pageSwitcher: '切換頁面',
   downloadShort: '下載',
+  sharedPages: '共用頁面',
 };
 
 const EN: Copy = {
@@ -164,6 +166,7 @@ const EN: Copy = {
   archiveTruncated: 'Showing the first 500 files only.',
   pageSwitcher: 'Switch page',
   downloadShort: 'Download',
+  sharedPages: 'Shared pages',
 };
 
 type View =
@@ -205,6 +208,25 @@ function extensionOf(fileName: string): string {
 function titleOf(fileName: string): string {
   const index = fileName.lastIndexOf('.');
   return index > 0 ? fileName.slice(0, index) : fileName;
+}
+
+/**
+ * What the bar calls the thing on screen. A release archive is named after the
+ * project id (`<uuid>-v1.zip`) and an entry page is `index.share.html`; neither
+ * is a name a recipient can read. Anything machine-shaped returns null so the
+ * caller can fall back to a neutral label instead of printing an id.
+ */
+export function shareDisplayName(fileName: string | null): string | null {
+  if (!fileName) return null;
+  const stem = titleOf(fileName)
+    .replace(/[-_ ]v\d+$/iu, '')
+    .trim();
+  if (!stem) return null;
+  if (/^index(?:\.share)?$/iu.test(stem)) return null;
+  if (/^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,})$/iu.test(stem)) {
+    return null;
+  }
+  return stem;
 }
 
 export function shareFileKind(fileName: string | null): 'pdf' | 'html' | 'image' | 'markdown' | 'docx' | 'sheet' | 'text' | 'archive' | 'other' {
@@ -947,7 +969,9 @@ export function PublicSharePage() {
         {view.status === 'ready' && viewerPage ? (
           <div className={styles.pageBar}>
             <span className={styles.pageTitle} title={view.data.fileName ?? undefined}>
-              {view.data.fileName ?? copy.brand}
+              {view.data.fileName
+                ? shareDisplayName(view.data.fileName) ?? copy.sharedPages
+                : copy.brand}
             </span>
             <div className={styles.pageTools}>
               {viewerPages.length > 1 ? (
