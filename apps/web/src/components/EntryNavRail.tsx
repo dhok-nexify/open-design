@@ -97,7 +97,6 @@ import type { EntrySettingsSection } from './EntrySettingsMenu';
 import type { Project } from '../types';
 import { isRtlLocale, useI18n } from '../i18n';
 import { communityForLocale } from '../lib/community-links';
-import { FeishuIcon } from './chat/support-brand-icons';
 import { useDismissOnOutsideInteraction } from '../hooks/useDismissOnOutsideInteraction';
 import { ENTRY_RAIL_TOGGLE_EVENT } from './entryRailBridge';
 import { NextoreWorkspaceSwitcher } from '../nextore/WorkspaceSwitcher';
@@ -1967,11 +1966,9 @@ function RailSocialRow({
         {...hint(communityLabel)}
         data-testid="entry-nav-rail-discord"
         data-community-platform={community.platform}
-        onClick={() => track(community.platform)}
+        onClick={() => track('discord')}
       >
-        {community.platform === 'feishu'
-          ? <FeishuIcon monochrome width={glyph} height={glyph} />
-          : <Icon name="discord" size={glyph} />}
+        <Icon name="discord" size={glyph} />
       </a>
       <a
         className={btnClass}

@@ -159,7 +159,7 @@ import {
   type AmrBalanceGateScope,
 } from '../runtime/amr-balance-gate';
 import { amrBillingWorkspaceAuthority } from '../runtime/amr-billing-authority';
-import { cachedHomeAmrFundingBlock, checkAmrFundingFeedback, confirmHomeAmrFundingAvailable, invalidateAmrFundingFeedback, noteHomeAmrFundingBlockPresented, readSendTimeAmrFundingEvidence, recentHomeAmrFundingInsufficiency, retireHomeAmrFundingBlock, takeHomeAmrFundingFastBlock } from '../runtime/amr-funding-feedback';
+import { type FundingEvidence, hasLegacyAmrPreflight, cachedHomeAmrFundingBlock, checkAmrFundingFeedback, confirmHomeAmrFundingAvailable, invalidateAmrFundingFeedback, noteHomeAmrFundingBlockPresented, readSendTimeAmrFundingEvidence, recentHomeAmrFundingInsufficiency, retireHomeAmrFundingBlock, takeHomeAmrFundingFastBlock } from '../runtime/amr-funding-feedback';
 import { ReferralNotice } from './ReferralNotice';
 import { HomeView, seedHomeComposerPrompt } from './HomeView';
 import { HomeInviteSurface, HomeInviteTrigger } from './HomeInviteSurface';
@@ -227,6 +227,7 @@ import {
   type OptimisticProjectOwnershipWitnesses,
 } from '../collab/optimistic-project-ownership';
 import type { ModelCapabilityTag } from './modelCapabilityTags';
+import { formatAgentModelLabel } from './modelOptions';
 import { LanguageMenu } from './LanguageMenu';
 import { IntegrationsView, type IntegrationTab } from './IntegrationsView';
 import { InlineModelSwitcher } from './InlineModelSwitcher';
@@ -247,6 +248,7 @@ import { TasksView } from './TasksView';
 import {
   API_KEY_PLACEHOLDERS,
   API_PROTOCOL_TABS,
+  JA_API_KEY_PLACEHOLDERS,
   SUGGESTED_MODELS_BY_PROTOCOL,
 } from '../state/apiProtocols';
 import { defaultKnownProviderModel, KNOWN_PROVIDERS } from '../state/config';
@@ -1862,7 +1864,7 @@ export function EntryShell({
           onAmrBalanceGateBlockChange({
             reason: 'insufficient', dialog: amrBalanceBlockedDialog(branch),
             upgradeIntent: amrBalanceDialogUpgradeIntent(branch), snapshot: { ...snapshot, profile: amrProfile ?? snapshot.profile },
-            modelId: amrModelId, fundingScope: scope, resolve: finish,
+            modelId: amrModelId, fundingScope: scope, apiWalletEnabled: preflight?.apiWalletEnabled, billingAction: preflight?.billingAction, resolve: finish,
           });
           const refreshForNextSend = () => {
             void checkAmrFundingFeedback(scope, amrModelId ?? null, fundingIsCurrent).then(() => {
@@ -1880,7 +1882,7 @@ export function EntryShell({
                 refreshForNextSend();
               }
             });
-          } else {
+          } else if (!preflight?.apiWalletEnabled) {
             refreshForNextSend();
           }
         });
@@ -1890,25 +1892,27 @@ export function EntryShell({
         invalidateAmrFundingFeedback();
         return true;
       };
-      // Both reads are side-effect free. Start fresh funds proof
-      // now, but never wait for it when the counter already proves full.
-      // Consume late failures even if an identity change or full counter exits.
-      const fundingEvidence = scope
+      // Start both existing reads together. In the wallet rollout only the
+      // model-scoped decision can stop the draft before Link admission.
+      const fundingEvidence: Promise<FundingEvidence> | null = scope
         ? readSendTimeAmrFundingEvidence(scope, amrModelId ?? null, fundingIsCurrent)
           .catch(() => ({ kind: 'unknown' as const, preflight: null }))
         : null;
       const hintRequest = readAmrRequestConcurrency(scope);
-      // Either current, exact-scope refusal can settle this click. A confirmed
-      // funding refusal need not spend the rest of its 500ms budget waiting for
-      // a non-decisive Link hint; a full hint still wins when it arrives first.
+      // A funding refusal can settle the click before the advisory hint returns.
       const firstDecision = fundingEvidence
         ? await Promise.race([
           hintRequest.then((hint) => ({ source: 'hint' as const, hint })),
           fundingEvidence.then((evidence) => ({ source: 'funding' as const, evidence })),
         ])
         : { source: 'hint' as const, hint: await hintRequest };
-      const hint = firstDecision.source === 'hint' ? firstDecision.hint
-        : firstDecision.evidence.kind === 'insufficient' ? null : await hintRequest;
+      let hint = firstDecision.source === 'hint' ? firstDecision.hint
+        : firstDecision.evidence.kind === 'insufficient' || firstDecision.evidence.preflight?.apiWalletEnabled
+          ? null : await hintRequest;
+      if (hint?.status === 'full' && fundingEvidence && !hasLegacyAmrPreflight(scope, amrModelId ?? null)) {
+        const funding = await fundingEvidence;
+        if (funding.preflight?.apiWalletEnabled || funding.notice) hint = null;
+      }
       homeConcurrencyPendingRef.current = false;
       // A workspace, model, identity, route change or unmount while reading must
       // never dispatch the earlier payload under the new principal.
@@ -1919,7 +1923,7 @@ export function EntryShell({
           identity: hintIdentity, attempt: hintEpoch, preflight: null,
           workspaceContext: homeFundingContext,
         });
-        // The full hint never waits for funding. A late same-send read can
+        // On the legacy path a late same-send read can
         // explain the tier, but cannot send, reopen a dismissed dialog, or
         // change a subsequent attempt's actions.
         void fundingEvidence?.then((evidence) => {
@@ -1929,7 +1933,7 @@ export function EntryShell({
         });
         return 'blocked' as const;
       }
-      const fastBlock = firstDecision.source === 'hint'
+      const fastBlock = firstDecision.source === 'hint' && hasLegacyAmrPreflight(scope, amrModelId ?? null)
         ? takeHomeAmrFundingFastBlock(scope, amrModelId ?? null) : null;
       if (fastBlock && fundingEvidence) {
         // Link has ruled out full for this click. A remembered, exact-member
@@ -1950,24 +1954,27 @@ export function EntryShell({
       if (scope) {
         const evidence = await fundingEvidence!;
         if (!fundingIsCurrent()) return 'blocked' as const;
-        if (evidence.kind === 'unknown' || !evidence.preflight) throw new Error(t('home.amrGateUnavailable'));
-        fundingPreflight = evidence.preflight;
-        if (evidence.kind === 'insufficient') {
+        const preflight = evidence.preflight;
+        if (!evidence.unsupported && (evidence.kind === 'unknown' || !preflight)) {
+          throw new Error(t(evidence.notice ?? 'home.amrGateUnavailable'));
+        }
+        fundingPreflight = preflight;
+        if (preflight && evidence.kind === 'insufficient') {
           cachedBlock = {
             status: 'available', profile: amrProfile ?? 'default', user: null,
-            balanceUsd: evidence.preflight.balanceUsd, updatedAt: evidence.preflight.generatedAt,
+            balanceUsd: preflight.balanceUsd, updatedAt: preflight.generatedAt,
             fetchedAt: new Date().toISOString(), stale: false, source: 'daemon_cache',
           };
-        } else {
-          retireHomeAmrFundingBlock(scope, amrModelId ?? null, evidence.preflight);
+        } else if (preflight) {
+          retireHomeAmrFundingBlock(scope, amrModelId ?? null, preflight);
         }
       }
       if (cachedBlock) {
         if (!await showFundingBlock(cachedBlock, fundingPreflight!)) return 'blocked' as const;
       }
     }
-    // A scoped AMR Home send reaches this point only after fresh funds proof;
-    // other local creation/legacy paths keep their existing handoff. Everything
+    // A scoped AMR Home send uses fresh funding proof when supported. Older
+    // servers still use the existing balance gate and Link admission. Everything
     // below runs behind that frame —
     // this shell is unmounted the moment the hand-off navigates, so nothing
     // after this line may rely on this instance's state or DOM. App owns the
@@ -3366,10 +3373,11 @@ function OnboardingView({
       label: provider.label,
     })),
   ];
+  const isJa = t('common.close') === '閉じる';
   const agentModelOptions =
     selectedAgent?.models?.map((model) => ({
       value: model.id,
-      label: model.label ?? model.id,
+      label: formatAgentModelLabel(model, isJa),
     })) ?? [];
   const fetchedProviderModels =
     activeProviderModelsCache[providerModelsInputKey] ?? [];
@@ -4651,6 +4659,12 @@ function OnboardingView({
           </div>
         </div>
       </div>
+      <footer className="onboarding-view__footer">
+        <LanguageMenu placement="up" align="start" />
+        <span>
+          © {new Date().getFullYear()} OpenDesign · {t('settings.onboardingCloudRights')}
+        </span>
+      </footer>
       {dshSetup ? (
         <DeepSeekHarnessSetupDialog
           busy={dshSetup.busy}
@@ -4850,6 +4864,7 @@ function OnboardingByokSetupPanel({
   onFetchModels: () => void;
 }) {
   const t = useT();
+  const isJa = t('common.close') === '閉じる';
   const running = testState.status === 'running';
   const fetchingModels = modelsState.status === 'running';
   const useDeploymentInput = apiProtocol === 'azure';
@@ -4914,7 +4929,11 @@ function OnboardingByokSetupPanel({
         <span className="onboarding-view__field-row">
           <input
             type={apiKeyVisible ? 'text' : 'password'}
-            placeholder={API_KEY_PLACEHOLDERS[apiProtocol]}
+            placeholder={
+              isJa
+                ? JA_API_KEY_PLACEHOLDERS[apiProtocol]
+                : API_KEY_PLACEHOLDERS[apiProtocol]
+            }
             value={apiKey}
             onChange={(event) => onApiKeyChange(event.target.value)}
           />
@@ -4930,7 +4949,12 @@ function OnboardingByokSetupPanel({
             type="url"
             inputMode="url"
             value={baseUrl}
-            placeholder={selectedProvider?.baseUrl ?? 'https://api.anthropic.com'}
+            placeholder={
+              selectedProvider?.baseUrl ||
+              (apiProtocol === 'azure'
+                ? 'https://<resource>.openai.azure.com'
+                : 'https://api.anthropic.com')
+            }
             onChange={(event) => onBaseUrlChange(event.target.value)}
           />
         </label>

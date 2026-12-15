@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Excalidraw } from '@excalidraw/excalidraw';
+import { useI18n } from '../i18n';
+import { excalidrawLangCode } from './sketch-model';
 import styles from './SketchEnginePrewarm.module.css';
 import { shouldPrewarmSketchEngine } from './sketch-engine-warm';
 
@@ -22,6 +24,7 @@ import { shouldPrewarmSketchEngine } from './sketch-engine-warm';
  * footprint is gone but the benefit persists for the rest of the session.
  */
 export function SketchEnginePrewarm() {
+  const { locale } = useI18n();
   const [phase, setPhase] = useState<'idle' | 'warming' | 'done'>('idle');
 
   // Schedule the warm-up for an idle slot so it never competes with the initial
@@ -80,6 +83,7 @@ export function SketchEnginePrewarm() {
   return (
     <div className={styles.prewarm} aria-hidden="true" data-testid="sketch-engine-prewarm">
       <Excalidraw
+        langCode={excalidrawLangCode(locale)}
         viewModeEnabled
         handleKeyboardGlobally={false}
         detectScroll={false}

@@ -76,11 +76,12 @@ import {
   localizeSkillPrompt,
 } from '../i18n/content';
 import { fetchElevenLabsVoiceOptions } from '../providers/elevenlabs-voices';
-import { IMAGE_MODELS } from '../media/models';
+import { IMAGE_MODELS, VIDEO_MODELS } from '../media/models';
 import {
   mergeAihubmixImageModels,
   useAIHubMixImageModels,
 } from '../media/aihubmix-image-models';
+import { mergeVelaModels, useVelaMediaModels } from '../media/vela-models';
 import {
   daemonIsLive,
   dirExists,
@@ -889,12 +890,20 @@ export function HomeView({
   submitDraftRef.current = { prompt, stagedFiles };
   const [elevenLabsVoices, setElevenLabsVoices] = useState<AudioVoiceOption[]>([]);
   const [elevenLabsVoicesLoading, setElevenLabsVoicesLoading] = useState(false);
-  // Live AIHubMix image catalogue merged into the home media composer's model
-  // picker (replaces the static aihubmix seeds when the fetch resolves).
+  // Live AIHubMix & Vela catalogues merged into the home media composer's model
+  // pickers (replacing static seeds when the live fetch resolves).
   const aihubmixImageModels = useAIHubMixImageModels();
+  const velaModels = useVelaMediaModels({
+    workspaceId: workspaceContext?.workspaceId,
+    accountKey: workspaceContextState.accountGeneration ?? workspaceContext?.workspaceMemberId,
+  });
   const composerImageModels = useMemo(
-    () => mergeAihubmixImageModels(IMAGE_MODELS, aihubmixImageModels),
-    [aihubmixImageModels],
+    () => mergeAihubmixImageModels(mergeVelaModels(IMAGE_MODELS, velaModels?.image ?? null), aihubmixImageModels),
+    [aihubmixImageModels, velaModels],
+  );
+  const composerVideoModels = useMemo(
+    () => mergeVelaModels(VIDEO_MODELS, velaModels?.video ?? null),
+    [velaModels],
   );
   const [elevenLabsVoicesLoaded, setElevenLabsVoicesLoaded] = useState(false);
   const [elevenLabsVoicesError, setElevenLabsVoicesError] = useState<string | null>(null);
@@ -1147,6 +1156,7 @@ export function HomeView({
         elevenLabsVoiceWarning,
         elevenLabsVoicesLoading,
         imageModels: composerImageModels,
+        videoModels: composerVideoModels,
       },
     );
     const nextRendered = renderPluginBriefTemplate(composer.queryTemplate, composer.inputs);
@@ -1178,7 +1188,7 @@ export function HomeView({
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [promptTemplates, elevenLabsVoices, elevenLabsVoiceWarning, elevenLabsVoicesLoading, composerImageModels]);
+  }, [promptTemplates, elevenLabsVoices, elevenLabsVoiceWarning, elevenLabsVoicesLoading, composerImageModels, composerVideoModels]);
 
   useEffect(() => {
     if (!pendingPromptFocusEndRef.current) return;
@@ -2167,7 +2177,7 @@ export function HomeView({
     if (!extracted) return;
     const nextInputs = { ...active.inputs, ...extracted };
     const normalizedInputs = active.mediaSurface
-      ? normalizeHomeMediaInputs(active.mediaSurface, nextInputs, promptTemplates, elevenLabsVoices, composerImageModels)
+      ? normalizeHomeMediaInputs(active.mediaSurface, nextInputs, promptTemplates, elevenLabsVoices, composerImageModels, composerVideoModels)
       : nextInputs;
     const inputsValid = pluginInputsAreValid(active.inputFields, normalizedInputs);
     const inputsChanged = !inputsEqual(active.inputs, normalizedInputs);
@@ -2272,13 +2282,14 @@ export function HomeView({
   function updateActiveInputs(next: Record<string, unknown>) {
     if (!active) return;
     const normalized = active.mediaSurface
-      ? normalizeHomeMediaInputs(active.mediaSurface, next, promptTemplates, elevenLabsVoices, composerImageModels)
+      ? normalizeHomeMediaInputs(active.mediaSurface, next, promptTemplates, elevenLabsVoices, composerImageModels, composerVideoModels)
       : next;
     const mediaComposer = active.mediaSurface
       ? buildHomeMediaComposer(active.mediaSurface, promptTemplates, normalized, elevenLabsVoices, {
           elevenLabsVoiceWarning,
           elevenLabsVoicesLoading,
           imageModels: composerImageModels,
+          videoModels: composerVideoModels,
         })
       : null;
     const inputFields = mediaComposer?.fields ?? active.inputFields;
@@ -2380,6 +2391,7 @@ export function HomeView({
                 elevenLabsVoiceWarning,
                 elevenLabsVoicesLoading,
                 imageModels: composerImageModels,
+                videoModels: composerVideoModels,
               },
             );
             void usePlugin(record, undefined, {
@@ -2637,6 +2649,7 @@ export function HomeView({
               elevenLabsVoiceWarning,
               elevenLabsVoicesLoading,
               imageModels: composerImageModels,
+              videoModels: composerVideoModels,
             },
           );
           requestActivePlugin(record, undefined, {

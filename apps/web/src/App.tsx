@@ -175,6 +175,7 @@ import {
   fetchTeamProjectCatalogEntry as fetchScopedTeamProjectCatalogEntry,
   fetchTeamProjectsCatalog,
 } from './collab/team-projects-catalog';
+import { AMR_MODEL_CATALOG_READ } from './runtime/amr-funding-feedback';
 import { useWorkspaceInvalidation } from './collab/workspace-events';
 import { useWorkspaceSnapshotActivation } from './collab/workspace-snapshot-activation';
 import { workspaceProjectHeaders } from './collab/workspace-identity';
@@ -1191,8 +1192,121 @@ function AppInner() {
   const [integrationInitialTab, setIntegrationInitialTab] = useState<IntegrationTab>('mcp');
   const [daemonLive, setDaemonLive] = useState(false);
   const [agentCatalog, setAgents] = useState<AgentInfo[]>([]);
-  const amrModelsRef = useRef<AmrModelsResponse | null>(null);
-  const amrModelContext = workspaceResourceReadContext(workspaceContextState);
+  const [amrCatalog, setAmrCatalog] = useState<{ identity: string; result: AmrModelsResponse } | null>(null);
+  const route = useRoute();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const currentProjectListScope = projectListScopeKey(workspaceContext);
+  const latestAppliedProjectListGenerationRef = useRef(0);
+  const [appliedProjectListWitness, setAppliedProjectListWitness] = useState<{
+    displayKey: string;
+    scopeKey: string;
+    generation: number;
+    workspaceView: WorkspaceProjectListView | undefined;
+    projectIds: ReadonlySet<string>;
+  } | null>(null);
+
+  // The project list belongs to the shell's ambient Workspace and is cleared
+  // immediately when the navigation rail switches A -> B. An already-open
+  // project is not ambient: retain its persisted row independently so that
+  // clearing/replacing the Home catalog cannot tear down ProjectView, lose the
+  // exact A authority, or reinterpret the same route under B.
+  const routeProjectSnapshotRef = useRef<{
+    project: Project;
+    accountGeneration: number;
+    capturedAfterListGeneration: number;
+    workspaceScope?: ProjectWorkspaceScope;
+    resolvedDir?: string | null;
+    workspaceContext?: WorkspaceCollabContext;
+    awaitingFirstMaterialization?: boolean;
+  } | null>(null);
+  const [, setRouteProjectSnapshotRevision] = useState(0);
+  const activeAccountGeneration = currentWorkspaceAccountGeneration();
+  let loadedActiveProject: Project | null = null;
+  if (route.kind === 'project') {
+    const listedProject = projects.find((project) => project.id === route.projectId);
+    if (listedProject) {
+      const previous = routeProjectSnapshotRef.current;
+      const openingWitness = projectOpenWorkspaceWitnessRef.current;
+      const exactOpeningContext =
+        openingWitness?.projectId === listedProject.id
+        && openingWitness.projectWorkspaceId === listedProject.workspaceId
+        && openingWitness.accountGeneration === activeAccountGeneration
+          ? openingWitness.context
+          : null;
+      const preservesBootstrapWitness =
+        previous?.project.id === listedProject.id
+        && previous.accountGeneration === activeAccountGeneration
+        && previous.project.workspaceId === listedProject.workspaceId;
+      routeProjectSnapshotRef.current = {
+        project: listedProject,
+        accountGeneration: activeAccountGeneration,
+        capturedAfterListGeneration: latestAppliedProjectListGenerationRef.current,
+        ...(preservesBootstrapWitness && previous.workspaceScope
+          ? { workspaceScope: previous.workspaceScope }
+          : {}),
+        ...(preservesBootstrapWitness && previous.resolvedDir !== undefined
+          ? { resolvedDir: previous.resolvedDir }
+          : {}),
+        ...(preservesBootstrapWitness && previous.workspaceContext
+          ? { workspaceContext: previous.workspaceContext }
+          : exactOpeningContext
+            ? { workspaceContext: exactOpeningContext }
+            : {}),
+        ...((preservesBootstrapWitness && previous.awaitingFirstMaterialization)
+          || listedProject.metadata?.sharedProjectPlaceholderAt != null
+          ? { awaitingFirstMaterialization: true }
+          : {}),
+      };
+      if (exactOpeningContext) projectOpenWorkspaceWitnessRef.current = null;
+    } else if (
+      routeProjectSnapshotRef.current?.project.id !== route.projectId
+      || routeProjectSnapshotRef.current.accountGeneration !== activeAccountGeneration
+      || (
+        appliedProjectListWitness?.scopeKey === currentProjectListScope
+        && appliedProjectListWitness.workspaceView === 'all'
+        && appliedProjectListWitness.generation
+          > routeProjectSnapshotRef.current.capturedAfterListGeneration
+        && !appliedProjectListWitness.projectIds.has(route.projectId)
+        && workspaceContext?.workspaceId
+          === routeProjectSnapshotRef.current.project.workspaceId
+      )
+    ) {
+      routeProjectSnapshotRef.current = null;
+    }
+    loadedActiveProject =
+      listedProject
+      ?? routeProjectSnapshotRef.current?.project
+      ?? null;
+  } else {
+    routeProjectSnapshotRef.current = null;
+  }
+  // A fresh project deep link starts before the shell's ambient Workspace
+  // context has resolved. Derive the exact caller from the persisted project
+  // binding + signed-in account directory instead; this is independent of
+  // whichever Workspace another tab or the navigation rail currently selects.
+  const projectRouteWorkspaceContext = useProjectRouteWorkspaceContext(
+    loadedActiveProject?.workspaceId,
+    workspaceContextState,
+    routeProjectSnapshotRef.current?.project.id === loadedActiveProject?.id
+      ? routeProjectSnapshotRef.current?.workspaceContext
+        ?? routeProjectSnapshotRef.current?.workspaceScope?.context
+      : null,
+  );
+  // Never mount ProjectView around the synthetic "Untitled" placeholder. Its
+  // effects immediately fan out project-owned reads, but before the project
+  // list lands there is no persisted Workspace id with which to scope them.
+  // Waiting for the real row is the authorization gate that turns the cold
+  // start from two headerless 400 waves plus a scoped retry into one scoped
+  // wave. Unbound local projects still mount as soon as their real row lands.
+  const activeProject = loadedActiveProject;
+  const activeProjectWorkspaceContext = activeProject
+    ? projectRouteWorkspaceContext.context
+    : null;
+  projectRouteWorkspaceContextRef.current = activeProjectWorkspaceContext;
+  const projectOwnsCatalog = route.kind === 'project' && (!activeProject || Boolean(activeProject.workspaceId));
+  const amrModelContext = projectOwnsCatalog
+    ? activeProjectWorkspaceContext
+    : workspaceResourceReadContext(workspaceContextState);
   const amrModelBillingContext = config.mode === 'daemon' && config.agentId === AMR_AGENT_ID
     ? amrModelContext
     : null;
@@ -1203,32 +1317,25 @@ function AppInner() {
   const amrModelSnapshot = workspaceBillingSnapshotForContext(amrModelBilling, amrModelBillingContext);
   const authoritativeModelPlan = amrModelSnapshot?.billing.planId?.trim()
     || (amrModelSnapshot?.billing.billingState === 'free' ? 'free' : null);
-  const requireScopedAmrCatalog = workspaceContextState.failure !== 'unsupported' && (
+  const requireScopedAmrCatalog = projectOwnsCatalog || (workspaceContextState.failure !== 'unsupported' && (
     amrModelContext !== null
     || workspaceContextState.identityChangePending === true
     || workspaceContextState.resourceReadIdentity !== undefined
-  );
+  ));
   const amrCatalogIdentity = JSON.stringify([
-    currentWorkspaceCatalogIdentity,
+    projectOwnsCatalog ? workspaceAccountGeneration : currentWorkspaceCatalogIdentity,
     workspaceIdentityCacheKey(amrModelContext),
     requireScopedAmrCatalog,
     requireScopedAmrCatalog ? config.agentCliEnv?.amr ?? null : null,
   ]);
-  const amrCatalogScopeRef = useRef({ identity: amrCatalogIdentity, scoped: false });
-  if (amrCatalogScopeRef.current.identity !== amrCatalogIdentity) {
-    amrModelsRef.current = null;
-  }
-  amrCatalogScopeRef.current = {
-    identity: amrCatalogIdentity,
-    scoped: requireScopedAmrCatalog,
-  };
-  // Agent detection carries an ambient catalog. A selected Workspace may only
-  // expose the remote catalog requested for that exact principal.
-  const agents = useMemo(() => mergeAmrModelsIntoAgents(
-    agentCatalog,
-    amrModelsRef.current,
-    amrCatalogScopeRef.current.scoped,
-  ), [agentCatalog, amrCatalogIdentity]);
+  const amrModels = amrCatalog?.identity === amrCatalogIdentity ? amrCatalog.result : null;
+  const amrCatalogScopeRef = useRef({ identity: amrCatalogIdentity, scoped: requireScopedAmrCatalog, models: amrModels });
+  if (amrCatalog && amrCatalog.identity !== amrCatalogIdentity) setAmrCatalog(null);
+  amrCatalogScopeRef.current = { identity: amrCatalogIdentity, scoped: requireScopedAmrCatalog, models: amrModels };
+  // Keep agent detection intact while a project binding is loading. A bound
+  // project displays its verified catalog; an unbound one keeps its agent models.
+  const agents = useMemo(() => mergeAmrModelsIntoAgents(agentCatalog, amrModels, requireScopedAmrCatalog),
+    [agentCatalog, amrModels, requireScopedAmrCatalog]);
   const amrPollGenerationRef = useRef(0);
   const amrModelPlansByScopeRef = useRef(new Map<string, string>());
   const forceAmrModelRefreshForRef = useRef<string | null>(null);
@@ -1303,7 +1410,6 @@ function AppInner() {
   const [pendingDesignSystemRevisionJobs, setPendingDesignSystemRevisionJobs] = useState<
     Record<string, DesignSystemGenerationJob>
   >({});
-  const [projects, setProjects] = useState<Project[]>([]);
   const [pendingProjectCreation, setPendingProjectCreation] =
     useState<PendingProjectCreation | null>(null);
   // Seed conversation id per optimistic project, read by the create request.
@@ -1315,13 +1421,6 @@ function AppInner() {
   // EntryShell is already unmounted (OPEND-2614).
   const [homeAmrBalanceGateBlock, setHomeAmrBalanceGateBlock] =
     useState<HomeAmrBalanceGateBlock | null>(null);
-  const [appliedProjectListWitness, setAppliedProjectListWitness] = useState<{
-    displayKey: string;
-    scopeKey: string;
-    generation: number;
-    workspaceView: WorkspaceProjectListView | undefined;
-    projectIds: ReadonlySet<string>;
-  } | null>(null);
   const projectsRef = useRef<Project[]>(projects);
   useEffect(() => {
     projectsRef.current = projects;
@@ -1462,6 +1561,11 @@ function AppInner() {
         invalidationAccountGeneration,
       );
     },
+  }, {
+    workspaceContext,
+    onActive: handleTeamResourceStreamActive,
+  });
+  useWorkspaceInvalidation({
     'billing-subscription-changed': (payload) => {
       if (!amrModelBillingContext || payload.workspaceId !== amrModelBillingContext.workspaceId) return;
       const revision = payload.revision?.trim();
@@ -1470,10 +1574,7 @@ function AppInner() {
       amrModelSubscriptionRevisionsRef.current.set(amrCatalogIdentity, revision);
       queueAmrModelRefresh(amrCatalogIdentity);
     },
-  }, {
-    workspaceContext,
-    onActive: handleTeamResourceStreamActive,
-  });
+  }, { workspaceContext: amrModelBillingContext });
   const [petTaskCenter, setPetTaskCenter] = useState<PetTaskCenter>({
     running: [],
     queued: [],
@@ -1528,7 +1629,6 @@ function AppInner() {
     );
   }, []);
   const pendingLocalProjectIdsRef = useRef<Set<string>>(new Set());
-  const currentProjectListScope = projectListScopeKey(workspaceContext);
   const currentPendingLocalProjectScope = [
     currentWorkspaceAccountGeneration(),
     currentProjectListScope,
@@ -1554,7 +1654,6 @@ function AppInner() {
     new Map(),
   );
   const projectListRequestGenerationRef = useRef(0);
-  const latestAppliedProjectListGenerationRef = useRef(0);
   const [templates, setTemplates] = useState<ProjectTemplate[]>([]);
   const [promptTemplates, setPromptTemplates] = useState<
     PromptTemplateSummary[]
@@ -1619,7 +1718,6 @@ function AppInner() {
   // mistake for "no key saved" — and to disable Save/Clear so a misclick
   // can't overwrite the saved state with `''` before hydration lands.
   const [composioConfigLoading, setComposioConfigLoading] = useState(true);
-  const route = useRoute();
   const [workspaceTabsReset, setWorkspaceTabsReset] = useState(0);
   useLayoutEffect(() => {
     navigationTiming.observeRoute(route);
@@ -1754,6 +1852,30 @@ function AppInner() {
     amrPollGenerationRef.current += 1;
     setAmrPollRestartToken((current) => current + 1);
   }, []);
+
+  useEffect(() => {
+    const readCatalog = (event: Event) => {
+      if (!amrModelContext) return;
+      const scope = (event as CustomEvent<AmrBalanceGateScope | undefined>).detail;
+      if (!scope || (scope.workspaceId === amrModelContext.workspaceId
+        && scope.workspaceMemberId === amrModelContext.workspaceMemberId)) {
+        queueAmrModelRefresh(amrCatalogIdentity);
+      }
+    };
+    const refreshOnReturn = () => {
+      if (document.visibilityState !== 'hidden' && amrModelContext && config.agentId === 'amr') {
+        queueAmrModelRefresh(amrCatalogIdentity);
+      }
+    };
+    window.addEventListener(AMR_MODEL_CATALOG_READ, readCatalog);
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () => {
+      window.removeEventListener(AMR_MODEL_CATALOG_READ, readCatalog);
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+    };
+  }, [amrModelContext, amrCatalogIdentity, config.agentId, queueAmrModelRefresh]);
 
   useEffect(() => {
     if (!amrModelBillingContext || !authoritativeModelPlan || !requireScopedAmrCatalog) return;
@@ -2365,9 +2487,8 @@ function AppInner() {
       // A forced refresh first yields the generic preset while the scoped
       // remote list runs. Keep the last-good selected-scope catalog visible.
       if (result && Array.isArray(result.models) && result.models.length > 0
-        && !(result.source === 'preset' && amrModelsRef.current?.source === 'remote')) {
-        amrModelsRef.current = result;
-        setAgents((current) => mergeAmrModelsIntoAgents(current, result, amrCatalogScopeRef.current.scoped));
+        && !(result.source === 'preset' && amrCatalogScopeRef.current.models?.source === 'remote')) {
+        setAmrCatalog({ identity: issuedIdentity, result });
       }
       const shouldPollRefresh =
         // Transport failures can recover without another login or scope change.
@@ -2520,26 +2641,14 @@ function AppInner() {
         signal: effectAgentStreamAbort?.signal,
         onAgent: (agent) => {
           if (cancelled || !isCurrentAgentStreamRequest(agentRequestId)) return;
-          setAgents((current) =>
-            mergeAmrModelsIntoAgents(
-              upsertAgent(current, agent),
-              amrModelsRef.current,
-              amrCatalogScopeRef.current.scoped,
-            ),
-          );
+          setAgents((current) => upsertAgent(current, agent));
         },
       })
         .then((list) => {
           if (cancelled || !isCurrentAgentStreamRequest(agentRequestId)) return;
           setAgentsReady(true);
           reportAgentDetectDiagnostics(analytics.track, list);
-          setAgents(
-            mergeAmrModelsIntoAgents(
-              orderAgentsByRegistry(list),
-              amrModelsRef.current,
-              amrCatalogScopeRef.current.scoped,
-            ),
-          );
+          setAgents(orderAgentsByRegistry(list));
         })
         .catch((err) => {
           if (
@@ -3369,9 +3478,9 @@ function AppInner() {
         const amrEnvironmentChanged = JSON.stringify(current.agentCliEnv?.amr ?? {})
           !== JSON.stringify(nextConfig.agentCliEnv?.amr ?? {});
         if (amrEnvironmentChanged) {
-          amrModelsRef.current = null;
+          setAmrCatalog(null);
         } else if (amrCatalogScopeRef.current.scoped && (
-          amrModelsRef.current?.source !== 'remote' || amrModelsRef.current.models.length === 0
+          amrCatalogScopeRef.current.models?.source !== 'remote' || amrCatalogScopeRef.current.models.models.length === 0
         )) {
           // Clear a prior remote error for this exact scope once, then follow
           // its background refresh. Automatic agent probes omit agentCliEnv.
@@ -3388,20 +3497,14 @@ function AppInner() {
           signal: agentStreamAbortRef.current?.signal,
           onAgent: (agent) => {
             if (!isCurrentAgentStreamRequest(agentRequestId)) return;
-            setAgents((current) =>
-              mergeAmrModelsIntoAgents(
-                upsertAgent(current, agent),
-                amrModelsRef.current,
-                amrCatalogScopeRef.current.scoped,
-              ),
-            );
+            setAgents((current) => upsertAgent(current, agent));
           },
         });
         const ordered = orderAgentsByRegistry(next);
         reportAgentDetectDiagnostics(analytics.track, ordered);
         if (isCurrentAgentStreamRequest(agentRequestId)) {
           setAgentsReady(true);
-          setAgents(mergeAmrModelsIntoAgents(ordered, amrModelsRef.current, amrCatalogScopeRef.current.scoped));
+          setAgents(ordered);
           setAgentsLoading(false);
         }
         return ordered;
@@ -3496,7 +3599,7 @@ function AppInner() {
           }
           notifyWorkspaceContextRefresh();
         }
-        amrModelsRef.current = null;
+        setAmrCatalog(null);
         restartAmrPolling();
         void refreshAgents();
       });
@@ -5069,104 +5172,6 @@ function AppInner() {
     });
   }, []);
 
-  // The project list belongs to the shell's ambient Workspace and is cleared
-  // immediately when the navigation rail switches A -> B. An already-open
-  // project is not ambient: retain its persisted row independently so that
-  // clearing/replacing the Home catalog cannot tear down ProjectView, lose the
-  // exact A authority, or reinterpret the same route under B.
-  const routeProjectSnapshotRef = useRef<{
-    project: Project;
-    accountGeneration: number;
-    capturedAfterListGeneration: number;
-    workspaceScope?: ProjectWorkspaceScope;
-    resolvedDir?: string | null;
-    workspaceContext?: WorkspaceCollabContext;
-    awaitingFirstMaterialization?: boolean;
-  } | null>(null);
-  const [, setRouteProjectSnapshotRevision] = useState(0);
-  const activeAccountGeneration = currentWorkspaceAccountGeneration();
-  let loadedActiveProject: Project | null = null;
-  if (route.kind === 'project') {
-    const listedProject = projects.find((project) => project.id === route.projectId);
-    if (listedProject) {
-      const previous = routeProjectSnapshotRef.current;
-      const openingWitness = projectOpenWorkspaceWitnessRef.current;
-      const exactOpeningContext =
-        openingWitness?.projectId === listedProject.id
-        && openingWitness.projectWorkspaceId === listedProject.workspaceId
-        && openingWitness.accountGeneration === activeAccountGeneration
-          ? openingWitness.context
-          : null;
-      const preservesBootstrapWitness =
-        previous?.project.id === listedProject.id
-        && previous.accountGeneration === activeAccountGeneration
-        && previous.project.workspaceId === listedProject.workspaceId;
-      routeProjectSnapshotRef.current = {
-        project: listedProject,
-        accountGeneration: activeAccountGeneration,
-        capturedAfterListGeneration: latestAppliedProjectListGenerationRef.current,
-        ...(preservesBootstrapWitness && previous.workspaceScope
-          ? { workspaceScope: previous.workspaceScope }
-          : {}),
-        ...(preservesBootstrapWitness && previous.resolvedDir !== undefined
-          ? { resolvedDir: previous.resolvedDir }
-          : {}),
-        ...(preservesBootstrapWitness && previous.workspaceContext
-          ? { workspaceContext: previous.workspaceContext }
-          : exactOpeningContext
-            ? { workspaceContext: exactOpeningContext }
-            : {}),
-        ...((preservesBootstrapWitness && previous.awaitingFirstMaterialization)
-          || listedProject.metadata?.sharedProjectPlaceholderAt != null
-          ? { awaitingFirstMaterialization: true }
-          : {}),
-      };
-      if (exactOpeningContext) projectOpenWorkspaceWitnessRef.current = null;
-    } else if (
-      routeProjectSnapshotRef.current?.project.id !== route.projectId
-      || routeProjectSnapshotRef.current.accountGeneration !== activeAccountGeneration
-      || (
-        appliedProjectListWitness?.scopeKey === currentProjectListScope
-        && appliedProjectListWitness.workspaceView === 'all'
-        && appliedProjectListWitness.generation
-          > routeProjectSnapshotRef.current.capturedAfterListGeneration
-        && !appliedProjectListWitness.projectIds.has(route.projectId)
-        && workspaceContext?.workspaceId
-          === routeProjectSnapshotRef.current.project.workspaceId
-      )
-    ) {
-      routeProjectSnapshotRef.current = null;
-    }
-    loadedActiveProject =
-      listedProject
-      ?? routeProjectSnapshotRef.current?.project
-      ?? null;
-  } else {
-    routeProjectSnapshotRef.current = null;
-  }
-  // A fresh project deep link starts before the shell's ambient Workspace
-  // context has resolved. Derive the exact caller from the persisted project
-  // binding + signed-in account directory instead; this is independent of
-  // whichever Workspace another tab or the navigation rail currently selects.
-  const projectRouteWorkspaceContext = useProjectRouteWorkspaceContext(
-    loadedActiveProject?.workspaceId,
-    workspaceContextState,
-    routeProjectSnapshotRef.current?.project.id === loadedActiveProject?.id
-      ? routeProjectSnapshotRef.current?.workspaceContext
-        ?? routeProjectSnapshotRef.current?.workspaceScope?.context
-      : null,
-  );
-  // Never mount ProjectView around the synthetic "Untitled" placeholder. Its
-  // effects immediately fan out project-owned reads, but before the project
-  // list lands there is no persisted Workspace id with which to scope them.
-  // Waiting for the real row is the authorization gate that turns the cold
-  // start from two headerless 400 waves plus a scoped retry into one scoped
-  // wave. Unbound local projects still mount as soon as their real row lands.
-  const activeProject = loadedActiveProject;
-  const activeProjectWorkspaceContext = activeProject
-    ? projectRouteWorkspaceContext.context
-    : null;
-  projectRouteWorkspaceContextRef.current = activeProjectWorkspaceContext;
   useEffect(() => {
     if (route.kind !== 'project') return;
     const attempt = navigationTiming.getSnapshot();

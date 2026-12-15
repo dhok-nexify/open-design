@@ -2971,6 +2971,8 @@ export interface BaseDict {
   'chat.amrError.authMessage': string;
   'chat.amrError.balanceMessage': string;
   'chat.amrError.authorizeCta': string;
+  'chat.amrBalanceGate.modelFunding': string;
+  'chat.velaKeyBillingReturn': string;
   'chat.amrError.rechargeCta': string;
   'chat.amrConcurrencyGate.title': string;
   'chat.amrConcurrencyGate.message': string;
@@ -4685,7 +4687,6 @@ export interface BaseDict {
   'chat.runError.actionBlocked.messagesUnavailable': string;
   'chat.runError.actionBlocked.billing': string;
   'chat.runError.actionBlocked.busy': string;
-  'chat.support.channel.feishu': string;
   'chat.support.channel.discord': string;
   'chat.amrBalanceOwner.title': string;
   /** {name} = the workspace owner's display name. */

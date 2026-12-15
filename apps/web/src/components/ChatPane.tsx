@@ -1,4 +1,4 @@
-import { openExternalUrl } from "../providers/registry";
+import { openExternalTarget, openExternalUrl } from "../providers/registry";
 import { withTaskPresentation, newerTaskDisplay, type PresentedChatMessage } from '../runtime/chat/task-presentation';
 import { reportExperienceEvent } from '../observability/experience-diagnostics';
 import { conversationMetaLabel } from '../runtime/chat/conversation-time';
@@ -866,7 +866,9 @@ interface Props {
    * 判据握在 ProjectView / EntryShell 手里 —— 它们才知道这一次要付钱的是哪个
    * 工作区、这个人有没有账单权限。聊天面板不该自己去猜。
    */
-  onAmrBalanceUpgrade?: () => void;
+  onAmrBalanceUpgrade?: (messageId?: string) => void;
+  onMediaFundingFailure?: (messageId: string, model: string, error: NonNullable<ProjectMediaTask['error']>) => void;
+  keyRecharge?: { url?: string };
   showByokRecoveryAction?: boolean;
   onSwitchToLocalCli?: () => void;
   onOpenAmrSettings?: () => void;
@@ -1298,7 +1300,7 @@ function mediaTaskRunKey(
    * before a media command appears so polling can discover that task.
    */
   if (includeLatestAssistantRun) {
-    const latestRunId = latestAssistantRunId(messages);
+    const latestRunId = latestAssistantWithRun(messages)?.runId;
     if (latestRunId) runIds.add(latestRunId);
   }
   return [...runIds].sort().join(',');
@@ -1320,10 +1322,10 @@ function sameMediaTasks(a: ProjectMediaTask[], b: ProjectMediaTask[]): boolean {
   });
 }
 
-function latestAssistantRunId(messages: ChatMessage[]): string | undefined {
+function latestAssistantWithRun(messages: ChatMessage[]): ChatMessage | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role === 'assistant') return message.runId;
+    if (message?.role === 'assistant') return message;
   }
   return undefined;
 }
@@ -1454,6 +1456,7 @@ export function ChatPane({
   onAmrConcurrencyUpgrade,
   amrBalanceCardUnavailable = false,
   onAmrBalanceUpgrade,
+  onMediaFundingFailure, keyRecharge,
   onOpenAmrSettings,
   onSwitchToAmrAndRetry,
   onOpenMcpSettings,
@@ -1582,11 +1585,12 @@ export function ChatPane({
     () => mediaTaskRunKey(displayMessages, streaming),
     [displayMessages, streaming],
   );
-  const liveMediaRun = useMemo(() => {
-    if (!streaming || !trackedMediaRunKey) return false;
-    const runId = latestAssistantRunId(displayMessages);
-    return Boolean(runId && trackedMediaRunKey.split(',').includes(runId));
-  }, [displayMessages, streaming, trackedMediaRunKey]);
+  const latestMediaMessage = latestAssistantWithRun(displayMessages);
+  const lastLiveMediaRunRef = useRef<string | null>(null);
+  if (streaming && latestMediaMessage?.runId) lastLiveMediaRunRef.current = latestMediaMessage.runId;
+  const liveMediaRunId = latestMediaMessage?.runId === lastLiveMediaRunRef.current ? latestMediaMessage.runId : null;
+  const liveMediaMessageId = liveMediaRunId ? latestMediaMessage?.id : null;
+  const liveMediaRun = streaming && !!liveMediaRunId && trackedMediaRunKey.split(',').includes(liveMediaRunId);
   const [projectMediaTasks, setProjectMediaTasks] = useState<ProjectMediaTask[]>([]);
   /*
    * Runs whose media work this pane actually watched happen. Only those have a
@@ -1608,6 +1612,12 @@ export function ChatPane({
       try {
         const response = await fetchProjectMediaTasks(projectId, workspaceContext);
         if (canceled) return;
+        if (liveMediaMessageId && liveMediaRunId && onMediaFundingFailure) {
+          const refused = response.tasks.find((task) => task.runId === liveMediaRunId && task.status === 'failed'
+            && (task.surface === 'image' || task.surface === 'video') && task.model?.startsWith('vela/')
+            && task.error?.status === 402);
+          if (refused?.model && refused.error) onMediaFundingFailure(liveMediaMessageId, refused.model.slice('vela/'.length), refused.error);
+        }
         const relevant = response.tasks
           .filter((task) => task.surface === 'image' && task.runId && trackedRunIds.has(task.runId))
           .sort(byMediaTaskCreationOrder);
@@ -1669,7 +1679,7 @@ export function ChatPane({
       canceled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [liveMediaRun, projectId, trackedMediaRunKey, workspaceContext]);
+  }, [liveMediaRun, liveMediaRunId, liveMediaMessageId, onMediaFundingFailure, projectId, trackedMediaRunKey, workspaceContext]);
   const mediaTasksByRunId = useMemo(() => {
     const grouped = new Map<string, ProjectMediaTask[]>();
     for (const task of projectMediaTasks) {
@@ -2524,8 +2534,13 @@ export function ChatPane({
     }
     return null;
   })();
+  const failedKey = keyRecharge && errorSourceAssistantId === retryAssistant?.id ? keyRecharge : undefined;
   const displayError = (() => {
     if (accessErrorCopy) return t(accessErrorCopy.messageKey);
+    if (failedKey) return [currentGlobalError, t('chat.velaKeyBillingReturn')].filter(Boolean).join(' ');
+    if (failedRunErrorEvent?.code === 'PROVIDER_PAYMENT_REQUIRED') {
+      return failedRunErrorEvent.detail || t(RUN_FAILURE_FALLBACK_MESSAGE_KEY);
+    }
     switch (cardDescription.render) {
       case 'none': return null;
       case 'mapped': return t(cardDescription.messageKey, runFailureCopyVars);
@@ -2569,9 +2584,10 @@ export function ChatPane({
     !accessErrorCopy && retryAssistant && failedRunErrorEvent ? retryAssistant.id : null;
   // OPEND-2807 / G16: the failed run selects one fixed recovery action.
   // The classifier still owns approved copy and handoffs, never extra buttons.
-  // NEXTORE: the edition has no Cloud account, so neither Cloud recovery action
-  // may render. The policy - and the test that locks it - lives in
-  // nextore/cloud-recovery so the card and the rule cannot drift apart.
+  // The edition has no Cloud account, so neither Cloud recovery action may render.
+  // The policy - and the test that locks it - lives in nextore/cloud-recovery so
+  // the card and the rule cannot drift apart. It keeps the upstream branching
+  // (retry on the cloud runtime vs. hand over to it) behind the edition gate.
   const cloudRecovery = resolveCloudRecoveryActions({
     failedAgentId: retryAssistant?.agentId,
     hasRetry: Boolean(onRetry),
@@ -2579,7 +2595,6 @@ export function ChatPane({
   });
   const showCloudRetry = Boolean(retryAssistant) && cloudRecovery.cloudRetry;
   const showCloudSwitchCta = Boolean(retryAssistant) && cloudRecovery.switchToCloud;
-
   const [supportDialogOpen, setSupportDialogOpen] = useState(false);
   // The separate balance card retains its existing plans entry.
   const openAmrPlans = useCallback((entrySource: 'chat_upgrade_card') => {
@@ -4684,6 +4699,11 @@ export function ChatPane({
                             {t(retryLabelKey)}
                           </RunErrorCardAction>
                         ) : null}
+                        {failedKey?.url && !accessErrorCopy ? (
+                          <RunErrorCardAction type="button" variant="primary" onClick={() => void openExternalTarget(failedKey.url!)}>
+                            {t('chat.amrError.rechargeCta')}
+                          </RunErrorCardAction>
+                        ) : null}
                         {showCloudSwitchCta ? (
                           <RunErrorCardAction
                             type="button"
@@ -5419,7 +5439,7 @@ function ChatRows({
   /** 那一轮的卡在余额归零时按谁在看说话(S15),见 `ChatPane.amrBalanceAudience`。 */
   lowBalanceTurnCardAudience?: 'owner' | 'member';
   /** 升级卡那颗按钮。落点由宿主决定,和流水末尾那张同一个 handler。 */
-  onLowBalanceTurnCardUpgrade?: () => void;
+  onLowBalanceTurnCardUpgrade?: (messageId?: string) => void;
   onResendUserMessage?: (message: ChatMessage) => void;
   /** 生图失败格的「重试」—— 见 ChatPane 的 handleRetryImage(D59) */
   onRetryImage?: (row: { total: number; done: number; failed: number }, index: number) => void;
@@ -5676,7 +5696,7 @@ function ChatRows({
         {assistantRow}
         <UpgradeCard
           balanceUsd={turnBalanceUsd}
-          onUpgrade={onLowBalanceTurnCardUpgrade}
+          onUpgrade={onLowBalanceTurnCardUpgrade ? () => onLowBalanceTurnCardUpgrade(m.id) : undefined}
           pausedAudience={lowBalanceTurnCardAudience}
         />
       </>
