@@ -145,6 +145,25 @@ describe('buildBwrapArgs', () => {
     expect(args[args.indexOf('--setenv') + 1]).toBe('HOME');
   });
 
+  it('binds a prepared HOME when the run brings one', () => {
+    const prepared = '/var/lib/od/nextore-gemini/run-1';
+    const args = buildBwrapArgs({ ...request, home: prepared });
+    const home = args.indexOf(SANDBOX_HOME);
+    // The mount point is created inside the fresh /tmp, then replaced by the
+    // prepared directory — no throwaway tmpfs is mounted over it.
+    expect(args.slice(home - 1, home + 4)).toEqual([
+      '--dir',
+      SANDBOX_HOME,
+      '--bind',
+      prepared,
+      SANDBOX_HOME,
+    ]);
+    // HOME still points at the sandbox path: the bind replaced its contents,
+    // it did not move the home the child sees.
+    expect(args[args.indexOf('--setenv') + 1]).toBe('HOME');
+    expect(args[args.indexOf('--setenv') + 2]).toBe(SANDBOX_HOME);
+  });
+
   it('makes /tmp writable before mounting the sandbox HOME inside it', () => {
     // bubblewrap processes mounts in order, and the host tree above is
     // read-only. Creating SANDBOX_HOME before /tmp is a tmpfs fails with

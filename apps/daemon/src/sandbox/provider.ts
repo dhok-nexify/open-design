@@ -14,6 +14,15 @@ export interface SandboxRequest {
   cwd: string;
   env: Readonly<Record<string, string>>;
   /**
+   * Daemon-provisioned directory to use as the run's HOME.
+   *
+   * The default HOME is a tmpfs that disappears with the run. A runtime that
+   * reads its own settings from `~` (Gemini CLI picks its auth method from
+   * `~/.gemini/settings.json`) needs that home to exist before the process
+   * starts, so the caller prepares it and binds it here instead.
+   */
+  home?: string;
+  /**
    * Daemon-provisioned directories this run must be able to write.
    * The host tree is mounted read-only, so a runtime that keeps its own
    * state (a pi agent home, a Harness profile) needs an explicit writable

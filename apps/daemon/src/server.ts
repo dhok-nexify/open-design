@@ -476,6 +476,7 @@ import {
   prepareNextoreDshRunHome,
   prepareNextoreProfilePlatformBridge,
 } from './nextore/models/profile-platform-bridge.js';
+import { prepareNextoreGeminiRunHome } from './nextore/models/gemini-home.js';
 import {
   parseNextoreProfilePlatformModel,
 } from './nextore/agents/profile-backed.js';
@@ -15173,9 +15174,12 @@ export async function startServer({
     // The prompt cleanup is the one path every exit already calls, so the
     // throwaway directory is removed with it.
     let cleanupNextoreProfileBridge = () => {};
+    // Set once a Gemini CLI run gets its run-scoped HOME; removed on exit.
+    let cleanupNextoreGeminiHome = () => {};
     const cleanupPromptFile = () => {
       if (promptFile) promptFile.cleanup().catch(() => {});
       cleanupNextoreProfileBridge();
+      cleanupNextoreGeminiHome();
     };
 
     // Codex CLI parses config.toml before processing any -c overrides. An
@@ -16068,9 +16072,25 @@ export async function startServer({
       const nextoreDshHome = edition === 'nextore' && def.id === 'deepseek-harness'
         ? await prepareNextoreDshRunHome(nextoreDshEnv)
         : null;
+      // Gemini CLI chooses its auth method from ~/.gemini/settings.json before
+      // it consults the environment. The sandbox HOME is an empty tmpfs, so a
+      // gateway run needs a prepared home; see `gemini-home.ts` for why the
+      // settings file is the only lever that works here.
+      const nextoreGeminiHome = edition === 'nextore' && nextoreRuntimeEnvForRun.GOOGLE_GEMINI_BASE_URL
+        ? await prepareNextoreGeminiRunHome({
+            dataDir: RUNTIME_DATA_DIR,
+            runId: typeof run.id === 'string' && run.id ? run.id : 'run',
+          })
+        : null;
+      if (nextoreGeminiHome) {
+        cleanupNextoreGeminiHome = () => {
+          void nextoreGeminiHome.cleanup();
+        };
+      }
       const nextoreSandboxWritable = [
         ...(nextoreProfileBridge?.writableDirectories ?? []),
         ...(nextoreDshHome ? [nextoreDshHome] : []),
+        ...(nextoreGeminiHome ? [nextoreGeminiHome.home] : []),
       ];
       const env = applyAgentLaunchEnv({
         ...agentSpawnEnv,
@@ -16080,6 +16100,9 @@ export async function startServer({
         ...nextoreRuntimeEnvForRun,
         ...(nextoreProfileBridge ? nextoreProfileBridge.env : {}),
         ...(nextoreDshHome ? { DSH_HOME: nextoreDshHome } : {}),
+        // Non-sandbox runs point HOME straight at the prepared directory; the
+        // bwrap path binds the same directory over its sandbox home.
+        ...(nextoreGeminiHome ? { HOME: nextoreGeminiHome.home } : {}),
         ...await openDesignAmrTraceEnvForRun({
           agentId: def.id,
           runId: run.id,
@@ -16250,6 +16273,7 @@ export async function startServer({
         ...(nextoreSandboxWritable.length > 0
           ? { writableDirectories: nextoreSandboxWritable }
           : {}),
+        ...(nextoreGeminiHome ? { home: nextoreGeminiHome.home } : {}),
       });
       // A whole-prompt stdin prompt (plain text, or the runtime's own
       // one-shot framing) is handed over as a complete file at spawn; live

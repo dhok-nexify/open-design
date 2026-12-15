@@ -43,6 +43,9 @@ export function buildBwrapArgs(
   egress?: SandboxEgressOptions | null,
 ): string[] {
   const cwd = request.cwd;
+  const home = typeof request.home === 'string' && path.isAbsolute(request.home)
+    ? request.home
+    : '';
   // NXD-P01: without egress the sandbox shares the host network (the historical
   // behaviour). With it the run gets a namespace with no route at all and the
   // only reachable thing is the relay on loopback, fed by a UNIX socket.
@@ -82,8 +85,11 @@ export function buildBwrapArgs(
     // bwrap: Can't mkdir /tmp/od-sandbox-home: Read-only file system.
     '--tmpfs',
     '/tmp',
-    '--tmpfs',
-    SANDBOX_HOME,
+    // A run that brought its own HOME gets it bound writable over the mount
+    // point; everything else keeps the throwaway tmpfs, so agent state cannot
+    // leak between runs. `--dir` creates the mount point inside the fresh
+    // tmpfs before the bind replaces it.
+    ...(home ? ['--dir', SANDBOX_HOME, '--bind', home, SANDBOX_HOME] : ['--tmpfs', SANDBOX_HOME]),
     '--setenv',
     'HOME',
     SANDBOX_HOME,
