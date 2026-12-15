@@ -49,6 +49,25 @@ async function start(probe?: ProbeFn, notificationSecret?: string): Promise<stri
   return 'http://127.0.0.1:' + address.port;
 }
 
+/** Starter that also exposes the data directory, for assertions on persisted state. */
+async function startWithPolicyHook(
+  invalidateAgentPolicy?: () => boolean,
+): Promise<{ base: string; dir: string }> {
+  const dir = dataDir();
+  const app = express();
+  registerNextoreHostConfigRoutes(app, {
+    secrets: () => [SECRET],
+    dataDir: dir,
+    ...(invalidateAgentPolicy ? { invalidateAgentPolicy } : {}),
+  });
+  const server = http.createServer(app);
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('no port');
+  return { base: 'http://127.0.0.1:' + address.port, dir };
+}
+
 function signedHeaders(raw: string, secret = SECRET, timestamp = Math.floor(Date.now() / 1000)) {
   const signature = createHmac('sha256', secret)
     .update(String(timestamp), 'utf8')
@@ -203,6 +222,46 @@ describe('host-config routes', () => {
       .toBe(401);
     expect((await call(base, 'PUT', '/api/nextore/internal/agent-provider', { agentId: 'claude' }, { secret: 'wrong' })).status)
       .toBe(401);
+  });
+
+  it('refreshes the agent policy and aligns the persisted runtime on a signed save', async () => {
+    let refreshes = 0;
+    const { base, dir } = await startWithPolicyHook(() => {
+      refreshes += 1;
+      return true;
+    });
+
+    const unsigned = await fetch(base + '/api/nextore/internal/agent-policy', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(unsigned.status).toBe(401);
+    expect(refreshes).toBe(0);
+
+    const response = await call(base, 'PUT', '/api/nextore/internal/agent-policy', {
+      agentId: 'gemini',
+    });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ ok: true, invalidated: true, agentId: 'gemini' });
+    expect(refreshes).toBe(1);
+    expect((await readAppConfig(dir)).agentId).toBe('gemini');
+  });
+
+  it('ignores a runtime id it cannot recognize but still refreshes the policy', async () => {
+    let refreshes = 0;
+    const { base, dir } = await startWithPolicyHook(() => {
+      refreshes += 1;
+      return false;
+    });
+
+    const response = await call(base, 'PUT', '/api/nextore/internal/agent-policy', {
+      agentId: '../../etc/passwd',
+    });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ ok: true, invalidated: false, agentId: null });
+    expect(refreshes).toBe(1);
+    expect((await readAppConfig(dir)).agentId ?? null).toBeNull();
   });
 
   it('writes, reports, and clears one agent without touching the others', async () => {

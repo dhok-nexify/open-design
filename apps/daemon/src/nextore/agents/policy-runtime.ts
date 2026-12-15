@@ -31,6 +31,23 @@ export function resetNextoreAgentPolicy(): void {
   fallback = defaultNextoreAgentPolicy();
 }
 
+/**
+ * Drop the cached snapshot while keeping the configured loader.
+ *
+ * The module calls this right after an administrator saves its Agent page, so
+ * the next run reads the new declaration instead of waiting out the TTL. It is
+ * deliberately distinct from `resetNextoreAgentPolicy`: that one removes the
+ * loader itself and is only a test seam.
+ *
+ * Returns whether a configured cache existed; `false` means this process never
+ * had a policy to refresh (upstream edition, or no module client).
+ */
+export function invalidateNextoreAgentPolicy(): boolean {
+  if (!cache) return false;
+  cache.reset();
+  return true;
+}
+
 export async function nextoreAgentPolicy(
   accessToken?: string | null,
 ): Promise<NextoreAgentPolicy> {

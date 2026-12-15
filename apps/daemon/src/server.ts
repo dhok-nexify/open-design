@@ -445,9 +445,13 @@ import { NextoreArtifactRuntime } from './nextore/artifacts/runtime.js';
 import { resolveNextoreArtifactAuthorityMode } from './nextore/artifacts/features.js';
 import {
   configureNextoreAgentPolicy,
+  invalidateNextoreAgentPolicy,
   nextoreAgentBroker,
 } from './nextore/agents/policy-runtime.js';
-import type { NextoreAgentsResponse } from './nextore/agents/policy.js';
+import {
+  DEFAULT_NEXTORE_AGENT_ID,
+  type NextoreAgentsResponse,
+} from './nextore/agents/policy.js';
 import { registerNextoreArtifactRoutes } from './nextore/artifacts/routes.js';
 import { registerNextoreArtifactDownloadRoutes } from './nextore/artifacts/download-routes.js';
 import { registerNextoreArtifactShareRoutes } from './nextore/artifacts/share-routes.js';
@@ -3440,12 +3444,43 @@ export async function startServer({
   // The administrator declares which agent runtimes the edition may expose and
   // which protocol each one speaks. Resolve it once per process, fail closed.
   if (nextoreClient && edition === 'nextore') {
+    /**
+     * Keep the daemon's persisted `agentId` equal to the administrator's
+     * runtime.
+     *
+     * Upstream surfaces (the composer header, the legacy model catalogue, the
+     * detection fallback) read that field to name the runtime a run will use.
+     * Left untouched it keeps naming whichever CLI was active before the
+     * administrator switched — the observed "the page says Gemini, Designer
+     * says pi" split. The policy is the authority here, so its answer wins
+     * whenever the two disagree.
+     */
+    const alignPersistedAgentId = (
+      published: string,
+      declared: readonly { agentId?: string }[],
+    ): void => {
+      const agentId = published.trim();
+      if (!/^[a-z0-9][a-z0-9._-]{0,63}$/u.test(agentId)) return;
+      // Only a runtime this answer actually declares, or the built-in one, may
+      // become the stored value: a value the policy would refuse must not leak
+      // into the field upstream surfaces read.
+      if (agentId !== DEFAULT_NEXTORE_AGENT_ID
+        && !declared.some((entry) => entry.agentId === agentId)) return;
+      void readAppConfig(RUNTIME_DATA_DIR)
+        .then((config) => config.agentId === agentId
+          ? null
+          : writeAppConfig(RUNTIME_DATA_DIR, { agentId }))
+        .catch(() => {});
+    };
     configureNextoreAgentPolicy({
       // One read answers both questions: which runtimes may run, and where the
       // surfaces they need live. The administrator edits that on the module's
       // Agent page, so a change takes effect on the next refresh — no restart.
       load: async (accessToken: string) => {
         const response = await nextoreClient.agentAllowlist<NextoreAgentsResponse>(accessToken);
+        if (typeof response.defaultAgentId === 'string') {
+          alignPersistedAgentId(response.defaultAgentId, response.agents ?? []);
+        }
         return {
           agents: response.agents ?? [],
           protocolEndpoints: response.protocolEndpoints ?? [],
@@ -3562,6 +3597,9 @@ export async function startServer({
     registerNextoreHostConfigRoutes(app, {
       secrets: eventSecrets,
       dataDir: RUNTIME_DATA_DIR,
+      // The module's Agent page owns the runtime allowlist; saving it must not
+      // leave this process serving the previous answer for a cache window.
+      invalidateAgentPolicy: () => invalidateNextoreAgentPolicy(),
       notificationSecret: () => nextoreSecretState.notification,
       applySecrets: (next) => {
         if (typeof next.eventSecret === 'string') nextoreSecretState.event = next.eventSecret;

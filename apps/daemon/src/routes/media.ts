@@ -5,11 +5,13 @@ import {
   type StockSearchRequest,
 } from '@open-design/contracts';
 import {
+  acceptsNextoreMemberAgentId,
   mergeBrowserAgentCliEnv,
   nextoreHostConfigKeysIn,
   nextoreSessionIsAdmin,
   withoutNextoreHostConfig,
 } from '../nextore/authorization.js';
+import { nextoreAgentPolicy } from '../nextore/agents/policy-runtime.js';
 import { resolveProjectWritePath, validateProjectPath } from '../projects.js';
 import { stockSearch, StockSearchServiceError, StockSearchInputError } from '../media/stock-search.js';
 import { createStockRecorder } from '../media/stock-telemetry.js';
@@ -893,6 +895,21 @@ export function registerMediaRoutes(app: Express, ctx: RegisterMediaRoutesDeps) 
       const merged = mergeBrowserAgentCliEnv(stored.agentCliEnv, req.body.agentCliEnv);
       if (merged) req.body.agentCliEnv = merged;
       else delete req.body.agentCliEnv;
+    }
+    // NEXTORE: members do not choose the runtime, so a browser that still
+    // remembered an older picker must not repoint the installation's CLI. The
+    // web syncs its whole preference object on every unrelated save, which
+    // would otherwise resurrect a retired runtime (the observed "the platform
+    // says Gemini, Designer keeps saying pi"). Only the administrator's own
+    // runtime is accepted; anything else is dropped and the stored value stays.
+    if (resolveEdition(process.env.OD_EDITION) === 'nextore'
+      && Object.prototype.hasOwnProperty.call(req.body ?? {}, 'agentId')) {
+      const policy = await nextoreAgentPolicy(
+        (res.locals as { nextoreSession?: { accessToken?: string } }).nextoreSession?.accessToken,
+      );
+      if (!acceptsNextoreMemberAgentId(req.body.agentId, policy.defaultAgentId)) {
+        delete req.body.agentId;
+      }
     }
     try {
       const currentConfig = await readAppConfig(RUNTIME_DATA_DIR);

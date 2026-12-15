@@ -31,6 +31,11 @@ export interface NextoreHostConfigRouteDeps {
   secrets: () => string[];
   dataDir: string;
   /**
+   * Drops the cached agent policy so the next read reflects a declaration the
+   * administrator just saved. Returns whether there was a cache to drop.
+   */
+  invalidateAgentPolicy?: () => boolean;
+  /**
    * The daemon's copy of the notification secret. It is never returned to a
    * caller; the equality probe and the outbound signer are its only readers.
    */
@@ -363,6 +368,31 @@ export function registerNextoreHostConfigRoutes(
       agents[agentId] = { baseUrl, keyFingerprint: keyFingerprint(apiKey) };
     }
     res.json({ ok: true, agents });
+  }));
+
+  /**
+   * The administrator saves the Agent page, and the daemon must not keep
+   * serving the previous runtime until the cache window ends: the very next
+   * run after "save" is the one an operator uses to check the change.
+   *
+   * The body may carry the runtime the page now shows as active. Persisting it
+   * keeps the daemon's stored `agentId` aligned with the policy, because
+   * upstream surfaces still read that field to name the runtime. An id this
+   * route cannot recognize is ignored: the policy read that follows is the
+   * authority and rewrites the field on its own.
+   */
+  app.put('/api/nextore/internal/agent-policy', rawJson, guard(async (_req, res, body) => {
+    const requested = typeof body.agentId === 'string' ? body.agentId.trim() : '';
+    let persisted: string | null = null;
+    if (requested && /^[a-z0-9][a-z0-9._-]{0,63}$/u.test(requested)) {
+      const config = await readAppConfig(deps.dataDir);
+      if (config.agentId !== requested) {
+        await writeAppConfig(deps.dataDir, { agentId: requested });
+      }
+      persisted = requested;
+    }
+    const invalidated = deps.invalidateAgentPolicy?.() ?? false;
+    res.json({ ok: true, invalidated, agentId: persisted });
   }));
 
   app.put('/api/nextore/internal/agent-provider', rawJson, guard(async (_req, res, body) => {

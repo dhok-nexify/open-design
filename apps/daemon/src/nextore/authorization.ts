@@ -87,6 +87,25 @@ export function nextoreHostConfigKeysIn(payload: unknown): NextoreHostConfigKey[
 }
 
 /**
+ * Whether a browser write may keep the runtime it named.
+ *
+ * Members do not choose the runtime in this edition - the administrator's Agent
+ * page does - but the web syncs its whole preference object on every unrelated
+ * save. A tab that still remembered an older picker therefore used to rewrite
+ * the stored `agentId` back to a retired runtime, which is how a platform that
+ * had switched to Gemini kept reporting pi. Only the administrator's own
+ * runtime is accepted; anything else is dropped and the stored value stays.
+ */
+export function acceptsNextoreMemberAgentId(
+  requested: unknown,
+  administratorRuntime: string,
+): boolean {
+  if (typeof requested !== 'string') return false;
+  const trimmed = requested.trim();
+  return trimmed.length > 0 && trimmed === administratorRuntime.trim();
+}
+
+/**
  * Drop the host-authority keys from a read for a non-admin caller.
  *
  * The values are credentials and a shared host setting, not something a member

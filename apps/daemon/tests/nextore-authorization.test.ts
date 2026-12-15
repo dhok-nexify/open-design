@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  acceptsNextoreMemberAgentId,
   requiresRunProjectAuthorization,
   resolveNextorePermissionUrl,
 } from '../src/nextore/authorization.js';
+
+describe('NexTore browser runtime writes', () => {
+  it('keeps the administrator runtime and drops a retired one', () => {
+    // A tab that still remembered the removed picker echoed the previous CLI;
+    // accepting it put the installation back on a runtime the allowlist no
+    // longer declared.
+    expect(acceptsNextoreMemberAgentId('gemini', 'gemini')).toBe(true);
+    expect(acceptsNextoreMemberAgentId(' gemini ', 'gemini')).toBe(true);
+    expect(acceptsNextoreMemberAgentId('pi', 'gemini')).toBe(false);
+    expect(acceptsNextoreMemberAgentId('byok-opencode', 'gemini')).toBe(false);
+    expect(acceptsNextoreMemberAgentId('', 'gemini')).toBe(false);
+    expect(acceptsNextoreMemberAgentId(null, 'gemini')).toBe(false);
+    expect(acceptsNextoreMemberAgentId('gemini', '')).toBe(false);
+  });
+});
 
 describe('NexTore run project authorization', () => {
   it('always authorizes the edition, even without an upstream binding', () => {

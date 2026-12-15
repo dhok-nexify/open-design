@@ -3,6 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { editionAgentGate } from '../src/edition/agent-selection.js';
 import { createNextoreAgentPolicyCache } from '../src/nextore/agents/policy-cache.js';
 import {
+  configureNextoreAgentPolicy,
+  invalidateNextoreAgentPolicy,
+  nextoreAgentPolicy,
+  resetNextoreAgentPolicy,
+} from '../src/nextore/agents/policy-runtime.js';
+import {
   DEFAULT_NEXTORE_AGENT_ID,
   listRefusedAgentDeclarations,
   resolveEnabledAgentIds,
@@ -226,6 +232,59 @@ describe('createNextoreAgentPolicyCache', () => {
     expect([...policy.enabled]).toEqual([DEFAULT_NEXTORE_AGENT_ID]);
     expect(policy.protocols.get(DEFAULT_NEXTORE_AGENT_ID)).toBe('openai-chat');
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('re-reads the module as soon as the module says its declaration changed', async () => {
+    let active = 'pi';
+    const load = vi.fn(async () => ({
+      agents: [
+        { agentId: 'pi', protocol: 'openai-chat' },
+        { agentId: 'gemini', protocol: 'gemini-generate-content' },
+      ],
+      protocolEndpoints: PUBLISHED_GEMINI_SURFACE,
+      defaultAgentId: active,
+    }));
+    const cache = createNextoreAgentPolicyCache({ load, ttlMs: 60_000, now: () => 100 });
+
+    // Inside one TTL the snapshot is reused: this is the window in which a
+    // saved administrator change used to be invisible to the run path.
+    expect((await cache.snapshot('token')).defaultAgentId).toBe('pi');
+    active = 'gemini';
+    expect((await cache.snapshot('token')).defaultAgentId).toBe('pi');
+
+    cache.reset();
+
+    expect((await cache.snapshot('token')).defaultAgentId).toBe('gemini');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('invalidateNextoreAgentPolicy', () => {
+  it('drops the snapshot but keeps the loader configured', async () => {
+    let active = 'pi';
+    const load = vi.fn(async () => ({
+      agents: [
+        { agentId: 'pi', protocol: 'openai-chat' },
+        { agentId: 'gemini', protocol: 'gemini-generate-content' },
+      ],
+      protocolEndpoints: PUBLISHED_GEMINI_SURFACE,
+      defaultAgentId: active,
+    }));
+    configureNextoreAgentPolicy({ load });
+    try {
+      expect((await nextoreAgentPolicy('token')).defaultAgentId).toBe('pi');
+      active = 'gemini';
+      expect(invalidateNextoreAgentPolicy()).toBe(true);
+      expect((await nextoreAgentPolicy('token')).defaultAgentId).toBe('gemini');
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      resetNextoreAgentPolicy();
+    }
+  });
+
+  it('reports that there was nothing to invalidate on a plain daemon', () => {
+    resetNextoreAgentPolicy();
+    expect(invalidateNextoreAgentPolicy()).toBe(false);
   });
 });
 
