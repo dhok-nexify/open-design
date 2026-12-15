@@ -107,6 +107,29 @@ export interface NextoreAgentPolicySource {
 }
 
 /**
+ * Map the module's `/api/designer/agents` answer onto the policy source.
+ *
+ * Every field the module publishes has to survive this hop. Dropping one is not
+ * cosmetic: when `defaultAgentId` was left behind, the allowlist still listed
+ * the administrator's runtime while the run gate resolved to the built-in
+ * runtime, so the page said one CLI and the run started another.
+ *
+ * A missing or malformed field becomes `null`/an empty list rather than being
+ * trusted, and the resolver decides what that means.
+ */
+export function nextoreAgentPolicySourceFromResponse(
+  response: NextoreAgentsResponse | null | undefined,
+): NextoreAgentPolicySource {
+  const answered = response ?? {};
+  return {
+    agents: Array.isArray(answered.agents) ? answered.agents : [],
+    defaultAgentId: typeof answered.defaultAgentId === 'string' ? answered.defaultAgentId : null,
+    protocolEndpoints: Array.isArray(answered.protocolEndpoints) ? answered.protocolEndpoints : [],
+    installables: Array.isArray(answered.installables) ? answered.installables : [],
+  };
+}
+
+/**
  * Deployment fallbacks for a module version that predates published endpoints.
  *
  * Not the primary source: an endpoint an administrator can change must live on

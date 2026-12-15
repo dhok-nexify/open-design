@@ -11,6 +11,7 @@ import {
 import {
   DEFAULT_NEXTORE_AGENT_ID,
   listRefusedAgentDeclarations,
+  nextoreAgentPolicySourceFromResponse,
   resolveEnabledAgentIds,
   resolveNextoreAgentPolicy,
 } from '../src/nextore/agents/policy.js';
@@ -317,5 +318,40 @@ describe('editionAgentGate with an allowlist', () => {
   it('falls back to the single-runtime behavior without a policy', () => {
     expect(editionAgentGate('nextore', 'claude')).toEqual({ agentId: DEFAULT_NEXTORE_AGENT_ID });
     expect(editionAgentGate('nextore', null)).toEqual({ agentId: DEFAULT_NEXTORE_AGENT_ID });
+  });
+});
+
+describe('nextoreAgentPolicySourceFromResponse', () => {
+  it('carries the published default runtime into the run gate', () => {
+    const source = nextoreAgentPolicySourceFromResponse({
+      agents: [{ agentId: 'gemini', protocol: 'gemini-generate-content' }],
+      defaultAgentId: 'gemini',
+      protocolEndpoints: PUBLISHED_GEMINI_SURFACE,
+    });
+    const policy = resolveNextoreAgentPolicy(source);
+
+    expect(policy.defaultAgentId).toBe('gemini');
+    expect(editionAgentGate('nextore', null, policy.enabled, policy.defaultAgentId)).toEqual({
+      agentId: 'gemini',
+    });
+  });
+
+  it('treats a missing answer as no declaration instead of widening', () => {
+    for (const answer of [null, undefined, {}]) {
+      const policy = resolveNextoreAgentPolicy(nextoreAgentPolicySourceFromResponse(answer));
+
+      expect(policy.defaultAgentId).toBe(DEFAULT_NEXTORE_AGENT_ID);
+      expect([...policy.enabled]).toEqual([DEFAULT_NEXTORE_AGENT_ID]);
+    }
+  });
+
+  it('does not trust a published default the policy would refuse', () => {
+    const source = nextoreAgentPolicySourceFromResponse({
+      agents: [{ agentId: 'gemini', protocol: 'gemini-generate-content' }],
+      defaultAgentId: 'claude',
+      protocolEndpoints: PUBLISHED_GEMINI_SURFACE,
+    });
+
+    expect(resolveNextoreAgentPolicy(source).defaultAgentId).toBe(DEFAULT_NEXTORE_AGENT_ID);
   });
 });

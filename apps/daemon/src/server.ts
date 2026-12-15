@@ -450,6 +450,7 @@ import {
 } from './nextore/agents/policy-runtime.js';
 import {
   DEFAULT_NEXTORE_AGENT_ID,
+  nextoreAgentPolicySourceFromResponse,
   type NextoreAgentsResponse,
 } from './nextore/agents/policy.js';
 import { registerNextoreArtifactRoutes } from './nextore/artifacts/routes.js';
@@ -3481,14 +3482,10 @@ export async function startServer({
         if (typeof response.defaultAgentId === 'string') {
           alignPersistedAgentId(response.defaultAgentId, response.agents ?? []);
         }
-        return {
-          agents: response.agents ?? [],
-          protocolEndpoints: response.protocolEndpoints ?? [],
-          // The module publishes the pinned packages an administrator allows
-          // Designer to install. Dropping this field made the install button
-          // unreachable no matter what the settings page said.
-          installables: response.installables ?? [],
-        };
+        // The published default runtime must reach the resolver: it is the one
+        // answer the run gate uses, and omitting it here is what made a run
+        // keep starting the built-in runtime after the administrator switched.
+        return nextoreAgentPolicySourceFromResponse(response);
       },
       // Fallback only, for a module version that does not publish surfaces yet.
       options: { anthropicBaseUrl: nextoreConfig?.anthropicBaseUrl ?? null },
