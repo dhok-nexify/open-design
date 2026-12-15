@@ -1,6 +1,7 @@
 import type { NextoreClient } from '../client.js';
-import type { NextoreWorkspaceSummary } from './register-project.js';
+import { readWorkspaceRole, type NextoreWorkspaceSummary } from './register-project.js';
 import { wireArray, wireNumber, wireString } from '../wire.js';
+import type { NextoreTeamWorkspaceRole } from '@open-design/contracts';
 
 export interface NextoreProjectSummary {
   id: number;
@@ -40,6 +41,12 @@ export interface ListedNextoreWorkspace {
   id: number;
   name: string;
   type: string;
+  /**
+   * The caller's role in this workspace, or null when the module did not
+   * report one. The shell gates workspace-level destinations on it and keeps
+   * them visible when it is null.
+   */
+  role: NextoreTeamWorkspaceRole | null;
   /** False when this member could not read this workspace's project list. */
   readable: boolean;
   /**
@@ -65,6 +72,7 @@ function normalizeWorkspace(value: unknown): NextoreWorkspaceSummary | null {
       (value as { sharedOnly?: unknown }).sharedOnly === true
       || (value as { SharedOnly?: unknown }).SharedOnly === true,
     canCreateProject: readCanCreateProject(value),
+    role: readWorkspaceRole(value),
   };
 }
 
@@ -125,6 +133,7 @@ export async function listNextoreProjects(input: {
     id: workspace.id,
     name: workspace.name?.trim() || '',
     type: workspace.type?.trim() || '',
+    role: workspace.role ?? null,
     readable: true,
     canCreateProject: workspace.canCreateProject === true,
     projectIds: [],

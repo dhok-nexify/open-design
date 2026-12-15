@@ -1,3 +1,8 @@
+import {
+  isNextoreTeamWorkspaceRole,
+  type NextoreTeamWorkspaceRole,
+} from '@open-design/contracts';
+
 /**
  * The member's NexTore project list, as the daemon reports it (NXD-D09).
  *
@@ -26,6 +31,12 @@ export interface NextoreWorkspaceEntry {
   name: string;
   type: string;
   /**
+   * The member's role on this workspace. Absent on daemons older than the
+   * role report, which the shell reads as "unknown" and answers by keeping
+   * every destination visible rather than hiding one on a guess.
+   */
+  role?: NextoreTeamWorkspaceRole | null;
+  /**
    * True when the member reaches this workspace only through a DesignProject
    * shared with them (the workspace itself stays unreadable). The sidebar
    * groups those under "Shared with you" instead of the member's own spaces.
@@ -50,6 +61,8 @@ export interface NextoreProjectGroup {
   workspaceId: number | null;
   workspaceName: string;
   workspaceType: string;
+  /** The member's role here, or null when the listing did not report one. */
+  workspaceRole: NextoreTeamWorkspaceRole | null;
   sharedOnly: boolean;
   /**
    * False when this member may not create a project in this workspace. Absent
@@ -83,6 +96,7 @@ export function groupProjectsByWorkspace(
       workspaceId: workspace.id,
       workspaceName: workspace.name?.trim() || '',
       workspaceType: workspace.type?.trim() || '',
+      workspaceRole: isNextoreTeamWorkspaceRole(workspace.role) ? workspace.role : null,
       sharedOnly: workspace.sharedOnly === true,
       canCreateProject: workspace.canCreateProject !== false,
       projects: [],
@@ -94,6 +108,7 @@ export function groupProjectsByWorkspace(
     workspaceId: null,
     workspaceName: '',
     workspaceType: '',
+    workspaceRole: null,
     sharedOnly: false,
     canCreateProject: true,
     projects: [],
@@ -107,6 +122,7 @@ export function groupProjectsByWorkspace(
         workspaceId,
         workspaceName: project.workspaceName?.trim() || '',
         workspaceType: project.workspaceType?.trim() || '',
+        workspaceRole: null,
         sharedOnly: false,
         canCreateProject: true,
         projects: [],
@@ -162,6 +178,7 @@ export async function fetchNextoreProjectListing(
               id: workspace.id,
               name: workspace.name,
               type: workspace.type,
+              role: isNextoreTeamWorkspaceRole(workspace.role) ? workspace.role : null,
               sharedOnly: workspace.sharedOnly === true,
               // Keep the module's create right: the create gate reads it, and
               // rebuilding the object without it silently re-enabled creation

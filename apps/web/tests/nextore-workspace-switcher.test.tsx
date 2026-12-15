@@ -140,6 +140,21 @@ describe('NextoreWorkspaceSwitcher', () => {
     await screen.findByRole('menu');
     expect(screen.getByRole('menuitem', { name: /New team workspace/ })).toBeTruthy();
   });
+
+  it('owns the edition settings entry and closes the menu when it opens', async () => {
+    stubFetch(true);
+    const onOpenSettings = vi.fn();
+    render(<NextoreWorkspaceSwitcher onOpenSettings={onOpenSettings} />);
+
+    const trigger = await screen.findByTestId('nextore-workspace-switcher');
+    fireEvent.click(trigger);
+    await screen.findByRole('menu');
+
+    fireEvent.click(screen.getByTestId('nextore-account-settings'));
+
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  });
 });
 
 describe('Nextore workspace switcher positioning', () => {

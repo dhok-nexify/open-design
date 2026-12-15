@@ -134,12 +134,35 @@ describe('fetchNextoreProjectListing', () => {
         id: 9,
         name: 'admin Workspace',
         type: 'personal',
+        role: null,
         sharedOnly: true,
         canCreateProject: true,
       },
     ]);
     expect(result?.remoteWithoutLocal).toEqual([]);
     expect(fetchImpl).toHaveBeenCalledWith('/api/nextore/projects', expect.anything());
+  });
+
+  it('keeps a reported role and drops one it does not recognise', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        projects: [],
+        workspaces: [
+          { id: 2, name: 'Content Team', type: 'team', role: 'editor' },
+          { id: 3, name: 'Legacy Team', type: 'team', role: 'viewer' },
+        ],
+      }),
+    } as unknown as Response);
+
+    const result = await fetchNextoreProjectListing(fetchImpl as never);
+
+    expect(result?.workspaces?.map((workspace) => workspace.role)).toEqual(['editor', null]);
+    // An unknown role must not turn into a member role downstream.
+    expect(groupProjectsByWorkspace(result).map((group) => group.workspaceRole)).toEqual([
+      'editor',
+      null,
+    ]);
   });
 
   it('returns null on failure', async () => {

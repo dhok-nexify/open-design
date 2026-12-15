@@ -20,6 +20,7 @@ const group = (
   workspaceId,
   workspaceName,
   workspaceType,
+  workspaceRole: null,
   sharedOnly,
   projects: projects.map(([designerProjectId, hasLocalContent]) => ({
     nextoreProjectId: designerProjectId,

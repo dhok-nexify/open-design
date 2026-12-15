@@ -17,6 +17,7 @@ import { useNextoreProjectListing } from './listing-store';
 import { clearProjectScope } from './project-scope';
 import { useNextoreSessionView } from './session-view';
 import { NextoreTeamWorkspaceDialog } from './TeamWorkspaceDialog';
+import type { EntrySettingsSection } from '../components/EntrySettingsMenu';
 import {
   resolveWorkspaceContext,
   setNextoreWorkspaceContext,
@@ -26,6 +27,12 @@ import {
 export interface NextoreWorkspaceSwitcherProps {
   /** `rail` is the sidebar row; `chip` is the compact trigger in the main area. */
   variant?: 'rail' | 'chip';
+  /**
+   * Opens the settings dialog. The switcher's account section owns the
+   * edition's settings entry, because the rail no longer carries one here and
+   * the upstream account menu belongs to the AMR identity.
+   */
+  onOpenSettings?: (section?: EntrySettingsSection) => void;
 }
 
 function initialOf(name: string): string {
@@ -44,6 +51,7 @@ function initialOf(name: string): string {
  */
 export function NextoreWorkspaceSwitcher({
   variant = 'rail',
+  onOpenSettings,
 }: NextoreWorkspaceSwitcherProps) {
   const t = useT();
   const listing = useNextoreProjectListing();
@@ -277,7 +285,11 @@ export function NextoreWorkspaceSwitcher({
               </button>
             </div>
           ) : null}
-          <NextoreAccountActions siteBaseUrl={session?.siteBaseUrl} />
+          <NextoreAccountActions
+            siteBaseUrl={session?.siteBaseUrl}
+            onOpenSettings={onOpenSettings}
+            onClose={() => setOpen(false)}
+          />
         </div>
       ) : null}
 

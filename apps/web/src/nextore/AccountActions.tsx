@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { Icon } from '../components/Icon';
+import type { EntrySettingsSection } from '../components/EntrySettingsMenu';
 import { useT } from '../i18n';
 import { signInUrl, signOutOfDesigner } from './sign-out';
 import styles from './AccountActions.module.css';
@@ -29,6 +30,13 @@ export interface NextoreAccountActionsProps {
   onSignOut?: () => Promise<boolean>;
   /** The site origin from /api/nextore/session; used for the account switch. */
   siteBaseUrl?: string;
+  /**
+   * Opens the settings dialog. This section is the edition's account menu, so
+   * the personal settings entry lives here rather than on the rail.
+   */
+  onOpenSettings?: (section?: EntrySettingsSection) => void;
+  /** Closes the switcher menu before the dialog takes over the screen. */
+  onClose?: () => void;
 }
 
 /**
@@ -52,6 +60,8 @@ export function NextoreAccountActions({
   onNavigate = (url) => window.location.assign(url),
   onSignOut = () => signOutOfDesigner(),
   siteBaseUrl,
+  onOpenSettings,
+  onClose,
 }: NextoreAccountActionsProps) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -90,6 +100,20 @@ export function NextoreAccountActions({
       data-testid="nextore-account-actions"
     >
       <div className="entry-nav-rail__menu-divider" />
+      {onOpenSettings ? (
+        <button
+          type="button"
+          role="menuitem"
+          className="entry-nav-rail__menu-item"
+          data-testid="nextore-account-settings"
+          onClick={() => {
+            onClose?.();
+            onOpenSettings();
+          }}
+        >
+          <Icon name="settings" size={15} /> {t('entry.accountSettings')}
+        </button>
+      ) : null}
       <button
         type="button"
         role="menuitem"

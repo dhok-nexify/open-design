@@ -102,6 +102,8 @@ import { useDismissOnOutsideInteraction } from '../hooks/useDismissOnOutsideInte
 import { ENTRY_RAIL_TOGGLE_EVENT } from './entryRailBridge';
 import { NextoreWorkspaceSwitcher } from '../nextore/WorkspaceSwitcher';
 import { NEXTORE_WEB_EDITION } from '../nextore/features';
+import { nextoreNavTier } from '../nextore/nav-tier';
+import { useNextoreActiveWorkspaceRole } from '../nextore/use-active-workspace-role';
 import {
   beginWorkspaceScopedRead,
   notifyTeamProjectsChanged,
@@ -2050,6 +2052,27 @@ export function EntryNavRail({
     && Boolean(context)
     && context!.workspaceType === 'team';
   const permissions = context?.permissions;
+  // NexTore edition: the rail's configuration destinations follow the active
+  // workspace's tier. The upstream editions keep their own gating, so the tier
+  // only ever subtracts destinations in this edition.
+  const nextoreWorkspaceRole = useNextoreActiveWorkspaceRole(NEXTORE_WEB_EDITION === 'nextore');
+  const nextoreTier = nextoreNavTier(nextoreWorkspaceRole);
+  const showPluginsDestination = NEXTORE_WEB_EDITION !== 'nextore' || nextoreTier !== 'member';
+  // Settings moved into the NexTore account menu (the workspace switcher's
+  // account section), so the rail no longer carries a second copy there. A
+  // future workspace-settings destination must gate on
+  // `nextoreTier === 'manager'`, never on the personal settings trade-off.
+  const showSettingsDestination = NEXTORE_WEB_EDITION !== 'nextore';
+  // The account-menu row keeps the `account_menu/settings` event the rail item
+  // used to emit; moving the row must not lose the measurement.
+  const openSettingsFromAccountMenu = () => {
+    trackAccountMenuClick(analytics.track, {
+      page_name: analyticsPage,
+      area: 'account_menu',
+      element: 'settings',
+    });
+    onOpenSettings?.();
+  };
   // Demo `canOwnWorkspace` → real owner-level view of workspace settings. Never
   // re-derive from role — the permission bits already fold role + lifecycle in.
   const canViewWorkspaceSettings = NEXTORE_WEB_EDITION !== 'nextore'
@@ -2334,7 +2357,9 @@ export function EntryNavRail({
       <div className="entry-nav-rail__group">
 
         {NEXTORE_WEB_EDITION === 'nextore' ? (
-          <NextoreWorkspaceSwitcher />
+          <NextoreWorkspaceSwitcher
+            onOpenSettings={onOpenSettings ? openSettingsFromAccountMenu : undefined}
+          />
         ) : context ? (
           <div className="entry-nav-rail__team-wrap">
             <button
@@ -2548,37 +2573,44 @@ export function EntryNavRail({
             >
               <Icon name="palette" size={16} />
             </NavButton>
-            <NavButton
-              active={view === 'plugins'}
-              ariaLabel={t('entry.navPlugins')}
-              label={t('entry.navPlugins')}
-              onClick={() => selectView('plugins')}
-              testId="entry-nav-plugins"
-            >
-              <Icon name="puzzle" size={16} />
-            </NavButton>
-            {/* 设置 is a rail destination on BOTH branches (product: 设置的按钮
-                在插件下边). Signed-in used to keep it only in the account hover
-                menu — two interactions deep, and invisible until you found the
-                avatar. It sits directly under 插件 so the destination list ends
-                the same way in either state, above 最近项目 (content, not a
-                place to go). `entry-settings-button` stays UNIQUE: this branch
-                and the signed-out one below are mutually exclusive. */}
-            <NavButton
-              ariaLabel={t('entry.accountSettings')}
-              label={t('entry.accountSettings')}
-              onClick={() => {
-                trackAccountMenuClick(analytics.track, {
-                  page_name: analyticsPage,
-                  area: 'account_menu',
-                  element: 'settings',
-                });
-                onOpenSettings?.();
-              }}
-              testId="entry-settings-button"
-            >
-              <Icon name="settings" size={16} />
-            </NavButton>
+            {showPluginsDestination ? (
+              <NavButton
+                active={view === 'plugins'}
+                ariaLabel={t('entry.navPlugins')}
+                label={t('entry.navPlugins')}
+                onClick={() => selectView('plugins')}
+                testId="entry-nav-plugins"
+              >
+                <Icon name="puzzle" size={16} />
+              </NavButton>
+            ) : null}
+            {/* 设置 is a rail destination on both upstream branches (product:
+                设置的按钮在插件下边). Signed-in used to keep it only in the
+                account hover menu — two interactions deep, and invisible until
+                you found the avatar. It sits directly under 插件 so the
+                destination list ends the same way in either state, above
+                最近项目 (content, not a place to go). The NexTore edition is
+                the exception: its account menu lives in the workspace
+                switcher, so the row moved there (`showSettingsDestination`).
+                `entry-settings-button` stays UNIQUE: these branches are
+                mutually exclusive and the edition never mounts either. */}
+            {showSettingsDestination ? (
+              <NavButton
+                ariaLabel={t('entry.accountSettings')}
+                label={t('entry.accountSettings')}
+                onClick={() => {
+                  trackAccountMenuClick(analytics.track, {
+                    page_name: analyticsPage,
+                    area: 'account_menu',
+                    element: 'settings',
+                  });
+                  onOpenSettings?.();
+                }}
+                testId="entry-settings-button"
+              >
+                <Icon name="settings" size={16} />
+              </NavButton>
+            ) : null}
             {/* 最近项目 sits under 设置 (per product) — the last thing in the
                 destination list, because it is a list of CONTENT rather than a
                 place to go. */}
@@ -2632,15 +2664,17 @@ export function EntryNavRail({
             >
               <Icon name="palette" size={16} />
             </NavButton>
-            <NavButton
-              active={view === 'plugins'}
-              ariaLabel={t('entry.navPlugins')}
-              label={t('entry.navPlugins')}
-              onClick={() => selectView('plugins')}
-              testId="entry-nav-plugins"
-            >
-              <Icon name="puzzle" size={16} />
-            </NavButton>
+            {showPluginsDestination ? (
+              <NavButton
+                active={view === 'plugins'}
+                ariaLabel={t('entry.navPlugins')}
+                label={t('entry.navPlugins')}
+                onClick={() => selectView('plugins')}
+                testId="entry-nav-plugins"
+              >
+                <Icon name="puzzle" size={16} />
+              </NavButton>
+            ) : null}
             {/* recvq4hGF7BJkI removed this entry while the rail footer still
                 carried EntryShell's `entry-settings-chip` for the signed-out
                 case. #5517 then dropped that chip (the footer only hosts the
@@ -2648,22 +2682,27 @@ export function EntryNavRail({
                 either — leaving no settings entry at all. This item is the
                 signed-out half of the pair (testId `entry-settings-button` is
                 the e2e contract); the signed-in branch above renders the same
-                item in the same slot under 插件, and the two never coexist. */}
-            <NavButton
-              ariaLabel={t('entry.accountSettings')}
-              label={t('entry.accountSettings')}
-              onClick={() => {
-                trackAccountMenuClick(analytics.track, {
-                  page_name: analyticsPage,
-                  area: 'account_menu',
-                  element: 'settings',
-                });
-                onOpenSettings?.();
-              }}
-              testId="entry-settings-button"
-            >
-              <Icon name="settings" size={16} />
-            </NavButton>
+                item in the same slot under 插件, and the two never coexist.
+                NexTore edition is the exception: its account module lives in
+                the workspace switcher, so settings moved there and this rail
+                item is gone (`showSettingsDestination`). */}
+            {showSettingsDestination ? (
+              <NavButton
+                ariaLabel={t('entry.accountSettings')}
+                label={t('entry.accountSettings')}
+                onClick={() => {
+                  trackAccountMenuClick(analytics.track, {
+                    page_name: analyticsPage,
+                    area: 'account_menu',
+                    element: 'settings',
+                  });
+                  onOpenSettings?.();
+                }}
+                testId="entry-settings-button"
+              >
+                <Icon name="settings" size={16} />
+              </NavButton>
+            ) : null}
             {/* 最近项目 under 设置, exactly as on the signed-in branch
                 (OPEND-3140). Without a cloud identity the catalog EntryShell
                 hands over IS the local project list, so the local shell gets

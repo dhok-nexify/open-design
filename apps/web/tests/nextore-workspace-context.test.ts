@@ -12,6 +12,7 @@ const group = (
   workspaceId,
   workspaceName,
   workspaceType,
+  workspaceRole: null,
   sharedOnly,
   projects: [],
 });

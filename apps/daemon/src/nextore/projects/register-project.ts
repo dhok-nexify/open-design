@@ -1,5 +1,9 @@
 import { NextoreClientError, type NextoreClient } from '../client.js';
 import { wireArray, wireNumber, wireString } from '../wire.js';
+import {
+  isNextoreTeamWorkspaceRole,
+  type NextoreTeamWorkspaceRole,
+} from '@open-design/contracts';
 
 export interface NextoreWorkspaceSummary {
   id: number;
@@ -9,6 +13,12 @@ export interface NextoreWorkspaceSummary {
   sharedOnly?: boolean;
   /** True when the caller may create a DesignProject in this workspace. */
   canCreateProject?: boolean;
+  /**
+   * The caller's workspace-level role. Absent on modules older than the role
+   * report, which the shell must read as "unknown" and keep every destination
+   * visible rather than hiding one on a guess.
+   */
+  role?: NextoreTeamWorkspaceRole | null;
 }
 
 export interface NextoreProjectDescriptor {
@@ -26,6 +36,16 @@ function readCanCreateProject(value: unknown): boolean {
     || (access as { CanCreateProject?: unknown }).CanCreateProject === true;
 }
 
+export function readWorkspaceRole(value: unknown): NextoreTeamWorkspaceRole | null {
+  if (!value || typeof value !== 'object') return null;
+  const access = (value as { access?: unknown }).access ?? (value as { Access?: unknown }).Access;
+  if (!access || typeof access !== 'object') return null;
+  const role = (access as { role?: unknown }).role ?? (access as { Role?: unknown }).Role;
+  return typeof role === 'string' && isNextoreTeamWorkspaceRole(role)
+    ? role
+    : null;
+}
+
 function normalizeWorkspace(value: unknown): NextoreWorkspaceSummary | null {
   const id = wireNumber(value, 'id', 'Id');
   if (id === null || id === undefined) return null;
@@ -37,6 +57,7 @@ function normalizeWorkspace(value: unknown): NextoreWorkspaceSummary | null {
       (value as { sharedOnly?: unknown }).sharedOnly === true
       || (value as { SharedOnly?: unknown }).SharedOnly === true,
     canCreateProject: readCanCreateProject(value),
+    role: readWorkspaceRole(value),
   };
 }
 
