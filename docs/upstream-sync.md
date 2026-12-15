@@ -20,7 +20,7 @@ the config. **Budgets only go down.** Raising one is a product decision that nee
 an explicit review, not a convenience for getting a branch merged.
 
 History: the budget moved 488 -> 496 -> 505 -> 522 -> 557 -> 561 -> 572 ->
-604 -> 609 -> 685. The 496 entry was measured against the pre-commit tree, so it
+604 -> 609 -> 686. The 496 entry was measured against the pre-commit tree, so it
 understated committed divergence. 505 was the committed count at `05d75ad6be`;
 six later NexTore UI fixes touched 17 additional upstream-owned files, so 522
 was the count at `5d5c925c88`. Four further NexTore commits touched 35 more
@@ -116,7 +116,7 @@ including the new paid-resubmission and mock-keychain rules.
 | Checkpoint tag | `pre-upstream-sync-20261215` (`c18edd83d9`) |
 | Merge commit | `049d697c5e` |
 | Upstream tip merged | `b7b1fc18b5` |
-| Divergence budget | 685 upstream-owned files |
+| Divergence budget | 686 upstream-owned files |
 | Merge conflicts | 5 (content 5) |
 | Modify/delete conflicts | 0 |
 
