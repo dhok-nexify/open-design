@@ -612,7 +612,10 @@ export function registerNextoreRoutes(
     }
     res.setHeader('Cache-Control', 'no-store');
     res.json({
-      defaultAgentId: DEFAULT_NEXTORE_AGENT_ID,
+      // The runtime the administrator picked, not the built-in default: this
+      // payload is what the admin inventory renders, so it must agree with the
+      // module page and the run gate.
+      defaultAgentId: policy.defaultAgentId,
       probed: probed !== undefined,
       rows: nextoreRuntimeRows(
         AGENT_DEFS,

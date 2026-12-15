@@ -18,9 +18,12 @@ describe('editionAgentGate', () => {
     });
   });
 
-  it('rejects a runtime the edition does not ship instead of downgrading', () => {
-    expect(editionAgentGate('nextore', 'claude')).toEqual({ reject: 'claude' });
-    expect(editionAgentGate('nextore', 'codex')).toEqual({ reject: 'codex' });
-    expect(editionAgentGate('nextore', ' claude ')).toEqual({ reject: 'claude' });
+  it('ignores a stale member choice instead of stranding the member', () => {
+    // The member picker was removed, so an id in the request is leftover client
+    // state. The run must still use the administrator's runtime; refusing would
+    // leave a member with no UI to clear the value.
+    expect(editionAgentGate('nextore', 'claude')).toEqual({ agentId: BYOK_OPENCODE_AGENT_ID });
+    expect(editionAgentGate('nextore', 'codex')).toEqual({ agentId: BYOK_OPENCODE_AGENT_ID });
+    expect(editionAgentGate('nextore', ' claude ')).toEqual({ agentId: BYOK_OPENCODE_AGENT_ID });
   });
 });

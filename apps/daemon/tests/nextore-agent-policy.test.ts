@@ -206,24 +206,29 @@ describe('editionAgentGate with an allowlist', () => {
     expect(editionAgentGate('upstream', 'claude', new Set(['byok-opencode']))).toBeNull();
   });
 
-  it('accepts an allowlisted runtime and refuses the rest', () => {
+  it('runs the administrator default and ignores a member-named runtime', () => {
     const enabled = new Set(['byok-opencode', 'opencode']);
 
-    expect(editionAgentGate('nextore', 'opencode', enabled)).toEqual({ agentId: 'opencode' });
-    expect(editionAgentGate('nextore', 'claude', enabled)).toEqual({ reject: 'claude' });
+    expect(editionAgentGate('nextore', 'opencode', enabled, 'opencode')).toEqual({
+      agentId: 'opencode',
+    });
+    // A stale member choice from the removed picker must not strand the member.
+    expect(editionAgentGate('nextore', 'claude', enabled, 'opencode')).toEqual({
+      agentId: 'opencode',
+    });
   });
 
-  it('defaults to the built-in runtime and never rejects it', () => {
-    expect(editionAgentGate('nextore', null, new Set(['opencode']))).toEqual({
+  it('defaults to the built-in runtime when no usable default is published', () => {
+    expect(editionAgentGate('nextore', null, new Set(['opencode']), null)).toEqual({
       agentId: DEFAULT_NEXTORE_AGENT_ID,
     });
-    expect(editionAgentGate('nextore', 'byok-opencode', new Set(['opencode']))).toEqual({
+    expect(editionAgentGate('nextore', 'byok-opencode', new Set(['opencode']), 'not-enabled')).toEqual({
       agentId: DEFAULT_NEXTORE_AGENT_ID,
     });
   });
 
   it('falls back to the single-runtime behavior without a policy', () => {
-    expect(editionAgentGate('nextore', 'claude')).toEqual({ reject: 'claude' });
+    expect(editionAgentGate('nextore', 'claude')).toEqual({ agentId: DEFAULT_NEXTORE_AGENT_ID });
     expect(editionAgentGate('nextore', null)).toEqual({ agentId: DEFAULT_NEXTORE_AGENT_ID });
   });
 });

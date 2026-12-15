@@ -83,6 +83,12 @@ export interface NextoreAgentsResponse {
 /** Everything the module answers about the capability, in one read. */
 export interface NextoreAgentPolicySource {
   agents?: readonly NextoreAgentDeclaration[] | null;
+  /**
+   * The one runtime this installation runs. The module resolves it from the
+   * administrator's single choice on the Agent page; anything it does not
+   * enable falls back to the built-in runtime.
+   */
+  defaultAgentId?: string | null;
   protocolEndpoints?: readonly NextoreProtocolEndpoint[] | null;
   /**
    * Pinned packages the administrator allows Designer to install, read from
@@ -109,6 +115,8 @@ export interface NextoreAgentRefusal {
 }
 
 export interface NextoreAgentPolicy {
+  /** The runtime every run of this installation uses; members cannot override it. */
+  defaultAgentId: string;
   enabled: ReadonlySet<string>;
   /** Protocol of every enabled runtime; the built-in one is present too. */
   protocols: ReadonlyMap<string, NextoreAgentProtocol>;
@@ -248,7 +256,17 @@ export function resolveNextoreAgentPolicy(
     sources.set(agentId, agentSources);
   }
 
-  return { enabled, protocols, sources, endpoints, installables, refused };
+  // The page offers one runtime, so the module publishes exactly one default.
+  // A value this daemon cannot run is dropped rather than trusted: the built-in
+  // runtime is the only answer that is always executable.
+  const published = typeof source.defaultAgentId === 'string'
+    ? source.defaultAgentId.trim()
+    : '';
+  const defaultAgentId = published && enabled.has(published)
+    ? published
+    : DEFAULT_NEXTORE_AGENT_ID;
+
+  return { defaultAgentId, enabled, protocols, sources, endpoints, installables, refused };
 }
 
 const DEFAULT_AGENT_SOURCES: ReadonlySet<NextoreModelSource> = new Set(['platform', 'external']);

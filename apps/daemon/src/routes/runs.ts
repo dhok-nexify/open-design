@@ -191,8 +191,8 @@ import {
 import { readNextoreConfig } from '../nextore/config.js';
 import type { NextoreSession } from '../nextore/auth/session-store.js';
 import {
-  enabledNextoreAgentIds,
   nextoreAgentBroker,
+  nextoreAgentPolicy,
 } from '../nextore/agents/policy-runtime.js';
 import {
   runtimeAcceptsMidTurnInput,
@@ -1734,27 +1734,23 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
       typeof requestBody.agentId === 'string' && requestBody.agentId
         ? requestBody.agentId
         : null;
-    // NEXTORE: this edition ships exactly one execution path unless an
-    // administrator widened it through the module's agent allowlist. A request
-    // that names an agent outside that list is rejected instead of silently
-    // downgraded, so the caller learns the capability is absent rather than
-    // believing it ran a different runtime. Upstream keeps the full detection
-    // fallback below.
+    // NEXTORE: the administrator picks the installation's runtime; members
+    // have no picker. The request's agentId is therefore advisory at most (a
+    // stale value from a client that still remembered the removed picker), and
+    // the run always resolves to the administrator's runtime. Upstream keeps
+    // the full detection fallback below.
     const runEdition = resolveEdition(process.env.OD_EDITION);
-    const runAgentScope = runEdition === 'nextore'
-      ? await enabledNextoreAgentIds(
+    const runPolicy = runEdition === 'nextore'
+      ? await nextoreAgentPolicy(
           (res.locals as { nextoreSession?: { accessToken?: string } }).nextoreSession?.accessToken,
         )
       : null;
-    const agentGate = editionAgentGate(runEdition, effectiveAgentId, runAgentScope);
-    if (agentGate && 'reject' in agentGate) {
-      return sendApiError(
-        res,
-        400,
-        'AGENT_NOT_AVAILABLE',
-        `Agent "${agentGate.reject}" is not available in this edition.`,
-      );
-    }
+    const agentGate = editionAgentGate(
+      runEdition,
+      effectiveAgentId,
+      runPolicy?.enabled ?? null,
+      runPolicy?.defaultAgentId ?? null,
+    );
     if (agentGate) effectiveAgentId = agentGate.agentId;
     if (!effectiveAgentId) {
       try {
