@@ -197,7 +197,10 @@ const AGENT_MODEL_KEYS: ReadonlySet<string> = new Set([
   'reasoning',
   'serviceTier',
 ]);
-const RETIRED_AGENT_IDS: ReadonlySet<string> = new Set(['gemini']);
+// A withdrawn runtime id must not leak back into app-config. Gemini is
+// re-admitted here because this edition runs it in the CLI's gateway mode
+// against the platform surface, so nothing is retired today.
+const RETIRED_AGENT_IDS: ReadonlySet<string> = new Set();
 
 const TELEMETRY_KEYS: ReadonlySet<string> = new Set([
   'metrics',
@@ -238,6 +241,7 @@ const AGENT_CLI_ENV_KEYS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   // environment variables to move either.
   ['deepseek-harness', new Set(['DSH_BIN', 'DSH_HOME', 'OPENAI_BASE_URL', 'OPENAI_API_BASE', 'OPENAI_API_KEY'])],
   ['devin', new Set(['DEVIN_BIN'])],
+  ['gemini', new Set(['GEMINI_BIN'])],
   ['mimo', new Set(['MIMO_BIN'])],
   ['hermes', new Set(['HERMES_BIN'])],
   ['kimi', new Set(['KIMI_BIN'])],

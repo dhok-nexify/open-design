@@ -185,7 +185,72 @@ describe('platform endpoint for administrator-added runtimes', () => {
       proxyUrlFor,
     );
     expect(anthropic.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:7456/api/byok/proxy/cap-1');
-    expect(seen).toHaveLength(2);
+
+    const gemini = nextoreRuntimeEnv(
+      nextoreRuntimeEndpoint({
+        protocol: 'gemini-generate-content',
+        provider,
+        endpointTemplate: 'https://nextore.example.test/api/designer/gemini/{modelId}',
+        modelKey: 'expert',
+      }),
+      proxyUrlFor,
+    );
+    expect(gemini.GOOGLE_GEMINI_BASE_URL).toBe('http://127.0.0.1:7456/api/byok/proxy/cap-1');
+    expect(seen).toHaveLength(3);
+  });
+
+  it('points Gemini CLI at the generateContent surface through its gateway variables', () => {
+    const endpoint = nextoreRuntimeEndpoint({
+      protocol: 'gemini-generate-content',
+      provider,
+      endpointTemplate: 'https://nextore.example.test/api/designer/gemini/{modelId}',
+      modelKey: 'fast',
+      tier: 'fast',
+    });
+
+    expect(endpoint).toEqual({
+      protocol: 'gemini-generate-content',
+      baseUrl: 'https://nextore.example.test/api/designer/gemini/fast',
+      apiKey: 'nex-token',
+    });
+    // Setting the base URL is what selects the CLI's gateway auth type; the key
+    // is only a credential to the module, never a Google one.
+    expect(nextoreRuntimeEnv(endpoint)).toEqual({
+      GOOGLE_GEMINI_BASE_URL: 'https://nextore.example.test/api/designer/gemini/fast',
+      GEMINI_API_KEY: 'nex-token',
+    });
+    expect(nextoreRuntimeEndpoint({
+      protocol: 'gemini-generate-content',
+      provider,
+    })).toBeNull();
+
+    // A run that names only a tier still addresses that tier: the path is the
+    // model selector, so an empty segment must never reach the module.
+    expect(nextoreRuntimeEndpoint({
+      protocol: 'gemini-generate-content',
+      provider,
+      endpointTemplate: 'https://nextore.example.test/api/designer/gemini/{modelId}',
+      tier: 'expert',
+    })?.baseUrl).toBe('https://nextore.example.test/api/designer/gemini/expert');
+  });
+
+  it('resolves a Gemini platform run to a templated model and a Google provider label', () => {
+    // The template addresses the platform model, so the CLI must not also send
+    // its own model flag; `default` keeps that decision out of the child.
+    const resolved = resolveNextoreRunProvider({
+      config,
+      session,
+      agentId: 'gemini',
+      protocol: 'gemini-generate-content',
+      source: 'platform',
+      tier: 'fast',
+    });
+
+    expect(resolved).toMatchObject({ ok: true, model: 'default', modelKey: 'fast' });
+    expect(resolved.ok && resolved.byokProvider).toEqual({
+      protocol: 'google',
+      apiKey: 'nex-token',
+    });
   });
 
   it('injects nothing without an endpoint it can trust', () => {

@@ -22,13 +22,20 @@ import { fillEndpointTemplate, modelIdFromKey } from './endpoint-template.js';
  * - `anthropic-messages` reads the Messages surface the administrator published
  *   for that protocol. It is configuration carried by the module, never a path
  *   guessed on the OpenAI endpoint.
+ * - `gemini-generate-content` reads the Gemini surface the module publishes and
+ *   switches the CLI into its gateway auth mode: `GOOGLE_GEMINI_BASE_URL` makes
+ *   the CLI treat the URL as its API host, and `GEMINI_API_KEY` is the member's
+ *   platform credential.
  *
  * `acp` has no adapter: those runtimes perform their own model calls, so the
  * policy refuses them instead of pretending to point them somewhere.
  */
 
 /** Protocols this module knows how to inject an endpoint for. */
-export type NextoreBrokeredProtocol = Extract<NextoreAgentProtocol, 'openai-chat' | 'anthropic-messages'>;
+export type NextoreBrokeredProtocol = Extract<
+  NextoreAgentProtocol,
+  'openai-chat' | 'anthropic-messages' | 'gemini-generate-content'
+>;
 
 export interface NextoreRuntimeEndpoint {
   protocol: NextoreBrokeredProtocol;
@@ -72,6 +79,20 @@ export function nextoreRuntimeEndpoint(
     return baseUrl ? { protocol: 'anthropic-messages', baseUrl, apiKey } : null;
   }
 
+  if (input.protocol === 'gemini-generate-content') {
+    const template = typeof input.endpointTemplate === 'string' ? input.endpointTemplate.trim() : '';
+    if (!template) return null;
+    // The path is the model selector, so it must never be empty: a caller that
+    // sent only a tier (no modelKey) still addresses that tier rather than a
+    // placeholder the module would answer with a 404.
+    const modelId = modelIdFromKey(input.modelKey) || (input.tier ?? '');
+    const baseUrl = fillEndpointTemplate(template, {
+      tier: input.tier ?? null,
+      modelId,
+    }).trim();
+    return baseUrl ? { protocol: 'gemini-generate-content', baseUrl, apiKey } : null;
+  }
+
   return null;
 }
 
@@ -97,6 +118,15 @@ export function nextoreRuntimeEnv(
       ANTHROPIC_BASE_URL: baseUrl,
       ANTHROPIC_AUTH_TOKEN: endpoint.apiKey,
       ANTHROPIC_API_KEY: endpoint.apiKey,
+    };
+  }
+
+  if (endpoint.protocol === 'gemini-generate-content') {
+    // Setting the base URL is what selects the CLI's "gateway" auth type; the
+    // API key is then only a credential to that gateway, never a Google one.
+    return {
+      GOOGLE_GEMINI_BASE_URL: baseUrl,
+      GEMINI_API_KEY: endpoint.apiKey,
     };
   }
 

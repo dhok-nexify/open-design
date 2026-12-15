@@ -37,7 +37,15 @@ export const DEFAULT_NEXTORE_AGENT_ID = BYOK_OPENCODE_AGENT_ID;
  * their own model calls, so pointing them at the platform needs per-agent
  * support that does not exist yet.
  */
-export const NEXTORE_AGENT_PROTOCOLS = ['openai-chat', 'anthropic-messages', 'acp'] as const;
+export const NEXTORE_AGENT_PROTOCOLS = [
+  'openai-chat',
+  'anthropic-messages',
+  // Google's generateContent surface, brokered the same way Messages is: the
+  // module publishes the endpoint, the daemon injects it plus the member
+  // credential, and the CLI runs in its gateway auth mode.
+  'gemini-generate-content',
+  'acp',
+] as const;
 
 export type NextoreAgentProtocol = (typeof NEXTORE_AGENT_PROTOCOLS)[number];
 
@@ -160,10 +168,9 @@ export function resolveProtocolEndpoints(
 
   for (const entry of source.protocolEndpoints ?? []) {
     const protocol = normalizeNextoreAgentProtocol(entry?.protocol);
-    if (protocol !== 'openai-chat' && protocol !== 'anthropic-messages') continue;
+    if (protocol !== 'anthropic-messages' && protocol !== 'gemini-generate-content') continue;
     // `openai-chat` is resolved per run from the module endpoint, so a published
     // template for it would be ignored anyway; keep the map to what it can hold.
-    if (protocol === 'openai-chat') continue;
     if (endpoints.has(protocol)) continue;
     const parsed = parseEndpointTemplate(entry?.baseUrl);
     if (parsed.ok) endpoints.set(protocol, parsed.value);
@@ -189,6 +196,9 @@ export function nextoreProtocolRefusal(
   if (protocol === 'openai-chat') return null;
   if (protocol === 'anthropic-messages') {
     return endpoints.has('anthropic-messages') ? null : 'endpoint_not_configured';
+  }
+  if (protocol === 'gemini-generate-content') {
+    return endpoints.has('gemini-generate-content') ? null : 'endpoint_not_configured';
   }
   return 'bridge_unavailable';
 }

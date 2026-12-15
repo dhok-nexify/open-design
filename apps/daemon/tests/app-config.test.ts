@@ -476,7 +476,10 @@ describe('app-config', () => {
       expect(cfg.agentModels).toBeUndefined();
     });
 
-    it('clears retired Gemini agent preferences from stored config', async () => {
+    it('keeps Gemini agent preferences now that the runtime is admitted', async () => {
+      // Gemini was retired upstream because Antigravity replaced it. This
+      // edition runs the CLI in its gateway mode instead, so a saved
+      // `gemini` preference must survive a reload like any other runtime.
       await writeFile(path.join(dataDir, 'app-config.json'), JSON.stringify({
         agentId: 'gemini',
         agentModels: {
@@ -490,11 +493,14 @@ describe('app-config', () => {
 
       const cfg = await readAppConfig(dataDir);
 
-      expect(cfg.agentId).toBeUndefined();
+      expect(cfg.agentId).toBe('gemini');
       expect(cfg.agentModels).toEqual({
+        gemini: { model: 'gemini-2.5-pro' },
         codex: { model: 'gpt-5-codex' },
       });
-      expect(cfg.agentCliEnv).toBeUndefined();
+      expect(cfg.agentCliEnv).toEqual({
+        gemini: { GEMINI_BIN: '~/bin/gemini' },
+      });
     });
 
     it('persists supported per-agent CLI env keys and drops everything else', async () => {

@@ -189,16 +189,18 @@ export function resolveNextoreRunProvider(input: NextoreRunProviderInput): Nexto
     ? input.config.baseUrl.replace(/\/+$/, '') + '/api/designer/llm/models/' + requested.modelId + '/v1'
     : nextoreTierBaseUrl(input.config.baseUrl, tier);
 
-  // Claude Code speaks Anthropic Messages, not OpenAI Chat. It must reach the
-  // administrator-published Messages surface; the endpoint template addresses
-  // the model, so the CLI does not need a platform catalog key in `--model`.
-  const anthropic = protocol === 'anthropic-messages';
+  // Claude Code speaks Anthropic Messages and Gemini CLI speaks generateContent;
+  // neither speaks OpenAI Chat. Both must reach the surface the module
+  // publishes for their protocol, and both templates already address the model,
+  // so the CLI does not need a platform catalog key in its model flag.
+  const templated = protocol === 'anthropic-messages'
+    || protocol === 'gemini-generate-content';
 
   // pi and DeepSeek Harness read their provider from their own configuration,
   // which the daemon writes for this run (see profile-platform-bridge). They
   // still address the same module endpoint; the provider-qualified model name
   // is what those CLIs need in order to pick the injected provider.
-  const profileSelection = !anthropic && nextoreRuntimeBringsOwnProvider(agentId)
+  const profileSelection = !templated && nextoreRuntimeBringsOwnProvider(agentId)
     ? nextoreProfilePlatformSelection(agentId, modelKey)
     : null;
 
@@ -207,16 +209,22 @@ export function resolveNextoreRunProvider(input: NextoreRunProviderInput): Nexto
     source,
     tier,
     // An OpenAI-shaped runtime still needs a model string; use the catalog key
-    // so diagnostics record what the user actually selected. Claude omits
-    // `--model` and lets the gateway route from the endpoint template.
-    model: anthropic
+    // so diagnostics record what the user actually selected. Template-brokered
+    // runtimes omit their model flag and let the gateway route from the path.
+    model: templated
       ? 'default'
       : profileSelection
         ? profileSelection.model
         : modelKey,
     modelKey,
-    byokProvider: anthropic
-      ? { protocol: 'anthropic', apiKey: accessToken }
+    byokProvider: templated
+      ? {
+          // The token is only a credential to the module surface, but the
+          // protocol label still reaches run analytics and memory snapshots, so
+          // it names the wire the runtime actually speaks.
+          protocol: protocol === 'gemini-generate-content' ? 'google' : 'anthropic',
+          apiKey: accessToken,
+        }
       : {
           protocol: 'openai',
           apiKey: accessToken,

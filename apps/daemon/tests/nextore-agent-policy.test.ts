@@ -14,6 +14,10 @@ const PUBLISHED_SURFACE = [{
   protocol: 'anthropic-messages',
   baseUrl: 'https://site.example.com/api/designer/anthropic/{tier}',
 }];
+const PUBLISHED_GEMINI_SURFACE = [{
+  protocol: 'gemini-generate-content',
+  baseUrl: 'https://site.example.com/api/designer/gemini/{modelId}',
+}];
 
 describe('resolveEnabledAgentIds', () => {
   it('keeps the built-in runtime even when nothing is declared', () => {
@@ -67,6 +71,30 @@ describe('resolveEnabledAgentIds', () => {
 
     expect(policy.endpoints.get('anthropic-messages'))
       .toBe('https://site.example.com/api/designer/anthropic/{tier}');
+  });
+
+  it('enables a Gemini runtime from the surface the module publishes', () => {
+    const policy = resolveNextoreAgentPolicy({
+      agents: [{ agentId: 'gemini', protocol: 'gemini-generate-content', sources: ['platform'] }],
+      protocolEndpoints: PUBLISHED_GEMINI_SURFACE,
+    });
+
+    expect(policy.enabled.has('gemini')).toBe(true);
+    expect(policy.protocols.get('gemini')).toBe('gemini-generate-content');
+    expect(policy.endpoints.get('gemini-generate-content'))
+      .toBe('https://site.example.com/api/designer/gemini/{modelId}');
+    expect(policy.refused).toEqual([]);
+  });
+
+  it('refuses a platform-only Gemini runtime with no generateContent surface', () => {
+    const policy = resolveNextoreAgentPolicy({
+      agents: [{ agentId: 'gemini', protocol: 'gemini-generate-content', sources: ['platform'] }],
+    });
+
+    expect(policy.enabled.has('gemini')).toBe(false);
+    expect(policy.refused).toEqual([
+      { agentId: 'gemini', protocol: 'gemini-generate-content', reason: 'endpoint_not_configured' },
+    ]);
   });
 
   it('uses the deployment fallback only when the module publishes nothing', () => {
