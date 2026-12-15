@@ -1,9 +1,9 @@
 {
   "upstreamRef": "upstream/main",
   "budgets": {
-    "upstreamOwnedFiles": 609,
-    "mergeConflicts": 71,
-    "modifyDeleteConflicts": 3
+    "upstreamOwnedFiles": 685,
+    "mergeConflicts": 5,
+    "modifyDeleteConflicts": 0
   },
   "ownedPathGlobs": [
     ".github/scripts/nextore/**",

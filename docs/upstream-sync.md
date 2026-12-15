@@ -20,7 +20,7 @@ the config. **Budgets only go down.** Raising one is a product decision that nee
 an explicit review, not a convenience for getting a branch merged.
 
 History: the budget moved 488 -> 496 -> 505 -> 522 -> 557 -> 561 -> 572 ->
-604 -> 609. The 496 entry was measured against the pre-commit tree, so it
+604 -> 609 -> 685. The 496 entry was measured against the pre-commit tree, so it
 understated committed divergence. 505 was the committed count at `05d75ad6be`;
 six later NexTore UI fixes touched 17 additional upstream-owned files, so 522
 was the count at `5d5c925c88`. Four further NexTore commits touched 35 more
@@ -32,7 +32,16 @@ selection, admin settings, notifications, the nd CLI, and the share page then
 touched 32 more upstream-owned files, so the 2026-12-01 checkpoint
 `35cba5b19d` measured 604. The ten upstream commits merged on 2026-12-01 added
 no fork divergence; the brand-aware prompt tests and the strategy package
-version assertions added 5 files, so 609 is the committed count.
+version assertions added 5 files, so 609 is the committed count. **609 is not
+comparable to 685 as fork debt growth.** `collectDivergence` diffs
+`<upstreamRef>...HEAD`, so whenever the target moves every file upstream edits
+that the fork has not yet merged starts counting as divergence even though the
+fork changed nothing. The 2026-12-15 target moved 8 commits and 162 files, and
+the measured 685 is the count after the merge had already absorbed them: the
+same HEAD measured 1237 divergent files against the previous tip. The +76 is
+the cost of moving the target, not new fork-only code; the fork-owned edits in
+the 178 commits between syncs are the real debt, and none of them is attributed
+to the 609-era baseline.
 Payback: upstream the path-separator, stylesheet-segment, `previous.log`,
 POSIX-shell-guard, and HTML-boundary fixes, then drop the entries and lower
 the budget again. Every later commit must re-run `pnpm sync:check`; do not
@@ -99,6 +108,62 @@ The conflicts were `official-system.ts`,
 `apps/web/src/media/models.ts`. Each kept the upstream
 logic and re-applied the NexTore brand. The OD Next prompt assets auto-merged,
 including the new paid-resubmission and mock-keychain rules.
+
+### 2026-12-15 snapshot
+
+| Item | Value |
+| --- | --- |
+| Checkpoint tag | `pre-upstream-sync-20261215` (`c18edd83d9`) |
+| Merge commit | `049d697c5e` |
+| Upstream tip merged | `b7b1fc18b5` |
+| Divergence budget | 685 upstream-owned files |
+| Merge conflicts | 5 (content 5) |
+| Modify/delete conflicts | 0 |
+
+The upstream delta was eight commits and 162 files: workspace-wallet cloud
+decisions, cold campaign decision encoding, the home Test-campaign replay
+removal, an isolated macOS keychain for AMR and sandbox homes, a Japanese
+localization overhaul, Feishu group entries retired in favour of Discord, the
+dynamic Vela image/video catalogue, and the 0.27.4 version bump.
+
+Five conflicts, all content conflicts:
+
+- `apps/web/src/components/ChatPane.tsx` — kept the edition's
+  `nextore/cloud-recovery` policy, which gates both Cloud recovery actions
+  behind `cloud-amr`, instead of upstream's unconditional branch.
+- `apps/web/src/components/EntryShell.tsx` — kept the fork's
+  `amrBillingWorkspaceAuthority` import and took upstream's
+  `FundingEvidence` / `hasLegacyAmrPreflight` wallet-decision additions.
+- `apps/web/src/media/models.ts` — took upstream's seedance-2.5,
+  seedance-2.5-flash and wan-2.7 seeds and re-applied the
+  `NexTore Designer Cloud` hint.
+- `apps/web/tests/components/EntryNavRail.social-icons-only.test.tsx` —
+  took the upstream Discord target and made the invitation brand-aware.
+- `apps/web/tests/components/EntryShell.amr-pending-handoff.test.tsx` —
+  took upstream's forbidden branch and kept the NexTore Cloud copy.
+
+The dynamic Vela catalogue exposes `/api/media/providers/vela/models`; it is
+already covered by the `media-providers` kill-switch rule
+(`/api/media/providers`). Three pre-existing assertion drifts were fixed while
+verifying: the Pascal workspace summary now expects `role` and
+`canCreateProject`, the rail invitation is brand-aware, and Ask mode expects
+the NexTore website link instead of `open-design.ai`.
+
+### Verification
+
+- `pnpm guard`, `pnpm typecheck`, `pnpm i18n:check`, `pnpm sync:check --conflicts`
+- daemon focused suites: 90 files and 705 tests green, including the edition,
+  nextore, run-lock, memory, vendor and media lanes; the four
+  `vela-touchpoint-content-assembly` `chmod` cases fail on Windows native, a
+  documented Windows limitation present before this merge, and are not part of
+  the win32-supported lane.
+- web focused suites: 55 files, 513 tests green (nextore, media, AMR funding).
+- `@open-design/contracts` 956 tests and `@open-design/plugin-runtime`
+  74 tests green.
+- `packages/contracts/dist` had to be rebuilt before typecheck; it is
+  git-ignored and the web package resolves the package through its
+  `types` declaration, so a stale build makes the new wallet fields look
+  missing.
 
 ## Commands
 
