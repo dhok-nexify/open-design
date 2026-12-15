@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntryNavRail, resetWorkspaceDirectoryCache } from '../../src/components/EntryNavRail';
 import { WORKSPACE_CHROME_ACCOUNT_ACTIONS_ID } from '../../src/components/workspaceChromeActions';
 import { resetProjectRunStatusStore } from '../../src/hooks/useProjectRunStatuses';
-import { I18nProvider, type Locale } from '../../src/i18n';
+import { I18nProvider, getBrandName, type Locale } from '../../src/i18n';
 
 const SOCIAL_LINKS = [
   { href: 'https://discord.gg/mHAjSMV6gz', label: 'Join our Discord for free credits' },
@@ -124,7 +124,7 @@ describe('OPEND-3180 — icon-only social links at the rail foot', () => {
       await act(async () => {});
       const link = screen.getByTestId('entry-nav-rail-discord');
       expect(link.getAttribute('href')).toBe('https://discord.gg/mHAjSMV6gz');
-      expect(link.getAttribute('aria-label')).toBe('加入 OpenDesign Discord');
+      expect(link.getAttribute('aria-label')).toBe(`加入 ${getBrandName()} Discord`);
       expect(link.getAttribute('data-tooltip')).toBe(link.getAttribute('aria-label'));
       expect(link.getAttribute('data-community-platform')).toBe('discord');
       expect(link.querySelector('svg')).not.toBeNull();

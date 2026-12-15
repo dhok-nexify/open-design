@@ -38,7 +38,7 @@ describe('DISCOVERY_AND_PHILOSOPHY (contracts copy) — TodoWrite plan item coun
 
     expect(prompt).toContain('# Ask mode — bare conversation');
     expect(prompt).toContain('https://github.com/nexu-io/open-design');
-    expect(prompt).toContain('https://open-design.ai/');
+    expect(prompt).toContain('http://www.nexify.com.hk/');
     expect(prompt).toContain('https://discord.gg/mHAjSMV6gz');
     expect(prompt).toContain('Do not emit a default discovery `<question-form>`');
     // Ask mode is deliberately light: neither the ~3k-token discovery layer nor
