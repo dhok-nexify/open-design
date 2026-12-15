@@ -2592,6 +2592,7 @@ export function ChatPane({
     failedAgentId: retryAssistant?.agentId,
     hasRetry: Boolean(onRetry),
     hasSwitchTarget: Boolean(onSwitchToAmrAndRetry || onOpenAmrSettings),
+    hasFixedAction: Boolean(failedKey),
   });
   const showCloudRetry = Boolean(retryAssistant) && cloudRecovery.cloudRetry;
   const showCloudSwitchCta = Boolean(retryAssistant) && cloudRecovery.switchToCloud;

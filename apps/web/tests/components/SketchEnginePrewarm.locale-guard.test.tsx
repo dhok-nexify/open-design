@@ -3,6 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider, useI18n } from '../../src/i18n';
+import { markSketchEngineUsed } from '../../src/components/sketch-engine-warm';
 
 const capturedLangCodes: Array<string | undefined> = [];
 
@@ -40,7 +41,15 @@ describe('OPEND-6500 SketchEnginePrewarm and I18nProvider html[lang] guard', () 
     vi.useRealTimers();
   });
 
+  // The edition only prewarms after this browser has opened a sketch; the
+  // upstream spec predates that gate, so mark the intent before mounting.
+  function markUsed(): void {
+    window.localStorage.clear();
+    markSketchEngineUsed();
+  }
+
   it('passes mapped Japanese langCode to SketchEnginePrewarm and restores <html lang="ja"> after Excalidraw mutates it', async () => {
+    markUsed();
     vi.useFakeTimers();
     render(
       <I18nProvider initial="ja">

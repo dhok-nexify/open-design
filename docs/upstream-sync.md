@@ -144,10 +144,32 @@ Five conflicts, all content conflicts:
 
 The dynamic Vela catalogue exposes `/api/media/providers/vela/models`; it is
 already covered by the `media-providers` kill-switch rule
-(`/api/media/providers`). Three pre-existing assertion drifts were fixed while
+(`/api/media/providers`). Six pre-existing assertion drifts were fixed while
 verifying: the Pascal workspace summary now expects `role` and
-`canCreateProject`, the rail invitation is brand-aware, and Ask mode expects
-the NexTore website link instead of `open-design.ai`.
+`canCreateProject`, the rail invitation is brand-aware, Ask mode expects the
+NexTore website link instead of `open-design.ai`, the prewarm locale test marks
+the engine used before mounting, and the two fixed-action suites keep real
+recovery semantics (below).
+
+Two integration seams the tests exposed:
+
+- `AssistantMessage.assistantRoleName` read `getBrandName` directly. Upstream
+  component tests mock `../i18n` with only `useI18n`/`useT`, and a Vitest
+  module mock throws when an unknown export is read. The edition now resolves
+  the name through `nextore/brand-name.ts`, which guards that read and falls
+  back to `DEFAULT_PRODUCT_BRAND_NAME`.
+- `resolveCloudRecoveryActions` now takes `hasFixedAction`. Upstream already
+  suppresses "switch runtime" when a failure carries a fixed recovery action
+  (manual Vela key, billing), so the edition keeps that guard when
+  `cloud-amr` is enabled instead of only gating on the feature flag.
+
+Known pre-existing web test debt exposed by a wider run (not caused by this
+merge; none of these files or behaviours change in it): three
+`ProjectView` suites are red — `artifact-cover-late-arrival` pins the raw
+preview URL while the cover appends the bridge query, `preview-comment-save-boundaries`
+mocks the retired `upsertPreviewComment` name instead of
+`upsertProjectPreviewComment`, and `artifact-recovery-lifetime` fails only
+under full-batch parallel load.
 
 ### Verification
 

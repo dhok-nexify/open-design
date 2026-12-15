@@ -15,6 +15,12 @@ export interface CloudRecoveryInput {
   hasRetry: boolean;
   /** A switch-to-cloud handler or settings entry point exists. */
   hasSwitchTarget: boolean;
+  /**
+   * The failure carries its own fixed recovery action (a manual key or billing
+   * failure). Upstream never offers "switch runtime" beside that action, so the
+   * edition keeps the same guard even when cloud-amr is enabled.
+   */
+  hasFixedAction?: boolean;
 }
 
 export interface CloudRecoveryActions {
@@ -29,6 +35,6 @@ export function resolveCloudRecoveryActions(input: CloudRecoveryInput): CloudRec
   const failedRunUsesCloud = input.failedAgentId === 'amr';
   return {
     cloudRetry: failedRunUsesCloud && input.hasRetry,
-    switchToCloud: !failedRunUsesCloud && input.hasSwitchTarget,
+    switchToCloud: !failedRunUsesCloud && !input.hasFixedAction && input.hasSwitchTarget,
   };
 }
