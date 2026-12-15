@@ -57,6 +57,34 @@ function isChatSessionMode(value: unknown): value is ChatSessionMode {
 }
 
 /**
+ * NEXTORE: label a daemon-owned assistant row with the runtime that ran.
+ *
+ * The row is written by the browser first, and every streamed update re-sends
+ * the label the composer believed in. In this edition the run decides the
+ * runtime, so a tab that still held another one would keep relabelling the
+ * transcript with a CLI that never ran — the record and the run would disagree
+ * on the same turn. The stored run is the authority; the client's label is
+ * dropped (`agent_name = null`) so readers fall back to the canonical name.
+ *
+ * Rows without a run (host-authored cards) and the upstream edition keep what
+ * the client wrote.
+ */
+export function stampNextoreAssistantAgent(
+  edition: string,
+  stored: { role?: unknown; runId?: unknown } | null | undefined,
+  runAgentId: string | null | undefined,
+  write: Record<string, unknown>,
+): Record<string, unknown> {
+  if (edition !== 'nextore') return write;
+  if (!stored || stored.role !== 'assistant') return write;
+  if (typeof stored.runId !== 'string' || !stored.runId) return write;
+  const agentId = typeof runAgentId === 'string' ? runAgentId.trim() : '';
+  if (!agentId) return write;
+  if (write.agentId === agentId && write.agentName == null) return write;
+  return { ...write, agentId, agentName: null };
+}
+
+/**
  * 分叉复制一条消息时,这一轮**到底成没成**要跟着走;指向那次 run 的把手不跟着走。
  *
  * `runId` / `lastRunEventId` 是**指针** —— 重连、完成通知去重、SSE 续流都拿 runId
@@ -757,12 +785,17 @@ export function registerProjectConversationRoutes(app: Express, ctx: RegisterPro
       ? { ...m, events: compactAdjacentMessageAgentEvents(m.events) }
       : m;
     const saved = upsertMessage(db, req.params.cid, {
-      ...mergeMessageWriteForDaemonBacked(
+      ...stampNextoreAssistantAgent(
+        resolveEdition(process.env.OD_EDITION),
         existing,
-        normalizedMessage,
-        // Read in SQLite: this runs on every PUT, and a sibling's event log can
-        // hold any amount of tool output (see `listSiblingRunDoneKeys`).
-        listSiblingRunDoneKeys(db, req.params.cid, req.params.mid),
+        existing?.runId ? design.runs.get(existing.runId)?.agentId : null,
+        mergeMessageWriteForDaemonBacked(
+          existing,
+          normalizedMessage,
+          // Read in SQLite: this runs on every PUT, and a sibling's event log can
+          // hold any amount of tool output (see `listSiblingRunDoneKeys`).
+          listSiblingRunDoneKeys(db, req.params.cid, req.params.mid),
+        ),
       ),
       id: req.params.mid,
     });
