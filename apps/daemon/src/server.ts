@@ -9187,7 +9187,10 @@ export async function startServer({
   const internalRunCreation = createInternalRunCreationService({
     runs: design.runs,
     claimAssistantMessage: (run, options) =>
-      pinAssistantMessageOnRunCreate(db, run, options),
+      pinAssistantMessageOnRunCreate(db, run, {
+        ...options,
+        alignAgentId: resolveEdition(process.env.OD_EDITION) === 'nextore',
+      }),
     analyticsLifecycle: runAnalyticsLifecycle,
     coordinateStart: (run, starter) => commentFilePublications.start(run.projectId, starter),
   });

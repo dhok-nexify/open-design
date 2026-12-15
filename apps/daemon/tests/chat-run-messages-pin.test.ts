@@ -12,6 +12,8 @@ function createDb(): Database.Database {
       conversation_id TEXT NOT NULL,
       role TEXT NOT NULL,
       content TEXT NOT NULL,
+      agent_id TEXT,
+      agent_name TEXT,
       events_json TEXT,
       run_id TEXT,
       run_status TEXT,
@@ -35,7 +37,9 @@ function seedMessage(
     conversationId: string;
     content: string;
     events?: unknown[];
-    runId?: string;
+    agentId?: string | null;
+    agentName?: string | null;
+    runId?: string | null;
     runStatus?: string;
     lastRunEventId?: string | null;
     startedAt?: number;
@@ -44,13 +48,15 @@ function seedMessage(
 ): void {
   db.prepare(
     `INSERT INTO messages
-       (id, conversation_id, role, content, events_json, run_id, run_status,
+       (id, conversation_id, role, content, agent_id, agent_name, events_json, run_id, run_status,
         last_run_event_id, started_at, ended_at, position, created_at)
-     VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
+     VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)`,
   ).run(
     row.id,
     row.conversationId,
     row.content,
+    row.agentId ?? null,
+    row.agentName ?? null,
     row.events ? JSON.stringify(row.events) : null,
     row.runId ?? null,
     row.runStatus ?? null,
@@ -64,6 +70,7 @@ function readMessage(db: Database.Database, id: string) {
   return db
     .prepare(
       `SELECT id, conversation_id AS conversationId, role, content,
+              agent_id AS agentId, agent_name AS agentName,
               events_json AS eventsJson, run_id AS runId, run_status AS runStatus,
               last_run_event_id AS lastRunEventId,
               started_at AS startedAt, ended_at AS endedAt
@@ -357,5 +364,59 @@ describe('pinAssistantMessageOnRunCreate generation boundary (#6418)', () => {
     expect(m.content).toBe('conv-a msg');
     expect(m.eventsJson).not.toBeNull();
     expect(m.startedAt).toBe(100);
+  });
+
+  it('names the runtime the edition resolved, not the one the client sent', () => {
+    const db = createDb();
+    db.prepare(`INSERT INTO conversations (id) VALUES ('conv-a')`).run();
+    // The browser wrote this row before the run: its config still said pi.
+    seedMessage(db, {
+      id: 'msg-1',
+      conversationId: 'conv-a',
+      content: '',
+      agentId: 'pi',
+      agentName: 'pi',
+      runId: null,
+    });
+
+    pinAssistantMessageOnRunCreate(db, {
+      id: 'run-b',
+      conversationId: 'conv-a',
+      assistantMessageId: 'msg-1',
+      status: 'queued',
+      createdAt: 300,
+      agentId: 'gemini',
+    }, { alignAgentId: true });
+
+    const m = readMessage(db, 'msg-1');
+    expect(m.agentId).toBe('gemini');
+    // The client label is dropped so the reader falls back to the canonical
+    // name for the runtime that actually ran.
+    expect(m.agentName).toBeNull();
+  });
+
+  it('keeps the client label upstream, where the client owns the choice', () => {
+    const db = createDb();
+    db.prepare(`INSERT INTO conversations (id) VALUES ('conv-a')`).run();
+    seedMessage(db, {
+      id: 'msg-1',
+      conversationId: 'conv-a',
+      content: '',
+      agentId: 'claude',
+      agentName: 'Claude Code · sonnet',
+    });
+
+    pinAssistantMessageOnRunCreate(db, {
+      id: 'run-b',
+      conversationId: 'conv-a',
+      assistantMessageId: 'msg-1',
+      status: 'queued',
+      createdAt: 300,
+      agentId: 'claude',
+    });
+
+    const m = readMessage(db, 'msg-1');
+    expect(m.agentId).toBe('claude');
+    expect(m.agentName).toBe('Claude Code · sonnet');
   });
 });

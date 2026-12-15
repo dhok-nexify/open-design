@@ -767,6 +767,15 @@ export function pinAssistantMessageOnRunCreate(
     beforeFreshInsert?: () => void;
     beforeClaimCommit?: () => void;
     isRunActive?: (runId: string) => boolean;
+    /**
+     * Write the run's runtime onto a message row the client created.
+     *
+     * The NexTore edition resolves the runtime on the server, so a client that
+     * still had an older picker wrote an `agentId`/`agentName` this run will
+     * not use; the transcript has to name the runtime that actually ran. Left
+     * off upstream, where a richer client-supplied name is the better label.
+     */
+    alignAgentId?: boolean;
   },
 ): { ok: boolean; reason?: 'active' | 'scope' } {
   // Headless / omit-pin runs with no assistant message have nothing to claim.
@@ -787,11 +796,18 @@ export function pinAssistantMessageOnRunCreate(
   const claim = db.transaction((): { ok: boolean; reason?: 'active' | 'scope' } => {
     const existing = db
       .prepare(
-        `SELECT run_id AS runId, run_status AS runStatus, role, conversation_id AS conversationId
+        `SELECT run_id AS runId, run_status AS runStatus, role, conversation_id AS conversationId,
+                agent_id AS agentId
            FROM messages WHERE id = ?`,
       )
       .get(run.assistantMessageId) as
-      | { runId: string | null; runStatus: string | null; role: string; conversationId: string }
+      | {
+          runId: string | null;
+          runStatus: string | null;
+          role: string;
+          conversationId: string;
+          agentId?: string | null;
+        }
       | undefined;
     if (!existing) {
       // Fresh id: insert the assistant row bound to this run (we own it).
@@ -873,6 +889,13 @@ export function pinAssistantMessageOnRunCreate(
     );
     if (result.changes === 0) return { ok: false, reason: 'active' as const };
     if (!isSameRun) clearMessageAgentEventBatches(db, run.assistantMessageId!);
+    // `agent_name` is cleared rather than rewritten: it is the client's label,
+    // and the reader falls back to the canonical name for `agent_id`.
+    if (opts?.alignAgentId && run.agentId && existing.agentId !== run.agentId) {
+      db.prepare(
+        `UPDATE messages SET agent_id = ?, agent_name = NULL WHERE id = ?`,
+      ).run(run.agentId, run.assistantMessageId);
+    }
     opts?.beforeClaimCommit?.();
     return { ok: true };
   });

@@ -696,6 +696,7 @@ export interface RegisterRunRoutesDeps {
         beforeFreshInsert?: () => void;
         beforeClaimCommit?: () => void;
         isRunActive?: (runId: string) => boolean;
+        alignAgentId?: boolean;
       },
     ) => { ok: boolean; reason?: 'active' | 'scope' };
     reconcileAssistantMessageOnRunEnd: (
@@ -1181,7 +1182,12 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
   const internalRuns = ctx.internalRuns ?? createInternalRunCreationService({
     runs: design.runs,
     claimAssistantMessage: (run, options) =>
-      pinAssistantMessageOnRunCreate(db, run, options),
+      pinAssistantMessageOnRunCreate(db, run, {
+        ...options,
+        // The edition resolves the runtime server-side, so the transcript must
+        // name the runtime the gate picked rather than the one the client sent.
+        alignAgentId: resolveEdition(process.env.OD_EDITION) === 'nextore',
+      }),
     analyticsLifecycle: createRunAnalyticsLifecycle({
       db,
       design,
