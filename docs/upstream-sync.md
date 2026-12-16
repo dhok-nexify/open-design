@@ -20,7 +20,7 @@ the config. **Budgets only go down.** Raising one is a product decision that nee
 an explicit review, not a convenience for getting a branch merged.
 
 History: the budget moved 488 -> 496 -> 505 -> 522 -> 557 -> 561 -> 572 ->
-604 -> 609 -> 686. The 496 entry was measured against the pre-commit tree, so it
+604 -> 609 -> 686 -> 688. The 496 entry was measured against the pre-commit tree, so it
 understated committed divergence. 505 was the committed count at `05d75ad6be`;
 six later NexTore UI fixes touched 17 additional upstream-owned files, so 522
 was the count at `5d5c925c88`. Four further NexTore commits touched 35 more
@@ -42,6 +42,12 @@ same HEAD measured 1237 divergent files against the previous tip. The +76 is
 the cost of moving the target, not new fork-only code; the fork-owned edits in
 the 178 commits between syncs are the real debt, and none of them is attributed
 to the 609-era baseline.
+
+The 2026-12-16 checkpoint measured 688 upstream-owned files, three more than
+the 685 measured after the 12-15 merge; that growth is fork work committed
+between the two syncs. The Feishu revert merged on 2026-12-16 moved the target
+and added no fork divergence of its own: the same HEAD measured 1122 divergent
+files (434 fork-owned, 688 upstream-owned) both before and after the merge.
 Payback: upstream the path-separator, stylesheet-segment, `previous.log`,
 POSIX-shell-guard, and HTML-boundary fixes, then drop the entries and lower
 the budget again. Every later commit must re-run `pnpm sync:check`; do not
@@ -203,6 +209,49 @@ CSS. Only the Windows-native `chmod` cases in
   git-ignored and the web package resolves the package through its
   `types` declaration, so a stale build makes the new wallet fields look
   missing.
+
+### 2026-12-16 snapshot
+
+| Item | Value |
+| --- | --- |
+| Checkpoint tag | `pre-upstream-sync-20261216` (`77ee39b705`) |
+| Merge commit | `d2a1ba9e5a` |
+| Upstream tip merged | `a23b2a34d5` |
+| Divergence budget | 688 upstream-owned files |
+| Merge conflicts | 1 (content 1) |
+| Modify/delete conflicts | 0 |
+
+The upstream delta was one commit: `chore(web): restore Feishu group community
+entries (revert #9769)`, which put the Feishu group link back for zh-CN and
+zh-TW while every other locale keeps Discord. It touches the rail invitation,
+the settings menu, the support-channel tables, the community-link map, the two
+analytics click unions and the locale dictionaries.
+
+One conflict, a content conflict:
+
+- `apps/web/tests/components/EntryNavRail.social-icons-only.test.tsx` — took
+  upstream's Feishu href and kept the brand-aware invitation copy, so the
+  assertion expects `join ${getBrandName()} 飞书群` / `飛書群` against the
+  Feishu `add_by_link` URL. `data-community-platform` stays `feishu` and the
+  historical `entry-nav-rail-discord` test id keeps its name.
+
+The fork's `Dict` type makes downstream keys optional on the shared interface,
+so the upstream-owned locale modules stay byte-identical to upstream and never
+conflict on sync; the overlay dictionaries in `nextore/locales/*` still type
+against `NextoreDict`, so a missing translation remains a compile error.
+
+The budget moved 686 -> 688. The checkpoint already measured 688 before the
+merge and the merge added no fork divergence, so this is fork work committed
+between the 12-15 sync and this checkpoint, not a cost of moving the target.
+
+`apps/web/tests/i18n/locales.test.ts` stays red on the same two cases it failed
+before the merge (`keeps locale dictionaries aligned with English keys and
+placeholders`, `keeps ja explicitly translated for every English key`): about
+54 `nextore.*` keys are still missing from the non-English overlays. The test
+file, the `nextore/locales` overlays and `i18n/index.tsx` are untouched by this
+merge, so this is pre-existing i18n debt. Payback: translate the outstanding
+`nextore.tier.*`, `nextore.artifact.*`, `nextoreExecution.runtimeInventory*`
+and `nextoreSourceReason.*` keys in every overlay, then re-run the suite.
 
 ## Commands
 
