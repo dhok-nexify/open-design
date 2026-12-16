@@ -10255,7 +10255,6 @@ describe('FileViewer tweaks toolbar', () => {
 
       const frame = screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement;
       expect(frame.getAttribute('data-od-render-mode')).toBe('srcdoc');
-      const initialTransport = frame.srcdoc;
       const previewWindow = installSandboxedPreviewWindow(frame);
       const post = vi.mocked(previewWindow.postMessage);
       fireEvent.load(frame);
@@ -10264,6 +10263,18 @@ describe('FileViewer tweaks toolbar', () => {
         .filter((message) => message.type === 'od:srcdoc-transport-activate');
       await waitFor(() => expect(activations()).toHaveLength(1));
       expect(activations()[0].html).toContain('src="assets/hero.png"');
+
+      // The unified preview plan re-bases the srcdoc onto the minted preview
+      // scope once it lands, which is one plan-driven document. Baseline after
+      // that: asset discovery must not add a document or an activation.
+      await waitFor(() => {
+        expect(fetchMock.mock.calls.some(([input]) => (
+          String(input).includes('/api/projects/project-1/preview-url')
+        ))).toBe(true);
+      });
+      await new Promise((resolve) => window.setTimeout(resolve, 25));
+      const initialTransport = frame.srcdoc;
+      const baselineActivations = activations().length;
 
       filesResponse.resolve(new Response(JSON.stringify({
         files: [
@@ -10285,7 +10296,7 @@ describe('FileViewer tweaks toolbar', () => {
         String(input).includes('/api/projects/project-1/preview-url')
       ))).toHaveLength(1);
       expect(frame.srcdoc).toBe(initialTransport);
-      expect(activations()).toHaveLength(1);
+      expect(activations()).toHaveLength(baselineActivations);
     } finally {
       filesResponse.resolve(new Response(JSON.stringify({ files: [] }), { status: 200 }));
     }
@@ -15149,12 +15160,16 @@ describe('LiveArtifactViewer', () => {
     expect(rule).toContain('align-items: center;');
   });
 
-  it('gives the in-tab present exit button a distinct elevated surface for dark-mode contrast', () => {
+  it('keeps the in-tab present exit button legible over any artifact underlay', () => {
     const css = readExpandedIndexCss();
     const rule = css.match(/\.viewer\s+\.present-exit-btn\s*\{[^}]+\}/)?.[0] ?? '';
 
-    expect(rule).toContain('background: var(--bg-elevated)');
-    expect(rule).toContain('border: 1px solid var(--border-strong)');
+    // The button floats over arbitrary artifact pixels, so it cannot follow the
+    // app theme: a translucent dark chip plus a white CSS glyph stays visible
+    // on light and dark pages alike.
+    expect(rule).toContain('background-color: rgba(0, 0, 0, 0.62)');
+    expect(rule).toContain('stroke=\'white\'');
+    expect(rule).toContain('border: 1px solid rgba(255, 255, 255, 0.34)');
     expect(rule).toContain('box-shadow: var(--shadow-md)');
   });
 

@@ -22,7 +22,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
   buildWorkspacePermissions,
   buildWorkspaceSeatSummary,
@@ -137,7 +137,6 @@ function htmlFile(overrides: Partial<ProjectFile> = {}): ProjectFile {
   };
 }
 
-const DECK_RAW_URL = '/api/projects/project-1/raw/deck.html';
 const PREVIEW_URL_ROUTE = '/api/projects/project-1/preview-url';
 
 // A deck slide that references a project asset by relative path — the exact
@@ -152,7 +151,7 @@ function deckHtml(label: string): string {
  * Fetch stub that mints a fresh scope id per `/preview-url` call, so the test
  * can tell a re-mint (scope-2) apart from a reused stale base (scope-1).
  */
-function stubFetch(html: () => string) {
+function stubFetch(html: () => string, fileName = 'deck.html') {
   const state = { mintCount: 0, renewCount: 0, failRenewal: false };
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
     const url = typeof input === 'string'
@@ -162,8 +161,8 @@ function stubFetch(html: () => string) {
       state.mintCount += 1;
       return new Response(
         JSON.stringify({
-          url: `/api/projects/project-1/preview/scope-000${state.mintCount}/deck.html`,
-          file: 'deck.html',
+          url: `/api/projects/project-1/preview/scope-000${state.mintCount}/${fileName}`,
+          file: fileName,
           csp: '',
           iframeSandbox: 'allow-scripts allow-forms',
           opaqueOrigin: true,
@@ -180,7 +179,9 @@ function stubFetch(html: () => string) {
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }
-    if (url.startsWith(DECK_RAW_URL)) return new Response(html(), { status: 200 });
+    if (url.startsWith(`/api/projects/project-1/raw/${fileName}`)) {
+      return new Response(html(), { status: 200 });
+    }
     return new Response('', { status: 404 });
   }));
   return state;
@@ -217,6 +218,49 @@ function verifySrcDocTransport(frame: HTMLIFrameElement) {
   return postMessage;
 }
 
+/**
+ * Advance the preview clock while answering the transport challenges the
+ * viewer raises on the way. A real document answers its own ready-probe; an
+ * unanswered challenge makes the viewer recover (remount) instead of staying
+ * on the document this file is asserting about.
+ */
+async function advancePreviewClock(
+  frame: HTMLIFrameElement,
+  postMessage: MockInstance<(message: unknown, targetOrigin: string) => void>,
+  totalMs: number,
+) {
+  const answered = new Set<number>();
+  let remaining = totalMs;
+  while (remaining > 0) {
+    const step = Math.min(250, remaining);
+    remaining -= step;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(step);
+    });
+    postMessage.mock.calls.forEach(([message], index) => {
+      if (answered.has(index)) return;
+      const probe = message as { type?: unknown; generation?: unknown; probeId?: unknown };
+      if (
+        probe?.type !== 'od:srcdoc-transport-ready-probe'
+        || typeof probe.generation !== 'string'
+        || typeof probe.probeId !== 'string'
+      ) return;
+      answered.add(index);
+      act(() => {
+        window.dispatchEvent(new MessageEvent('message', {
+          source: frame.contentWindow,
+          data: {
+            type: 'od:srcdoc-transport-activated',
+            generation: probe.generation,
+            probeId: probe.probeId,
+            bodyComplete: true,
+          },
+        }));
+      });
+    });
+  }
+}
+
 describe('FileViewer srcDoc preview base expiry', () => {
   it('renews the active scope without changing the iframe node or srcdoc bytes', async () => {
     let body = deckHtml('version-one');
@@ -234,11 +278,11 @@ describe('FileViewer srcDoc preview base expiry', () => {
     const initialSrcDoc = frame.getAttribute('srcDoc');
     const postMessage = verifySrcDocTransport(frame);
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(
-        PREVIEW_SCOPE_TTL_MS - PREVIEW_SCOPE_RENEW_MARGIN_MS,
-      );
-    });
+    await advancePreviewClock(
+      frame,
+      postMessage,
+      PREVIEW_SCOPE_TTL_MS - PREVIEW_SCOPE_RENEW_MARGIN_MS,
+    );
 
     expect(fetchState.renewCount).toBe(1);
     expect(fetchState.mintCount).toBe(1);
@@ -264,10 +308,17 @@ describe('FileViewer srcDoc preview base expiry', () => {
     const frame = await waitFor(() => {
       const current = screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement;
       expect(current.getAttribute('data-od-render-mode')).toBe('url-load');
+      // The unified preview plan points the URL-load document at the minted
+      // preview scope, so the document URL settles one tick after the mode.
+      expect(current.getAttribute('src')).toContain('/preview/scope-');
       return current;
     });
     const initialSrc = frame.getAttribute('src');
+    // The unified preview plan mints once at mount in every render mode; the
+    // renewal below must not add another mint on top of that baseline.
+    const mintsBeforeRenewal = fetchState.mintCount;
     fireEvent.load(frame);
+    const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage');
     act(() => {
       window.dispatchEvent(new MessageEvent('message', {
         source: frame.contentWindow,
@@ -279,14 +330,14 @@ describe('FileViewer srcDoc preview base expiry', () => {
       }));
     });
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(
-        PREVIEW_SCOPE_TTL_MS - PREVIEW_SCOPE_RENEW_MARGIN_MS,
-      );
-    });
+    await advancePreviewClock(
+      frame,
+      postMessage,
+      PREVIEW_SCOPE_TTL_MS - PREVIEW_SCOPE_RENEW_MARGIN_MS,
+    );
 
     expect(fetchState.renewCount).toBe(1);
-    expect(fetchState.mintCount).toBe(0);
+    expect(fetchState.mintCount).toBe(mintsBeforeRenewal);
     expect(screen.getByTestId('artifact-preview-frame')).toBe(frame);
     expect(frame.getAttribute('src')).toBe(initialSrc);
   });
@@ -306,9 +357,15 @@ describe('FileViewer srcDoc preview base expiry', () => {
     const frame = await waitFor(() => {
       const current = screen.getByTestId('artifact-preview-frame') as HTMLIFrameElement;
       expect(current.getAttribute('data-od-render-mode')).toBe('url-load');
+      // The unified preview plan points the URL-load document at the minted
+      // preview scope, so the document URL settles one tick after the mode.
+      expect(current.getAttribute('src')).toContain('/preview/scope-');
       return current;
     });
     const initialSrc = frame.getAttribute('src');
+    // Baseline mint from the mount-time plan; only the failed renewal may add
+    // the single replacement mint asserted below.
+    const mintsBeforeRenewal = fetchState.mintCount;
     fireEvent.load(frame);
     const postMessage = vi.spyOn(frame.contentWindow!, 'postMessage');
     act(() => {
@@ -323,29 +380,49 @@ describe('FileViewer srcDoc preview base expiry', () => {
     });
     fetchState.failRenewal = true;
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(
-        PREVIEW_SCOPE_TTL_MS - PREVIEW_SCOPE_RENEW_MARGIN_MS,
-      );
-    });
+    await advancePreviewClock(
+      frame,
+      postMessage,
+      PREVIEW_SCOPE_TTL_MS - PREVIEW_SCOPE_RENEW_MARGIN_MS,
+    );
 
     expect(fetchState.renewCount).toBe(1);
-    expect(fetchState.mintCount).toBe(1);
+    expect(fetchState.mintCount).toBe(mintsBeforeRenewal + 1);
     expect(screen.getByTestId('artifact-preview-frame')).toBe(frame);
     expect(frame.getAttribute('src')).toBe(initialSrc);
     expect(postMessage.mock.calls.some(([message]) => {
       const data = message as { type?: unknown; href?: unknown };
       return data.type === 'od:preview-base-update'
-        && data.href === 'http://localhost:3000/api/projects/project-1/preview/scope-0001/';
+        && data.href
+          === `http://localhost:3000/api/projects/project-1/preview/scope-000${mintsBeforeRenewal + 1}/`;
     })).toBe(true);
   });
 
   it('replaces a lost daemon scope in place and uses it on the next natural rebuild', async () => {
     let body = deckHtml('version-one');
-    const fetchState = stubFetch(() => body);
+    // A dedicated file identity keeps this case off the transport cache and the
+    // iframe pool entries the earlier cases warmed, so its ready-probe handling
+    // is not deduped against a previous mount's challenge.
+    const fetchState = stubFetch(() => body, 'deck-recovery.html');
 
     renderTeamViewer(
-      <FileViewer projectId="project-1" projectKind="prototype" file={deckFile()} isDeck />,
+      <FileViewer
+        projectId="project-1"
+        projectKind="prototype"
+        file={deckFile({
+          name: 'deck-recovery.html',
+          path: 'deck-recovery.html',
+          artifactManifest: {
+            version: 1,
+            kind: 'deck',
+            title: 'Deck',
+            entry: 'deck-recovery.html',
+            renderer: 'deck-html',
+            exports: ['html'],
+          },
+        })}
+        isDeck
+      />,
     );
 
     await waitFor(() => {
@@ -356,11 +433,11 @@ describe('FileViewer srcDoc preview base expiry', () => {
     const postMessage = verifySrcDocTransport(frame);
     fetchState.failRenewal = true;
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(
-        PREVIEW_SCOPE_TTL_MS - PREVIEW_SCOPE_RENEW_MARGIN_MS,
-      );
-    });
+    await advancePreviewClock(
+      frame,
+      postMessage,
+      PREVIEW_SCOPE_TTL_MS - PREVIEW_SCOPE_RENEW_MARGIN_MS,
+    );
 
     expect(fetchState.renewCount).toBe(1);
     expect(fetchState.mintCount).toBe(2);

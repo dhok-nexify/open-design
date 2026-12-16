@@ -5812,7 +5812,11 @@ function AppInner() {
       navigate(
         returnIdentityStillMatches && returnTarget
           ? returnTarget.route
-          : routeScopedProjectId
+          // The project-scoped Settings route carries the project only as
+          // context. Once the workspace identity changed under it, reopening
+          // that project would show a project this session may no longer read,
+          // so fall back to Home exactly like the unscoped route does.
+          : returnIdentityStillMatches && routeScopedProjectId
             ? {
                 kind: 'project',
                 projectId: routeScopedProjectId,

@@ -46,7 +46,7 @@ import {
  * caused feel immediate; the poll catches runs started elsewhere (the CLI,
  * another window). One timer for every subscribed surface together.
  */
-const POLL_MS = 10_000;
+export const PROJECT_RUN_STATUS_POLL_MS = 10_000;
 /** A remount inside this window reads the cache instead of re-asking. */
 const SUBSCRIBE_FRESH_MS = 15_000;
 
@@ -210,7 +210,7 @@ function startPollTimer(): void {
   // A hidden tab cannot show a status, so its backstop poll is pure server
   // load. Resume with an immediate refresh when the tab comes back.
   if (pollTimer === null && document.visibilityState !== 'hidden') {
-    pollTimer = setInterval(refreshAll, POLL_MS);
+    pollTimer = setInterval(refreshAll, PROJECT_RUN_STATUS_POLL_MS);
   }
 }
 

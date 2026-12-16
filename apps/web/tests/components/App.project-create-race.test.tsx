@@ -4306,7 +4306,8 @@ describe('App project creation routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Authorize in settings' }));
     await screen.findByTestId('settings-surface');
-    expect(window.location.pathname).toBe('/settings');
+    // Settings opened from a project keeps that project as its route scope.
+    expect(window.location.pathname).toBe('/projects/project-existing/settings');
 
     loginStatus = {
       loggedIn: true,
@@ -4379,7 +4380,8 @@ describe('App project creation routing', () => {
     await screen.findByTestId('project-view');
     fireEvent.click(screen.getByRole('button', { name: 'Authorize in settings' }));
     await screen.findByTestId('settings-surface');
-    expect(window.location.pathname).toBe('/settings');
+    // Settings opened from a project keeps that project as its route scope.
+    expect(window.location.pathname).toBe('/projects/project-existing/settings');
 
     expect(projectViewRetryScopeHarness.armedWorkspaceKey).toBe(
       workspaceIdentityCacheKey(scopeContext),
@@ -4437,7 +4439,8 @@ describe('App project creation routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open settings from project' }));
     await screen.findByTestId('settings-surface');
-    expect(window.location.pathname).toBe('/settings');
+    // Settings opened from a project keeps that project as its route scope.
+    expect(window.location.pathname).toBe('/projects/project-existing/settings');
 
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
 

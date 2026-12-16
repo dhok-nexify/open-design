@@ -2835,6 +2835,14 @@ export async function fetchProjectPreviewPlan(
     const parsed = new URL(body.url, 'http://open-design.local');
     const expectedPrefix = `/api/projects/${encodeURIComponent(projectId)}/preview/`;
     if (!parsed.pathname.startsWith(expectedPrefix)) return null;
+    // A daemon from before the plan carried its base answers with only `url`.
+    // Derive the document's own directory so a rolling update keeps the srcDoc
+    // base scoped instead of silently falling back to the raw file.
+    if (typeof body.baseHref !== 'string' || !body.baseHref.startsWith('/')) {
+      const directoryEnd = parsed.pathname.lastIndexOf('/') + 1;
+      if (directoryEnd <= expectedPrefix.length) return null;
+      body.baseHref = parsed.pathname.slice(0, directoryEnd);
+    }
     return body;
   } catch {
     return null;

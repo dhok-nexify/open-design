@@ -7004,6 +7004,20 @@ export function ProjectView({
       // the comment's own conversation.
       commentConversationId =
         existing?.conversationId ?? activeConversationId ?? routeConversationId;
+      // Only a read-only member may create without a conversation: the
+      // project-scoped route resolves that conversation on the daemon. Every
+      // other member must save into a conversation that already exists, so a
+      // still-creating conversation keeps the approved failure and the draft
+      // instead of posting the note onto the project anchor.
+      if (!commentConversationId && !nextoreProjectReadOnly) {
+        setProjectActionsToast({
+          message: t('project.previewCommentSaveFailedTitle'),
+          details: t('project.previewCommentSaveFailedDescription'),
+          tone: 'error',
+          ttlMs: 5000,
+        });
+        return null;
+      }
       const attachments = mergePreviewCommentAttachments(existing?.attachments, uploadedAttachments);
       const input = {
         ...(commentId ? { id: commentId } : {}),
@@ -7051,6 +7065,7 @@ export function ProjectView({
       t,
       projectCollab.materializationPending,
       sharedProjectScope,
+      nextoreProjectReadOnly,
     ],
   );
 
@@ -8471,6 +8486,18 @@ export function ProjectView({
                     );
                     const diff = computeProducedFiles(beforeFileNames, ownedFiles) ?? [];
                     const produced = mergeRecoveredArtifact(diff, recoveredExistingArtifact);
+                    // The artifact POST's response can arrive after a principal
+                    // change. Once the run no longer owns this view — another
+                    // project or conversation, or a denied authority — stop
+                    // before marking the row recovered: the new principal must
+                    // not inherit an old turn's files.
+                    const recoveryStillOwnsRow =
+                      mountedRef.current
+                      && projectIdRef.current === project.id
+                      && activeConversationIdRef.current === reattachConversationId
+                      && canonicalProjectRunWorkspaceContextRef.current.authorityKey === projectRunAuthorityKey
+                      && projectResourceAuthorityRef.current !== 'denied';
+                    if (!recoveryStillOwnsRow) return;
                     if (produced.length > 0) {
                       recoveredArtifactMessagesRef.current.add(message.id);
                     }

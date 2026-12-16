@@ -64,6 +64,9 @@ beforeAll(() => {
 const PROJECT_ID = 'c7e3b234-2fb3-4f6e-8aae-a3a00697c476';
 const scoped = (url: string) => `${url}?workspaceId=workspace-a&workspaceMemberId=member-a`;
 const raw = (name: string) => `/api/projects/${PROJECT_ID}/raw/${name}?workspaceId=workspace-a&workspaceMemberId=member-a`;
+// Without a preview-scope document URL the cover falls back to the raw file
+// plus the bridge the iframe needs to scroll and sandbox.
+const liveFrame = (name: string) => `${raw(name)}&odPreviewBridge=scroll&odPreviewBridge=sandbox`;
 
 const HTML_SHOT = '/api/projects/p1/chat-artifact-snapshots/snap-html-1/thumbnail';
 const IMAGE_SHOT = '/api/projects/p1/chat-artifact-snapshots/snap-img-1/content';
@@ -247,7 +250,7 @@ describe('HTML 产物卡 · 没有当轮快照(旧会话 / 截图失败 / 配额
       expect(found, '没有快照时卡面既不是 iframe 也不是别的东西').not.toBeNull();
       return found!;
     });
-    expect(frame.getAttribute('src')).toBe(raw('landing.html'));
+    expect(frame.getAttribute('src')).toBe(liveFrame('landing.html'));
   });
 
   it('快照还没写完 / 失败 / 旧会话,都走同一条降级支,而且不写任何失败文案', async () => {

@@ -56,6 +56,9 @@ const MESSAGE_ID = 'msg-1';
 const ARTIFACT = 'opendesign-seed-pitch.html';
 const COVER_URL = `/api/projects/${PROJECT_ID}/chat-artifact-snapshots/snap-1/thumbnail`;
 const RAW_URL = `/api/projects/${PROJECT_ID}/raw/${ARTIFACT}`;
+// The cover frame prefers the preview-scope document URL; without one (older
+// daemon, jsdom fetch stub) it falls back to the raw file plus the bridge.
+const LIVE_FRAME_SRC = `${RAW_URL}?odPreviewBridge=scroll&odPreviewBridge=sandbox`;
 
 const listConversations = vi.fn();
 const listMessages = vi.fn();
@@ -387,7 +390,7 @@ describe('封面在终止帧之后才落地时,卡面必须自己换成快照', 
       expect(found, '没有当轮快照时,卡面应当是 live iframe(§6.4 降级支)').toBeTruthy();
       return found!;
     }, { timeout: 2_000 });
-    expect(frame.getAttribute('src')).toBe(RAW_URL);
+    expect(frame.getAttribute('src')).toBe(LIVE_FRAME_SRC);
     expect(
       card()?.querySelector('img.artifact-card-media'),
       '快照还没落地就画 img,卡面会是一张碎图',

@@ -9,7 +9,9 @@ import type { WorkspaceCollabContext } from '@open-design/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EntryNavRail } from '../../src/components/EntryNavRail';
+import { PROJECT_RUN_STATUS_POLL_MS } from '../../src/hooks/useProjectRunStatuses';
 import { I18nProvider } from '../../src/i18n';
+import { RUNS_CHANGED_EVENT } from '../../src/providers/daemon';
 import type { Project } from '../../src/types';
 
 const signedInContext = {
@@ -205,18 +207,18 @@ describe('EntryNavRail 最近浏览过 section', () => {
       String(url).startsWith('/api/runs?projectId='));
     expect(screen.getAllByTestId('entry-nav-recent-item')).toHaveLength(500);
     expect(runRequests()).toHaveLength(11);
-    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(PROJECT_RUN_STATUS_POLL_MS); });
     expect(runRequests()).toHaveLength(22);
     await act(async () => { reportVisibleRows(489, 500); });
     expect(runRequests().slice(-11).map(([url]) => String(url))).toEqual(
       Array.from({ length: 11 }, (_, i) => `/api/runs?projectId=p${490 + i}`),
     );
-    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(PROJECT_RUN_STATUS_POLL_MS); });
     expect(runRequests()).toHaveLength(44);
     fireEvent.click(screen.getAllByTestId('entry-nav-recent-item')[499]!);
     expect(onOpen).toHaveBeenCalledWith('p500');
     fireEvent.click(screen.getByTestId('entry-nav-recent-toggle'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(PROJECT_RUN_STATUS_POLL_MS); });
     expect(runRequests()).toHaveLength(44);
   });
 
@@ -303,7 +305,7 @@ describe('EntryNavRail 最近浏览过 section', () => {
 
     // Returning from an empty/replaced catalog must still restart polling.
     rerender(tree(signedInContext, [project('p1', 1)]));
-    await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(PROJECT_RUN_STATUS_POLL_MS); });
     expect(oldRequests().length).toBeGreaterThan(1);
   });
 
@@ -369,6 +371,12 @@ describe('EntryNavRail 最近浏览过 section', () => {
     fireEvent.click(screen.getByTestId('entry-nav-recent-toggle'));
     RUNS = { ...DEFAULT_RUNS, p4: { status: 'succeeded', runId: 'r2' } };
     fireEvent.click(screen.getByTestId('entry-nav-recent-toggle'));
+    // A collapsed section polls nothing, and a re-subscribe inside the cache
+    // freshness window reuses the known answer, so the run-change event is what
+    // tells the expanded rail about r2 — exactly as the daemon client does.
+    act(() => {
+      window.dispatchEvent(new Event(RUNS_CHANGED_EVENT));
+    });
 
     // r2 is a new notice: its ✓ must show even though r1's was acknowledged.
     await waitFor(() => {

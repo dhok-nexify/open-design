@@ -163,13 +163,27 @@ Two integration seams the tests exposed:
   (manual Vela key, billing), so the edition keeps that guard when
   `cloud-amr` is enabled instead of only gating on the feature flag.
 
-Known pre-existing web test debt exposed by a wider run (not caused by this
-merge; none of these files or behaviours change in it): three
-`ProjectView` suites are red — `artifact-cover-late-arrival` pins the raw
-preview URL while the cover appends the bridge query, `preview-comment-save-boundaries`
-mocks the retired `upsertPreviewComment` name instead of
-`upsertProjectPreviewComment`, and `artifact-recovery-lifetime` fails only
-under full-batch parallel load.
+The wider run also exposed red suites around the merge. Two were real fork
+regressions and are fixed in the code:
+
+- `preview-comment-save-boundaries`: the edition's project-scoped comment
+  fallback ran for every member, so a pending conversation creation saved
+  through the project route instead of failing without a write. The fallback
+  is now limited to read-only members.
+- `artifact-recovery-lifetime`: the terminal reattach recovery wrote the
+  recovered artifact into its row after the principal, project, conversation
+  or workspace authority had already changed. Recovery now checks that it
+  still owns the row before merging.
+
+The rest were assertion debt against edition behaviour the merge did not
+change: the cover and version previews resolve through the preview scope and
+append the bridge query, `Settings` opened from a project keeps the
+project-scoped route (and fails closed when the workspace changed under it),
+run-status polling uses the 10s backstop plus the run-change event, the
+srcDoc transport may rebuild once when the unified preview plan supplies its
+scope, and the in-tab present exit button is a translucent dark chip drawn in
+CSS. Only the Windows-native `chmod` cases in
+`vela-touchpoint-content-assembly` stay red, as documented below.
 
 ### Verification
 
@@ -180,6 +194,9 @@ under full-batch parallel load.
   documented Windows limitation present before this merge, and are not part of
   the win32-supported lane.
 - web focused suites: 55 files, 513 tests green (nextore, media, AMR funding).
+- web component batch after the debt pass: 914 files and 9737 tests green
+  (1 expected failure, 20 skipped), run with the default `maxWorkers` on
+  Windows.
 - `@open-design/contracts` 956 tests and `@open-design/plugin-runtime`
   74 tests green.
 - `packages/contracts/dist` had to be rebuilt before typecheck; it is
